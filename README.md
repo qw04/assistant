@@ -16,8 +16,9 @@ just up                       # Postgres, migrations, gateway on :8000, schedule
 Then open http://localhost:8000/docs, or:
 
 ```sh
+export API_TOKEN=dev-token    # or the value in your .env
 curl -X POST localhost:8000/reminders \
-  -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
   -H "Idempotency-Key: first" \
   -d '{"title": "Practise scales", "due_at": "2027-01-09T09:00:00Z"}'
 ```

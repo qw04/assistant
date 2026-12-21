@@ -35,4 +35,4 @@ Coverage only moves up: when a change raises it, raise `fail_under` in the same 
 
 | ID | Rule | Path | Reason | Owner | Expires |
 |----|------|------|--------|-------|---------|
-| (none) | | | | | |
+| G1 | gitleaks `curl-auth-header` | `README.md` in commit 64cd5e3 | The local placeholder token `dev-token` in a curl example; the README now reads it from `$API_TOKEN` | @qw04 | never (history) |
