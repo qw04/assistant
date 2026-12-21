@@ -1,0 +1,72 @@
+"""Run with: uvicorn gateway.app:create_app --factory"""
+
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from assistant_observability import configure_logging
+from assistant_reminders.db import make_engine, make_sessions
+from assistant_reminders.store import ReminderStore
+from gateway import reminders
+from gateway.settings import Settings
+
+log = structlog.get_logger()
+
+
+def create_app(settings: Settings | None = None, engine: AsyncEngine | None = None) -> FastAPI:
+    settings = settings or Settings.model_validate({})  # fields come from the environment
+    configure_logging(settings.log_level)
+    owns_engine = engine is None
+    db = engine or make_engine(settings.database_url)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        log.info("gateway.started")
+        yield
+        if owns_engine:
+            await db.dispose()
+
+    app = FastAPI(title="Assistant gateway", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.engine = db
+    app.state.store = ReminderStore(make_sessions(db))
+    app.include_router(reminders.router)
+
+    @app.middleware("http")
+    async def request_context(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=request_id)
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        log.info(
+            "http.request",
+            method=request.method,
+            path=request.url.path,
+            status=response.status_code,
+        )
+        return response
+
+    @app.get("/healthz", tags=["health"])
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/readyz", tags=["health"], response_model=None)
+    async def readyz() -> dict[str, str] | JSONResponse:
+        try:
+            async with db.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        except Exception:
+            log.exception("readyz.database_unreachable")
+            return JSONResponse({"status": "database unreachable"}, status_code=503)
+        return {"status": "ready"}
+
+    return app
