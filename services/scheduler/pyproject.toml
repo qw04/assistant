@@ -1,0 +1,22 @@
+[project]
+name = "scheduler"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "assistant-events",
+    "assistant-observability",
+    "assistant-reminders",
+    "fastapi>=0.168",
+    "pydantic-settings>=2.16",
+    "structlog>=26.1",
+    "uvicorn[standard]>=0.58",
+]
+
+[tool.uv.sources]
+assistant-events = { workspace = true }
+assistant-observability = { workspace = true }
+assistant-reminders = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"
