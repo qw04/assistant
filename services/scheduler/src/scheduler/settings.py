@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -10,4 +12,4 @@ class Settings(BaseSettings):
     database_url: str
     poll_interval_seconds: float = Field(default=5.0, gt=0)
     batch_size: int = Field(default=100, gt=0)
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

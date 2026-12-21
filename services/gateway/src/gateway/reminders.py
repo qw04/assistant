@@ -1,9 +1,10 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 
 from assistant_reminders.lifecycle import InvalidTransitionError, ReminderStatus
 from assistant_reminders.store import (
@@ -11,8 +12,9 @@ from assistant_reminders.store import (
     NewReminder,
     ReminderNotFoundError,
     ReminderStore,
+    SnoozeInPastError,
 )
-from gateway.auth import CurrentUser
+from gateway.auth import Owner
 from gateway.schemas import ReminderIn, ReminderOut, SnoozeIn
 from gateway.settings import Settings
 
@@ -34,7 +36,7 @@ Store = Annotated[ReminderStore, Depends(_store)]
 )
 async def create_reminder(
     body: ReminderIn,
-    user: CurrentUser,
+    owner: Owner,
     store: Store,
     request: Request,
     response: Response,
@@ -48,7 +50,7 @@ async def create_reminder(
         timezone=body.timezone or settings.owner_timezone,
     )
     try:
-        reminder, created = await store.create(user, new, idempotency_key)
+        reminder, created = await store.create(owner, new, idempotency_key)
     except IdempotencyConflictError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Idempotency-Key was already used for a different reminder"
@@ -61,37 +63,41 @@ async def create_reminder(
 
 @router.get("")
 async def list_reminders(
-    user: CurrentUser, store: Store, status: ReminderStatus | None = None
+    owner: Owner,
+    store: Store,
+    status_filter: Annotated[ReminderStatus | None, Query(alias="status")] = None,
 ) -> list[ReminderOut]:
-    return [ReminderOut.of(r) for r in await store.list(user, status)]
+    return [ReminderOut.of(r) for r in await store.list(owner, status_filter)]
 
 
 @router.get("/{reminder_id}")
-async def get_reminder(reminder_id: UUID, user: CurrentUser, store: Store) -> ReminderOut:
-    reminder = await store.get(user, reminder_id)
+async def get_reminder(reminder_id: UUID, owner: Owner, store: Store) -> ReminderOut:
+    reminder = await store.get(owner, reminder_id)
     if reminder is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "reminder not found")
     return ReminderOut.of(reminder)
 
 
 @router.post("/{reminder_id}/complete")
-async def complete_reminder(reminder_id: UUID, user: CurrentUser, store: Store) -> ReminderOut:
+async def complete_reminder(reminder_id: UUID, owner: Owner, store: Store) -> ReminderOut:
     with _domain_errors():
-        return ReminderOut.of(await store.complete(user, reminder_id))
+        return ReminderOut.of(await store.complete(owner, reminder_id))
 
 
 @router.post("/{reminder_id}/cancel")
-async def cancel_reminder(reminder_id: UUID, user: CurrentUser, store: Store) -> ReminderOut:
+async def cancel_reminder(reminder_id: UUID, owner: Owner, store: Store) -> ReminderOut:
     with _domain_errors():
-        return ReminderOut.of(await store.cancel(user, reminder_id))
+        return ReminderOut.of(await store.cancel(owner, reminder_id))
 
 
 @router.post("/{reminder_id}/snooze")
 async def snooze_reminder(
-    reminder_id: UUID, body: SnoozeIn, user: CurrentUser, store: Store
+    reminder_id: UUID, body: SnoozeIn, owner: Owner, store: Store
 ) -> ReminderOut:
     with _domain_errors():
-        return ReminderOut.of(await store.snooze(user, reminder_id, body.until))
+        return ReminderOut.of(
+            await store.snooze(owner, reminder_id, body.until, now=datetime.now(UTC))
+        )
 
 
 @contextmanager
@@ -103,3 +109,7 @@ def _domain_errors() -> Iterator[None]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "reminder not found") from exc
     except InvalidTransitionError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except SnoozeInPastError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "until must be in the future"
+        ) from exc

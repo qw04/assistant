@@ -22,14 +22,14 @@ curl -X POST localhost:8000/reminders \
   -d '{"title": "Practise scales", "due_at": "2027-01-09T09:00:00Z"}'
 ```
 
-(`dev-token` is the compose default when `API_TOKEN` is unset.)
+(`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 
 ## Develop
 
 ```sh
 uv sync                       # create .venv with every package
 just db                       # Postgres only, for tests
-just check                    # lint, types, tests: what CI runs
+just check                    # lint, types, tests (CI also runs `just scan` and builds images)
 ```
 
 ## Layout

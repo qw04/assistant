@@ -1,9 +1,10 @@
 import logging
+from typing import Literal
 
 import structlog
 
 
-def configure_logging(level: str) -> None:
+def configure_logging(level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]) -> None:
     """JSON logs, one object per line, with any bound request_id or trace_id."""
     logging.basicConfig(format="%(message)s", level=level)
     structlog.configure(
@@ -14,6 +15,6 @@ def configure_logging(level: str) -> None:
             structlog.processors.format_exc_info,
             structlog.processors.JSONRenderer(),
         ],
-        wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(level)),
+        wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level]),
         cache_logger_on_first_use=True,
     )

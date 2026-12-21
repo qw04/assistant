@@ -66,6 +66,10 @@ class ReminderNotFoundError(Exception):
     pass
 
 
+class SnoozeInPastError(ValueError):
+    """A reminder can only be snoozed to a time after now."""
+
+
 class IdempotencyConflictError(Exception):
     """The idempotency key was already used for a different reminder."""
 
@@ -98,7 +102,6 @@ class ReminderStore:
             )
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is not None:
-                await session.refresh(row)
                 return Reminder.from_row(row), True
             existing = Reminder.from_row(
                 (
@@ -139,10 +142,19 @@ class ReminderStore:
             user_id, reminder_id, lambda row: _set_status(row, lifecycle.cancel)
         )
 
-    async def snooze(self, user_id: str, reminder_id: UUID, until: datetime) -> Reminder:
+    async def snooze(
+        self, user_id: str, reminder_id: UUID, until: datetime, now: datetime
+    ) -> Reminder:
+        """Move an open reminder to `until`. Repeating the same snooze changes nothing."""
+        if until <= now:
+            raise SnoozeInPastError(until)
+
         def apply(row: ReminderRow) -> None:
+            if row.status is ReminderStatus.SCHEDULED and row.due_at == until:
+                return
             row.status = lifecycle.snooze(row.status)
             row.due_at = until
+            row.fired_at = None
             row.schedule_version += 1
 
         return await self._change(user_id, reminder_id, apply)

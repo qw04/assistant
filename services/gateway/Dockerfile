@@ -4,12 +4,11 @@ COPY --from=ghcr.io/astral-sh/uv:0.14 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 
-# Dependencies first, in their own cached layer.
+# Dependencies first, in their own layer: it is rebuilt only when uv.lock changes.
+# --frozen because member pyproject files are not here yet (uv's workspace Docker guide).
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    --mount=type=bind,source=libs,target=libs \
-    --mount=type=bind,source=services,target=services \
     uv sync --frozen --no-dev --package gateway --no-install-workspace
 
 COPY pyproject.toml uv.lock ./

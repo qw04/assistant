@@ -11,6 +11,7 @@ from assistant_reminders.store import (
     NewReminder,
     ReminderNotFoundError,
     ReminderStore,
+    SnoozeInPastError,
 )
 
 NOW = datetime(2027, 1, 9, 9, 0, tzinfo=UTC)
@@ -68,14 +69,23 @@ async def test_list_filters_by_status_and_orders_by_due_time(store: ReminderStor
 
 async def test_complete_cancel_and_snooze_follow_the_lifecycle(store: ReminderStore) -> None:
     r, _ = await store.create(ME, new(), idempotency_key=None)
-    snoozed = await store.snooze(ME, r.id, until=NOW + timedelta(days=1))
+    snoozed = await store.snooze(ME, r.id, until=NOW + timedelta(days=1), now=NOW)
     assert snoozed.status is ReminderStatus.SCHEDULED
     assert snoozed.due_at == NOW + timedelta(days=1)
     assert snoozed.schedule_version == r.schedule_version + 1
+    again = await store.snooze(ME, r.id, until=NOW + timedelta(days=1), now=NOW)
+    assert again == snoozed  # a retried snooze changes nothing
     done = await store.complete(ME, r.id)
     assert done.status is ReminderStatus.COMPLETED
+    assert await store.complete(ME, r.id) == done  # a retried complete changes nothing
     with pytest.raises(InvalidTransitionError):
         await store.cancel(ME, r.id)
+
+
+async def test_snooze_must_be_after_now(store: ReminderStore) -> None:
+    r, _ = await store.create(ME, new(), idempotency_key=None)
+    with pytest.raises(SnoozeInPastError):
+        await store.snooze(ME, r.id, until=NOW, now=NOW)
 
 
 async def test_missing_reminder_raises_not_found(store: ReminderStore) -> None:
@@ -137,7 +147,17 @@ async def test_snoozing_a_fired_reminder_lets_it_fire_again_with_a_new_event_id(
     r, _ = await store.create(ME, new("due", timedelta(minutes=-1)), idempotency_key=None)
     rec = Recorder()
     await store.fire_due(now=NOW, limit=10, publish=rec, trace_id="t")
-    await store.snooze(ME, r.id, until=NOW + timedelta(minutes=10))
+    await store.snooze(ME, r.id, until=NOW + timedelta(minutes=10), now=NOW)
     await store.fire_due(now=NOW + timedelta(minutes=11), limit=10, publish=rec, trace_id="t")
     assert [e.reminder_id for e in rec.events] == [r.id, r.id]
     assert rec.events[0].event_id != rec.events[1].event_id
+    refired = await store.get(ME, r.id)
+    assert refired is not None
+    assert refired.fired_at == NOW + timedelta(minutes=11)
+
+
+async def test_snoozing_clears_the_previous_fire_time(store: ReminderStore) -> None:
+    r, _ = await store.create(ME, new("due", timedelta(minutes=-1)), idempotency_key=None)
+    await store.fire_due(now=NOW, limit=10, publish=Recorder(), trace_id="t")
+    snoozed = await store.snooze(ME, r.id, until=NOW + timedelta(minutes=10), now=NOW)
+    assert snoozed.fired_at is None

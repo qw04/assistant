@@ -67,8 +67,8 @@ jobs:
         uses: dorny/paths-filter@v4
         with:
           filters: |
-            gateway: ['services/gateway/**', 'libs/**', 'uv.lock', 'pyproject.toml']
-            scheduler: ['services/scheduler/**', 'libs/**', 'uv.lock', 'pyproject.toml']
+            gateway: ['services/gateway/**', 'libs/**', 'uv.lock', 'pyproject.toml', '.dockerignore']
+            scheduler: ['services/scheduler/**', 'libs/**', 'uv.lock', 'pyproject.toml', '.dockerignore']
 
   image:
     name: Build image

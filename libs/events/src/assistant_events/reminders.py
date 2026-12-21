@@ -5,7 +5,7 @@ from pydantic import AwareDatetime, Field
 
 from assistant_events.base import Event
 
-# Fixed namespace so a reminder's due time always maps to the same event id.
+# Fixed namespace so firing the same schedule of a reminder always gives the same event id.
 _REMINDER_DUE_NAMESPACE = UUID("6f1f6c1e-9a52-4f61-9b0b-5d1d1f0e7a21")
 
 
@@ -22,5 +22,5 @@ class ReminderDue(Event):
 
     @staticmethod
     def id_for(reminder_id: UUID, schedule_version: int) -> UUID:
-        """One id per (reminder, due time): firing the same due time twice repeats it."""
+        """One id per (reminder, schedule version): each snooze starts a new version."""
         return uuid5(_REMINDER_DUE_NAMESPACE, f"{reminder_id}:{schedule_version}")

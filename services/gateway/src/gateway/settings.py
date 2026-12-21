@@ -1,5 +1,9 @@
+from typing import Literal
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from assistant_reminders.timezones import TimeZoneName
 
 
 class Settings(BaseSettings):
@@ -11,5 +15,5 @@ class Settings(BaseSettings):
     api_token: SecretStr
     # Single-user for now (ADR 0004): every request acts as this user.
     owner_user_id: str = "me"
-    owner_timezone: str = "Europe/London"
-    log_level: str = "INFO"
+    owner_timezone: TimeZoneName = "Europe/London"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

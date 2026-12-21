@@ -1,29 +1,18 @@
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 from assistant_reminders.lifecycle import ReminderStatus
 from assistant_reminders.store import Reminder
-
-
-def _known_timezone(name: str) -> str:
-    try:
-        ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValueError(f"unknown time zone {name!r}") from exc
-    return name
+from assistant_reminders.timezones import TimeZoneName
 
 
 def _in_future(value: datetime) -> datetime:
     if value <= datetime.now(UTC):
         raise ValueError("must be in the future")
     return value
-
-
-TimeZoneName = Annotated[str, AfterValidator(_known_timezone)]
 
 
 class ReminderIn(BaseModel):

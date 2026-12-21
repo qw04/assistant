@@ -9,11 +9,11 @@ from gateway.settings import Settings
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user(
+def current_owner(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> str:
-    """The single owner, if the request carries the API token. Otherwise 401."""
+    """The owner's user id, if the request carries the API token. Otherwise 401."""
     settings: Settings = request.app.state.settings
     expected = settings.api_token.get_secret_value().encode()
     if credentials is None or not secrets.compare_digest(
@@ -27,4 +27,4 @@ def current_user(
     return settings.owner_user_id
 
 
-CurrentUser = Annotated[str, Depends(current_user)]
+Owner = Annotated[str, Depends(current_owner)]

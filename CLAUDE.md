@@ -41,7 +41,7 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 ## Commands
 
 - `uv sync` installs everything; `just db` starts Postgres for tests (or run `docker compose up -d db`).
-- `just check` runs lint, format check, strict mypy and tests with coverage: what CI runs.
+- `just check` runs lint, format check, strict mypy and tests with coverage; `just scan` runs gitleaks and osv-scanner. Together with the image builds, that is everything CI checks.
 - Tests use real Postgres from `TEST_DATABASE_URL` (default `localhost:5432/assistant_test`) and apply migrations from zero.
 - `just up` runs the whole stack; the gateway serves http://localhost:8000/docs.
 

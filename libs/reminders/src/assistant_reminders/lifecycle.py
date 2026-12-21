@@ -5,6 +5,11 @@
     scheduled | fired --cancel-->   cancelled   (terminal)
     scheduled | fired --snooze-->   scheduled   (new due time)
 
+Completing a completed reminder, or cancelling a cancelled one, changes
+nothing, so a client can safely retry. "Due" and "snoozed" are not stored:
+due is `scheduled` with a past due time, and snoozed is `scheduled` again.
+Delivery is tracked by the notifier when it exists, not here.
+
 The model in docs/models/reminder-lifecycle/ checks these rules with two
 schedulers running at once.
 """
@@ -35,11 +40,15 @@ def _require_open(action: str, status: ReminderStatus) -> None:
 
 
 def complete(status: ReminderStatus) -> ReminderStatus:
+    if status is ReminderStatus.COMPLETED:
+        return status
     _require_open("complete", status)
     return ReminderStatus.COMPLETED
 
 
 def cancel(status: ReminderStatus) -> ReminderStatus:
+    if status is ReminderStatus.CANCELLED:
+        return status
     _require_open("cancel", status)
     return ReminderStatus.CANCELLED
 

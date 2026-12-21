@@ -24,13 +24,28 @@ def test_open_reminders_can_be_completed_cancelled_or_snoozed(status: ReminderSt
     assert snooze(status) is ReminderStatus.SCHEDULED
 
 
-@pytest.mark.parametrize("status", DONE)
-@pytest.mark.parametrize("action", [complete, cancel, snooze, fire])
+@pytest.mark.parametrize(
+    ("status", "action"),
+    [
+        (ReminderStatus.COMPLETED, cancel),
+        (ReminderStatus.COMPLETED, snooze),
+        (ReminderStatus.COMPLETED, fire),
+        (ReminderStatus.CANCELLED, complete),
+        (ReminderStatus.CANCELLED, snooze),
+        (ReminderStatus.CANCELLED, fire),
+    ],
+)
 def test_done_reminders_stay_done(
     status: ReminderStatus, action: Callable[[ReminderStatus], ReminderStatus]
 ) -> None:
     with pytest.raises(InvalidTransitionError):
         action(status)
+
+
+@pytest.mark.parametrize("status", DONE)
+def test_repeating_the_finishing_action_is_a_no_op(status: ReminderStatus) -> None:
+    repeat = complete if status is ReminderStatus.COMPLETED else cancel
+    assert repeat(status) is status
 
 
 def test_only_a_scheduled_reminder_can_fire() -> None:

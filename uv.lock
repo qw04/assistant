@@ -348,7 +348,6 @@ name = "gateway"
 version = "0.1.0"
 source = { editable = "services/gateway" }
 dependencies = [
-    { name = "assistant-events" },
     { name = "assistant-observability" },
     { name = "assistant-reminders" },
     { name = "fastapi" },
@@ -359,7 +358,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "assistant-events", editable = "libs/events" },
     { name = "assistant-observability", editable = "libs/observability" },
     { name = "assistant-reminders", editable = "libs/reminders" },
     { name = "fastapi", specifier = ">=0.168" },
