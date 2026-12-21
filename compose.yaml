@@ -1,0 +1,49 @@
+# Local development: `just up` (or `docker compose up --build`).
+# Gateway on http://localhost:8000 (docs at /docs), Postgres on localhost:5432.
+x-app-env: &app-env
+  DATABASE_URL: postgresql+asyncpg://assistant:assistant@db:5432/assistant
+  API_TOKEN: ${API_TOKEN:-dev-token}
+  OWNER_TIMEZONE: ${OWNER_TIMEZONE:-Europe/London}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: assistant
+      POSTGRES_PASSWORD: assistant
+      POSTGRES_DB: assistant
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql   # Postgres 18+ images keep data under a versioned subfolder here
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assistant -d assistant"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    command: ["python", "-m", "assistant_reminders.migrate"]
+    environment: *app-env
+    depends_on:
+      db: { condition: service_healthy }
+
+  gateway:
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    environment: *app-env
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  scheduler:
+    build: { context: ., dockerfile: services/scheduler/Dockerfile }
+    environment:
+      <<: *app-env
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:
