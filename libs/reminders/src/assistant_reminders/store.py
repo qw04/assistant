@@ -1,0 +1,207 @@
+"""Reading and changing reminders. Every write goes through a lifecycle rule."""
+
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from assistant_events import ReminderDue
+from assistant_reminders import lifecycle
+from assistant_reminders.lifecycle import ReminderStatus
+from assistant_reminders.models import ReminderRow
+
+Publish = Callable[[ReminderDue], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class NewReminder:
+    title: str
+    notes: str | None
+    due_at: datetime
+    timezone: str
+
+
+@dataclass(frozen=True)
+class Reminder:
+    id: UUID
+    user_id: str
+    title: str
+    notes: str | None
+    due_at: datetime
+    timezone: str
+    status: ReminderStatus
+    schedule_version: int
+    fired_at: datetime | None
+    created_at: datetime
+
+    @classmethod
+    def from_row(cls, row: ReminderRow) -> Reminder:
+        return cls(
+            id=row.id,
+            user_id=row.user_id,
+            title=row.title,
+            notes=row.notes,
+            due_at=row.due_at,
+            timezone=row.timezone,
+            status=row.status,
+            schedule_version=row.schedule_version,
+            fired_at=row.fired_at,
+            created_at=row.created_at,
+        )
+
+    def matches(self, new: NewReminder) -> bool:
+        return (self.title, self.notes, self.due_at, self.timezone) == (
+            new.title,
+            new.notes,
+            new.due_at,
+            new.timezone,
+        )
+
+
+class ReminderNotFoundError(Exception):
+    pass
+
+
+class IdempotencyConflictError(Exception):
+    """The idempotency key was already used for a different reminder."""
+
+
+class ReminderStore:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def create(
+        self, user_id: str, new: NewReminder, idempotency_key: str | None
+    ) -> tuple[Reminder, bool]:
+        """Create a reminder. Returns it and whether it is new.
+
+        Repeating a create with the same idempotency key returns the first
+        reminder instead of making a second one.
+        """
+        async with self._sessions.begin() as session:
+            stmt = (
+                insert(ReminderRow)
+                .values(
+                    user_id=user_id,
+                    title=new.title,
+                    notes=new.notes,
+                    due_at=new.due_at,
+                    timezone=new.timezone,
+                    idempotency_key=idempotency_key,
+                )
+                .on_conflict_do_nothing(constraint="uq_reminders_user_idempotency_key")
+                .returning(ReminderRow)
+            )
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            if row is not None:
+                await session.refresh(row)
+                return Reminder.from_row(row), True
+            existing = Reminder.from_row(
+                (
+                    await session.execute(
+                        select(ReminderRow).where(
+                            ReminderRow.user_id == user_id,
+                            ReminderRow.idempotency_key == idempotency_key,
+                        )
+                    )
+                ).scalar_one()
+            )
+            if not existing.matches(new):
+                raise IdempotencyConflictError(idempotency_key)
+            return existing, False
+
+    async def get(self, user_id: str, reminder_id: UUID) -> Reminder | None:
+        async with self._sessions() as session:
+            row = await session.get(ReminderRow, reminder_id)
+            if row is None or row.user_id != user_id:
+                return None
+            return Reminder.from_row(row)
+
+    async def list(self, user_id: str, status: ReminderStatus | None = None) -> Sequence[Reminder]:
+        stmt = select(ReminderRow).where(ReminderRow.user_id == user_id)
+        if status is not None:
+            stmt = stmt.where(ReminderRow.status == status)
+        stmt = stmt.order_by(ReminderRow.due_at, ReminderRow.id)
+        async with self._sessions() as session:
+            return [Reminder.from_row(r) for r in (await session.scalars(stmt)).all()]
+
+    async def complete(self, user_id: str, reminder_id: UUID) -> Reminder:
+        return await self._change(
+            user_id, reminder_id, lambda row: _set_status(row, lifecycle.complete)
+        )
+
+    async def cancel(self, user_id: str, reminder_id: UUID) -> Reminder:
+        return await self._change(
+            user_id, reminder_id, lambda row: _set_status(row, lifecycle.cancel)
+        )
+
+    async def snooze(self, user_id: str, reminder_id: UUID, until: datetime) -> Reminder:
+        def apply(row: ReminderRow) -> None:
+            row.status = lifecycle.snooze(row.status)
+            row.due_at = until
+            row.schedule_version += 1
+
+        return await self._change(user_id, reminder_id, apply)
+
+    async def fire_due(self, now: datetime, limit: int, publish: Publish, trace_id: str) -> int:
+        """Fire up to `limit` reminders that are due at `now`. Returns how many fired.
+
+        Rows are claimed with FOR UPDATE SKIP LOCKED, so concurrent schedulers
+        never claim the same reminder. Events are published before the commit:
+        if the commit then fails, the reminder fires again with the same
+        event_id, which consumers use to drop the duplicate.
+        """
+        async with self._sessions.begin() as session:
+            rows = (
+                await session.scalars(
+                    select(ReminderRow)
+                    .where(
+                        ReminderRow.status == ReminderStatus.SCHEDULED, ReminderRow.due_at <= now
+                    )
+                    .order_by(ReminderRow.due_at)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+            for row in rows:
+                row.status = lifecycle.fire(row.status)
+                row.fired_at = now
+                await publish(
+                    ReminderDue(
+                        event_id=ReminderDue.id_for(row.id, row.schedule_version),
+                        occurred_at=now,
+                        trace_id=trace_id,
+                        reminder_id=row.id,
+                        user_id=row.user_id,
+                        title=row.title,
+                        due_at=row.due_at,
+                        timezone=row.timezone,
+                    )
+                )
+            return len(rows)
+
+    async def _change(
+        self, user_id: str, reminder_id: UUID, apply: Callable[[ReminderRow], None]
+    ) -> Reminder:
+        async with self._sessions.begin() as session:
+            row = (
+                await session.execute(
+                    select(ReminderRow)
+                    .where(ReminderRow.id == reminder_id, ReminderRow.user_id == user_id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                raise ReminderNotFoundError(reminder_id)
+            apply(row)
+            await session.flush()
+            await session.refresh(row)
+            return Reminder.from_row(row)
+
+
+def _set_status(row: ReminderRow, rule: Callable[[ReminderStatus], ReminderStatus]) -> None:
+    row.status = rule(row.status)

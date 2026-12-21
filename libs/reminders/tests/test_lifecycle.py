@@ -1,0 +1,39 @@
+"""Lifecycle rules, as checked in docs/models/reminder-lifecycle/Reminder.tla."""
+
+from collections.abc import Callable
+
+import pytest
+
+from assistant_reminders.lifecycle import (
+    InvalidTransitionError,
+    ReminderStatus,
+    cancel,
+    complete,
+    fire,
+    snooze,
+)
+
+OPEN = [ReminderStatus.SCHEDULED, ReminderStatus.FIRED]
+DONE = [ReminderStatus.COMPLETED, ReminderStatus.CANCELLED]
+
+
+@pytest.mark.parametrize("status", OPEN)
+def test_open_reminders_can_be_completed_cancelled_or_snoozed(status: ReminderStatus) -> None:
+    assert complete(status) is ReminderStatus.COMPLETED
+    assert cancel(status) is ReminderStatus.CANCELLED
+    assert snooze(status) is ReminderStatus.SCHEDULED
+
+
+@pytest.mark.parametrize("status", DONE)
+@pytest.mark.parametrize("action", [complete, cancel, snooze, fire])
+def test_done_reminders_stay_done(
+    status: ReminderStatus, action: Callable[[ReminderStatus], ReminderStatus]
+) -> None:
+    with pytest.raises(InvalidTransitionError):
+        action(status)
+
+
+def test_only_a_scheduled_reminder_can_fire() -> None:
+    assert fire(ReminderStatus.SCHEDULED) is ReminderStatus.FIRED
+    with pytest.raises(InvalidTransitionError):
+        fire(ReminderStatus.FIRED)
