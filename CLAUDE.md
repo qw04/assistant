@@ -1,5 +1,7 @@
 # Assistant
 
+Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
+
 Agentic capture assistant: capture a photo, screenshot or link, turn it into a reminder or insight card, and resurface it in context. Design and roadmap: the DevOps guide, Parts 14–15 (https://claude.ai/artifact/1eGtVosCZWr9htiQ56oqkF).
 
 ## Skills
@@ -35,3 +37,31 @@ This project uses the skills in `.claude/skills` (sources in `.claude/skills-lic
 | Writing CLAUDE.md or skills | writing-for-agents |
 
 Design rules that always apply: principle-type-system-discipline, principle-make-operations-idempotent, principle-separate-before-serializing-shared-state.
+
+## Commands
+
+- `uv sync` installs everything; `just db` starts Postgres for tests (or run `docker compose up -d db`).
+- `just check` runs lint, format check, strict mypy and tests with coverage; `just scan` runs gitleaks and osv-scanner. Together with the image builds, that is everything CI checks.
+- Tests use real Postgres from `TEST_DATABASE_URL` (default `localhost:5432/assistant_test`) and apply migrations from zero.
+- `just up` runs the whole stack; the gateway serves http://localhost:8000/docs.
+
+## Layout rules
+
+- Each deployable is a folder in `services/`; shared code is a library in `libs/`. Services never import from each other (docs/adr/0001).
+- Each domain library owns one Postgres schema and is the only code that touches it (docs/adr/0002).
+- Every reminder state change goes through `assistant_reminders.lifecycle`; the rules are model-checked in `docs/models/reminder-lifecycle/`.
+- Events live in `libs/events`, carry `type`, `version` and a deterministic `event_id`, and change only by adding a new version.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on qw04/assistant. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.

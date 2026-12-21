@@ -1,0 +1,19 @@
+[project]
+name = "assistant-reminders"
+version = "0.1.0"
+description = "The reminders domain: lifecycle rules, storage and migrations"
+requires-python = ">=3.14"
+dependencies = [
+    "assistant-events",
+    "alembic>=1.20",
+    "asyncpg>=0.32",
+    "pydantic>=2.14",
+    "sqlalchemy[asyncio]>=2.1",
+]
+
+[tool.uv.sources]
+assistant-events = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"

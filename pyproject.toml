@@ -1,0 +1,52 @@
+# uv workspace root. Each service and library is a member with its own pyproject.toml.
+[tool.uv.workspace]
+members = ["libs/*", "services/*"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "pytest-cov>=7.0",
+    "httpx>=0.29",
+    "ruff>=0.17",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = [".claude"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"]
+ignore = []
+
+[tool.ruff.lint.isort]
+known-first-party = ["assistant_events", "assistant_observability", "assistant_reminders", "gateway", "scheduler"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106"]  # pytest asserts; fake tokens in fixtures
+"**/migrations/versions/*.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/scheduler/src"
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["libs/reminders/tests", "services/gateway/tests", "services/scheduler/tests"]
+addopts = "--import-mode=importlib"
+
+[tool.coverage.run]
+source = ["libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/scheduler/src"]
+omit = ["*/migrations/*"]
+
+[tool.coverage.report]
+# Measured 94% on 2026-12-21. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+fail_under = 94
+show_missing = true

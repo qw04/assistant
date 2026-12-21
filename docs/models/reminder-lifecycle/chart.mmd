@@ -1,0 +1,34 @@
+---
+title: "Reminder lifecycle (two schedulers)"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: open
+    lg1: done
+  }
+  class lg0 blue
+  class lg1 teal
+  s0: Scheduled
+  s1: Cancelled
+  s2: Completed
+  s3: Due, waiting to fire
+  s4: Claimed by a scheduler
+  s5: Fired (reminder.due sent)
+  [*] --> s0
+  s0 --> s1: you cancel it
+  s0 --> s2: you complete it
+  s0 --> s3: its due time arrives
+  s3 --> s0: you snooze it
+  s3 --> s4: a scheduler claims it [row unlocked]
+  s3 --> s1: you cancel it
+  s3 --> s2: you complete it
+  s4 --> s5: the scheduler fires it
+  s5 --> s1: you cancel it
+  s5 --> s2: you complete it
+  s5 --> s0: you snooze it
+  class s0 blue
+  class s1 teal
+  class s2 teal
+  class s3 blue
+  class s4 blue
+  class s5 blue
