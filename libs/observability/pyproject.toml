@@ -1,0 +1,10 @@
+[project]
+name = "assistant-observability"
+version = "0.1.0"
+description = "Shared logging and tracing set-up for services"
+requires-python = ">=3.14"
+dependencies = ["structlog>=26.1"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"
