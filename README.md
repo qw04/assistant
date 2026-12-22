@@ -40,7 +40,11 @@ curl -X PUT localhost:8000/day-plans/2027-01-09 \
 
 Change a task with `PATCH /tasks/{id}`, finish it with `POST /tasks/{id}/complete`, give up on it with `POST /tasks/{id}/cancel`, or remove it with `DELETE /tasks/{id}`. Finishing, cancelling or deleting takes its blocks that haven't started out of the day plans. Editing leaves blocks where they are.
 
-A task needs only a title: `duration_minutes`, `deadline` and `importance` (`low`, `normal` or `high`) can come later, but it can't be planned without a duration. `GET /attention` lists the open tasks the day plans don't cover, or whose deadline has passed, and why. `POST /blocks/{id}/pin` makes every submitted plan keep that block as it is; `/unpin` undoes it.
+A task needs only a title: `duration_minutes`, `deadline`, `importance` (`low`, `normal` or `high`) and `activity` can come later, but it can't be planned without a duration. `GET /attention` lists the open tasks the day plans don't cover, or whose deadline has passed, and why. `POST /blocks/{id}/pin` makes every submitted plan keep that block as it is; `/unpin` undoes it.
+
+Once a block has started, say what happened with `PUT /blocks/{id}/check-in`: `done`, `need_more_time` or `didnt_start`, and `actual_minutes` for how long it really took. Send it again to correct it; `GET /blocks/{id}/check-ins` keeps every answer. A block that didn't start, or ran into the next one, makes its day say that it is out of date and why, until a new plan is submitted. `GET /real-times?activity=piano%20practice` lists how long each block of an activity really took.
+
+Undo a plan with `POST /day-plans/{day}/restore`, which brings back an earlier version from `GET /day-plans/{day}/versions` as a new one. Blocks that have started stay as they are.
 
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 
@@ -67,7 +71,7 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | `libs/events` | Versioned event contracts |
 | `libs/observability` | Logging set-up shared by services |
 | `docs/adr` | Decisions and why |
-| `docs/models` | The reminder lifecycle, model-checked with TLA+ |
+| `docs/models` | The reminder lifecycle, and day plans with check-ins, model-checked with TLA+ |
 | `docs/deploy/aws.md` | The AWS target |
 
 Quality bar: [CONSTRAINTS.md](CONSTRAINTS.md). Terms: [GLOSSARY.md](GLOSSARY.md).

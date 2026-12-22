@@ -37,7 +37,7 @@ Something the **Owner** wants to get done, which takes time and so needs one or 
 _Avoid_: Todo, job, action item
 
 **Activity**:
-The kind of thing a **Task** is, such as "piano practice". Tasks with the same activity share what has been learned about how long they take.
+The kind of thing a **Task** is, such as "piano practice". The real times of tasks with the same activity are read together.
 _Avoid_: Type, category
 
 **Commitment**:
@@ -49,7 +49,7 @@ One time a **Commitment** happens. A weekly commitment has one each week.
 _Avoid_: Instance, repeat
 
 **Out of date**:
-A **Day plan** that no longer holds, such as when a new **Commitment** overlaps one of its **Blocks**. Nothing moves until a new plan is submitted.
+A **Day plan** that no longer holds, because a new **Commitment** overlaps one of its **Blocks**, or a block was **Missed** or **Overran**. Nothing moves until a new plan is submitted.
 _Avoid_: Stale, invalid, dirty
 
 **Planner**:
@@ -69,12 +69,20 @@ Said of an open **Task** the **Day plans** don't cover: no time, too little time
 _Avoid_: At risk, overdue
 
 **Day plan**:
-The **Blocks** chosen for one day, submitted as a whole. Closing or deleting a **Task** also takes its unstarted blocks out. Every change makes a new version, so an earlier one can be restored.
+The **Blocks** chosen for one day, submitted as a whole. Closing or deleting a **Task** also takes its unstarted blocks out. Every change makes a new version. Restoring an earlier one makes another, and leaves blocks that have started as they are.
 _Avoid_: Schedule, agenda
 
 **Check-in**:
-The **Owner**'s answer when a **Block** ends: done, need more time, or didn't start. It drives replanning and what is learned about an **Activity**.
+The **Owner**'s answer about a **Block** that has started or ended: done, need more time, or didn't start, and how long it really took. It can be corrected; every answer is kept and the last one counts. It moves nothing and doesn't close the **Task**.
 _Avoid_: Prompt, review
+
+**Missed**:
+Said of a **Block** whose **Check-in** says that it didn't start. It gave its **Task** no time. A block without a check-in isn't missed: nothing is assumed.
+_Avoid_: Skipped, overdue
+
+**Overrun**:
+A **Block** that really took so long, counted from its planned start, that it ran into another block. Using up the break isn't one.
+_Avoid_: Delay, late
 
 **Context**:
 A situation the **Owner** can be in, such as "piano" or "gym", in which related **Reminders** are brought back.

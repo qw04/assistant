@@ -9,6 +9,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     MetaData,
@@ -20,6 +21,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
 from assistant_database.columns import text_enum
+from assistant_planner.check_ins import Outcome
 from assistant_planner.commitments import Repeat
 from assistant_planner.lifecycle import Importance, TaskStatus
 
@@ -44,6 +46,7 @@ class TaskRow(Tracked, Base):
     # An entry in the journal's schema, so not a foreign key (ADR 0002).
     entry_id: Mapped[UUID]
     title: Mapped[str] = mapped_column(String(200))
+    activity: Mapped[str | None] = mapped_column(String(100))
     # Unknown until the owner says; once given it can change but not go back to unknown.
     duration_minutes: Mapped[int | None] = mapped_column(Integer)
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -72,6 +75,28 @@ class BlockRow(Tracked, Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     pinned: Mapped[bool] = mapped_column(default=False)
+
+
+class CheckInRow(Base):
+    """One answer about a block. Rows are only ever added; the latest one counts."""
+
+    __tablename__ = "check_ins"
+    __table_args__ = (
+        CheckConstraint("actual_minutes > 0", name="ck_check_ins_minutes_positive"),
+        CheckConstraint(
+            "(outcome = 'didnt_start') = (actual_minutes IS NULL)",
+            name="ck_check_ins_minutes_if_started",
+        ),
+        Index("ix_check_ins_block_id", "block_id", "id"),
+    )
+
+    # Writers hold the owner's lock, so ids follow the order the answers were given.
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    block_id: Mapped[UUID] = mapped_column(ForeignKey(BlockRow.id))
+    outcome: Mapped[Outcome] = mapped_column(text_enum(Outcome, "check_in_outcome"))
+    actual_minutes: Mapped[int | None] = mapped_column(Integer)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    change_number: Mapped[int] = mapped_column(BigInteger)
 
 
 class DayPlanRow(Base):
