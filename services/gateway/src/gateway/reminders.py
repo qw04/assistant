@@ -15,7 +15,7 @@ from assistant_reminders.store import (
     SnoozeInPastError,
 )
 from gateway.auth import Owner
-from gateway.schemas import ReminderIn, ReminderOut, SnoozeIn
+from gateway.schemas import HistoryRecordOut, ReminderIn, ReminderOut, SnoozeIn
 from gateway.settings import Settings
 
 router = APIRouter(prefix="/reminders", tags=["reminders"])
@@ -78,16 +78,25 @@ async def get_reminder(reminder_id: UUID, owner: Owner, store: Store) -> Reminde
     return ReminderOut.of(reminder)
 
 
+@router.get("/{reminder_id}/history")
+async def get_reminder_history(
+    reminder_id: UUID, owner: Owner, store: Store
+) -> list[HistoryRecordOut]:
+    """Everything that happened to a reminder, oldest first. Records can't be changed."""
+    with _domain_errors():
+        return [HistoryRecordOut.of(r) for r in await store.history(owner, reminder_id)]
+
+
 @router.post("/{reminder_id}/complete")
 async def complete_reminder(reminder_id: UUID, owner: Owner, store: Store) -> ReminderOut:
     with _domain_errors():
-        return ReminderOut.of(await store.complete(owner, reminder_id))
+        return ReminderOut.of(await store.complete(owner, reminder_id, now=datetime.now(UTC)))
 
 
 @router.post("/{reminder_id}/cancel")
 async def cancel_reminder(reminder_id: UUID, owner: Owner, store: Store) -> ReminderOut:
     with _domain_errors():
-        return ReminderOut.of(await store.cancel(owner, reminder_id))
+        return ReminderOut.of(await store.cancel(owner, reminder_id, now=datetime.now(UTC)))
 
 
 @router.post("/{reminder_id}/snooze")

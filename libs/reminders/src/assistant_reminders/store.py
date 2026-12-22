@@ -1,4 +1,8 @@
-"""Reading and changing reminders. Every write goes through a lifecycle rule."""
+"""Reading and changing reminders.
+
+Every write goes through a lifecycle rule and adds a history record in the same
+transaction. A repeated request that changes nothing adds no record.
+"""
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -11,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_events import ReminderDue
 from assistant_reminders import lifecycle
-from assistant_reminders.lifecycle import ReminderStatus
-from assistant_reminders.models import ReminderRow
+from assistant_reminders.lifecycle import HistoryAction, ReminderStatus
+from assistant_reminders.models import HistoryRow, ReminderRow
 
 Publish = Callable[[ReminderDue], Awaitable[None]]
 
@@ -62,6 +66,13 @@ class Reminder:
         )
 
 
+@dataclass(frozen=True)
+class HistoryRecord:
+    action: HistoryAction
+    occurred_at: datetime
+    due_at: datetime  # the due time once the action was done: for a snooze, the new one
+
+
 class ReminderNotFoundError(Exception):
     pass
 
@@ -102,6 +113,7 @@ class ReminderStore:
             )
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is not None:
+                session.add(_record(row, HistoryAction.CREATED, row.created_at))
                 return Reminder.from_row(row), True
             existing = Reminder.from_row(
                 (
@@ -132,15 +144,30 @@ class ReminderStore:
         async with self._sessions() as session:
             return [Reminder.from_row(r) for r in (await session.scalars(stmt)).all()]
 
-    async def complete(self, user_id: str, reminder_id: UUID) -> Reminder:
-        return await self._change(
-            user_id, reminder_id, lambda row: _set_status(row, lifecycle.complete)
+    async def history(self, user_id: str, reminder_id: UUID) -> Sequence[HistoryRecord]:
+        """Everything that happened to a reminder, oldest first."""
+        if await self.get(user_id, reminder_id) is None:
+            raise ReminderNotFoundError(reminder_id)
+        stmt = (
+            select(HistoryRow).where(HistoryRow.reminder_id == reminder_id).order_by(HistoryRow.id)
         )
+        async with self._sessions() as session:
+            return [
+                HistoryRecord(action=r.action, occurred_at=r.occurred_at, due_at=r.due_at)
+                for r in (await session.scalars(stmt)).all()
+            ]
 
-    async def cancel(self, user_id: str, reminder_id: UUID) -> Reminder:
-        return await self._change(
-            user_id, reminder_id, lambda row: _set_status(row, lifecycle.cancel)
-        )
+    async def complete(self, user_id: str, reminder_id: UUID, now: datetime) -> Reminder:
+        def apply(row: ReminderRow) -> bool:
+            return _set_status(row, lifecycle.complete)
+
+        return await self._change(user_id, reminder_id, HistoryAction.COMPLETED, now, apply)
+
+    async def cancel(self, user_id: str, reminder_id: UUID, now: datetime) -> Reminder:
+        def apply(row: ReminderRow) -> bool:
+            return _set_status(row, lifecycle.cancel)
+
+        return await self._change(user_id, reminder_id, HistoryAction.CANCELLED, now, apply)
 
     async def snooze(
         self, user_id: str, reminder_id: UUID, until: datetime, now: datetime
@@ -149,15 +176,16 @@ class ReminderStore:
         if until <= now:
             raise SnoozeInPastError(until)
 
-        def apply(row: ReminderRow) -> None:
+        def apply(row: ReminderRow) -> bool:
             if row.status is ReminderStatus.SCHEDULED and row.due_at == until:
-                return
+                return False
             row.status = lifecycle.snooze(row.status)
             row.due_at = until
             row.fired_at = None
             row.schedule_version += 1
+            return True
 
-        return await self._change(user_id, reminder_id, apply)
+        return await self._change(user_id, reminder_id, HistoryAction.SNOOZED, now, apply)
 
     async def fire_due(self, now: datetime, limit: int, publish: Publish, trace_id: str) -> int:
         """Fire up to `limit` reminders that are due at `now`. Returns how many fired.
@@ -182,6 +210,7 @@ class ReminderStore:
             for row in rows:
                 row.status = lifecycle.fire(row.status)
                 row.fired_at = now
+                session.add(_record(row, HistoryAction.FIRED, now))
                 await publish(
                     ReminderDue(
                         event_id=ReminderDue.id_for(row.id, row.schedule_version),
@@ -197,8 +226,14 @@ class ReminderStore:
             return len(rows)
 
     async def _change(
-        self, user_id: str, reminder_id: UUID, apply: Callable[[ReminderRow], None]
+        self,
+        user_id: str,
+        reminder_id: UUID,
+        action: HistoryAction,
+        now: datetime,
+        apply: Callable[[ReminderRow], bool],
     ) -> Reminder:
+        """Run `apply` on the locked row, and record `action` if it says it changed it."""
         async with self._sessions.begin() as session:
             row = (
                 await session.execute(
@@ -209,11 +244,18 @@ class ReminderStore:
             ).scalar_one_or_none()
             if row is None:
                 raise ReminderNotFoundError(reminder_id)
-            apply(row)
+            if apply(row):
+                session.add(_record(row, action, now))
             await session.flush()
             await session.refresh(row)
             return Reminder.from_row(row)
 
 
-def _set_status(row: ReminderRow, rule: Callable[[ReminderStatus], ReminderStatus]) -> None:
-    row.status = rule(row.status)
+def _set_status(row: ReminderRow, rule: Callable[[ReminderStatus], ReminderStatus]) -> bool:
+    before = row.status
+    row.status = rule(before)
+    return row.status is not before
+
+
+def _record(row: ReminderRow, action: HistoryAction, occurred_at: datetime) -> HistoryRow:
+    return HistoryRow(reminder_id=row.id, action=action, occurred_at=occurred_at, due_at=row.due_at)

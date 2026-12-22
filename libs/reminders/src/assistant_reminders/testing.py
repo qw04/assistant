@@ -33,4 +33,4 @@ async def migrated_engine() -> AsyncIterator[AsyncEngine]:
 
 async def truncate(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {SCHEMA}.reminders"))
+        await conn.execute(text(f"TRUNCATE {SCHEMA}.reminders, {SCHEMA}.history"))

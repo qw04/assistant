@@ -2,7 +2,7 @@
 
 A personal assistant that organises your schedule and reminds you of things, controlled by chat and voice. This repository is the backend: Python services on FastAPI, Postgres, deployed to AWS.
 
-Right now it has one working path: create a reminder over HTTP, and the scheduler fires it at its due time.
+Right now it has one working path: create a reminder over HTTP, and the scheduler fires it at its due time. Everything that happens to a reminder is kept and can be read at `GET /reminders/{id}/history`.
 
 ## Run it
 
