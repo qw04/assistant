@@ -3,6 +3,7 @@ name = "gateway"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "assistant-database",
     "assistant-observability",
     "assistant-reminders",
     "fastapi>=0.168",
@@ -12,6 +13,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+assistant-database = { workspace = true }
 assistant-observability = { workspace = true }
 assistant-reminders = { workspace = true }
 

@@ -13,8 +13,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_database.engine import make_engine, make_sessions
 from assistant_observability import configure_logging
-from assistant_reminders.db import make_engine, make_sessions
 from assistant_reminders.store import ReminderStore
 from scheduler.loop import Scheduler
 from scheduler.publish import log_event

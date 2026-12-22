@@ -8,6 +8,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "assistant-database",
     "assistant-events",
     "assistant-observability",
     "assistant-reminders",
@@ -71,6 +72,23 @@ wheels = [
 ]
 
 [[package]]
+name = "assistant-database"
+version = "0.1.0"
+source = { editable = "libs/database" }
+dependencies = [
+    { name = "alembic" },
+    { name = "asyncpg" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.20" },
+    { name = "asyncpg", specifier = ">=0.32" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1" },
+]
+
+[[package]]
 name = "assistant-events"
 version = "0.1.0"
 source = { editable = "libs/events" }
@@ -98,8 +116,8 @@ version = "0.1.0"
 source = { editable = "libs/reminders" }
 dependencies = [
     { name = "alembic" },
+    { name = "assistant-database" },
     { name = "assistant-events" },
-    { name = "asyncpg" },
     { name = "pydantic" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
@@ -107,8 +125,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20" },
+    { name = "assistant-database", editable = "libs/database" },
     { name = "assistant-events", editable = "libs/events" },
-    { name = "asyncpg", specifier = ">=0.32" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1" },
 ]
@@ -348,6 +366,7 @@ name = "gateway"
 version = "0.1.0"
 source = { editable = "services/gateway" }
 dependencies = [
+    { name = "assistant-database" },
     { name = "assistant-observability" },
     { name = "assistant-reminders" },
     { name = "fastapi" },
@@ -358,6 +377,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "assistant-database", editable = "libs/database" },
     { name = "assistant-observability", editable = "libs/observability" },
     { name = "assistant-reminders", editable = "libs/reminders" },
     { name = "fastapi", specifier = ">=0.168" },
@@ -1017,6 +1037,7 @@ name = "scheduler"
 version = "0.1.0"
 source = { editable = "services/scheduler" }
 dependencies = [
+    { name = "assistant-database" },
     { name = "assistant-events" },
     { name = "assistant-observability" },
     { name = "assistant-reminders" },
@@ -1028,6 +1049,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "assistant-database", editable = "libs/database" },
     { name = "assistant-events", editable = "libs/events" },
     { name = "assistant-observability", editable = "libs/observability" },
     { name = "assistant-reminders", editable = "libs/reminders" },

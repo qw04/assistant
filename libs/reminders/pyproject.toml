@@ -4,14 +4,15 @@ version = "0.1.0"
 description = "The reminders domain: lifecycle rules, storage and migrations"
 requires-python = ">=3.14"
 dependencies = [
+    "assistant-database",
     "assistant-events",
     "alembic>=1.20",
-    "asyncpg>=0.32",
     "pydantic>=2.14",
     "sqlalchemy[asyncio]>=2.1",
 ]
 
 [tool.uv.sources]
+assistant-database = { workspace = true }
 assistant-events = { workspace = true }
 
 [build-system]

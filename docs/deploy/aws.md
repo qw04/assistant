@@ -7,7 +7,7 @@ Nothing in this repository creates AWS resources yet. This is the shape the code
 | Need | AWS service | Notes |
 |---|---|---|
 | Run the containers | ECS on Fargate | One ECS service per folder in `services/`; images in ECR tagged with the commit SHA |
-| Migrations | One-off ECS task | Runs `python -m assistant_reminders.migrate` from the gateway image before a deploy |
+| Migrations | One-off ECS task | Runs `python -m gateway.migrate` from the gateway image before a deploy |
 | Database | RDS for PostgreSQL 18 | Smallest instance; same schema-per-module layout as local (ADR 0002) |
 | HTTPS for the gateway | Application Load Balancer + ACM certificate | Only the gateway is public; the scheduler takes no inbound traffic |
 | Health | `/healthz` (process up) and `/readyz` (database reachable) | ALB target group uses `/readyz` |

@@ -22,7 +22,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["assistant_events", "assistant_observability", "assistant_reminders", "gateway", "scheduler"]
+known-first-party = ["assistant_database", "assistant_events", "assistant_observability", "assistant_reminders", "gateway", "scheduler"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106"]  # pytest asserts; fake tokens in fixtures
@@ -32,7 +32,7 @@ known-first-party = ["assistant_events", "assistant_observability", "assistant_r
 python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/scheduler/src"
+mypy_path = "libs/database/src:libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/scheduler/src"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
@@ -43,7 +43,7 @@ testpaths = ["libs/reminders/tests", "services/gateway/tests", "services/schedul
 addopts = "--import-mode=importlib"
 
 [tool.coverage.run]
-source = ["libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/scheduler/src"]
+source = ["libs/database/src", "libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/scheduler/src"]
 omit = ["*/migrations/*"]
 
 [tool.coverage.report]

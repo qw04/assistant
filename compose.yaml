@@ -25,7 +25,7 @@ services:
 
   migrate:
     build: { context: ., dockerfile: services/gateway/Dockerfile }
-    command: ["python", "-m", "assistant_reminders.migrate"]
+    command: ["python", "-m", "gateway.migrate"]
     environment: *app-env
     depends_on:
       db: { condition: service_healthy }
