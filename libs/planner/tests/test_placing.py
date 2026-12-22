@@ -72,6 +72,13 @@ def test_nothing_is_planned_in_the_past_or_mid_minute() -> None:
     assert times(place([task(1, 60)], [], RULES, LONDON, now)) == [(1, "09 14:04", "09 15:04")]
 
 
+def test_a_block_that_has_just_ended_still_gets_its_break() -> None:
+    kept = [Span(at(9, 9), at(9, 10))]
+    assert times(place([task(1, 30)], kept, RULES, LONDON, at(9, 10, 2))) == [
+        (1, "09 10:10", "09 10:40")
+    ]
+
+
 def test_after_planning_hours_the_next_day_is_used() -> None:
     assert times(place([task(1, 60)], [], RULES, LONDON, at(9, 20, 50))) == [
         (1, "10 09:00", "10 10:00")
