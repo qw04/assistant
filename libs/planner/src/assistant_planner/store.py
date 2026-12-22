@@ -324,7 +324,7 @@ class PlannerStore:
             }
             started = [block for block in current if block.span.start < now]
             hours = planning_hours(day, self.rules, zone)
-            commitments = await commitments_during(session, user_id, whole_day(day, zone))
+            commitments = await commitments_during(session, user_id, whole_day(day, zone), zone)
             problems = check(proposed, started, tasks, commitments, hours, self.rules, now)
             if problems:
                 raise PlanRefusedError(problems)

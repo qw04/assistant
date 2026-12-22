@@ -7,6 +7,10 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from gateway.app import create_app
+from gateway.settings import Settings
 
 SATURDAY = "/day-plans/2027-01-09"
 
@@ -47,7 +51,7 @@ async def times(client: httpx.AsyncClient, day: str) -> list[tuple[str, str]]:
 
 async def test_a_one_off_commitment_shows_in_its_day_only(client: httpx.AsyncClient) -> None:
     made = await commit(client)
-    assert (made["repeats"], made["timezone"]) == (None, "Europe/London")
+    assert made["repeats"] is None
     assert (await client.get("/commitments")).json() == [made]
     assert (await client.get(f"/commitments/{made['id']}")).json() == made
 
@@ -144,16 +148,20 @@ async def test_a_weekly_commitment_keeps_its_time_when_the_clocks_change(
     assert await times(client, "2027-11-06") == [("2027-11-06T09:00:00Z", "2027-11-06T10:00:00Z")]
 
 
-async def test_a_weekly_commitment_follows_its_own_time_zone(client: httpx.AsyncClient) -> None:
-    # 09:00 in New York, whose clocks go forward two weeks before London's.
-    await commit(
-        client,
-        repeats="weekly",
-        timezone="America/New_York",
-        starts_at="2027-03-08T14:00:00Z",
-        ends_at="2027-03-08T15:00:00Z",
-    )
-    assert await times(client, "2027-03-15") == [("2027-03-15T13:00:00Z", "2027-03-15T14:00:00Z")]
+async def test_everything_follows_the_time_zone_the_owner_chose(
+    client: httpx.AsyncClient, engine: AsyncEngine, settings: Settings, clock: Any
+) -> None:
+    in_india = settings.model_copy(update={"owner_timezone": "Asia/Kolkata"})
+    app = create_app(in_india, engine=engine, planner_clock=clock)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=client.headers
+    ) as indian:
+        await commit(indian, repeats="weekly")  # 14:30 in India, whose clocks never change
+        plan = (await indian.get("/day-plans/2027-04-03")).json()
+        assert plan["timezone"] == "Asia/Kolkata"
+        assert plan["commitments"][0]["starts_at"] == "2027-04-03T09:00:00Z"
+    # The same commitment once the owner chooses London: it keeps to London's clock.
+    assert await times(client, "2027-04-03") == [("2027-04-03T08:00:00Z", "2027-04-03T09:00:00Z")]
 
 
 async def test_a_repeated_hour_when_the_clocks_go_back_is_not_mixed_up(
@@ -248,7 +256,7 @@ async def test_commitments_need_the_api_token(anon: httpx.AsyncClient) -> None:
         {"ends_at": "9999-12-31T23:59:00Z"},
         {"repeats": "daily"},
         {"repeats": "weekly", "ends_at": "2027-01-16T09:01:00Z"},
-        {"timezone": "Mars/Olympus"},
+        {"timezone": "Europe/London"},
         {"colour": "red"},
     ],
 )

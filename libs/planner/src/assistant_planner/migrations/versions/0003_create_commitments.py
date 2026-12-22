@@ -24,7 +24,6 @@ def upgrade() -> None:
         sa.Column("title", sa.String(200), nullable=False),
         sa.Column("starts_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("ends_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("timezone", sa.String(64), nullable=False),
         sa.Column(
             "repeats",
             sa.Enum(

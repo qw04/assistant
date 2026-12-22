@@ -110,6 +110,5 @@ class CommitmentRow(Tracked, Base):
     title: Mapped[str] = mapped_column(String(200))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    timezone: Mapped[str] = mapped_column(String(64))
     repeats: Mapped[Repeat | None] = mapped_column(text_enum(Repeat, "commitment_repeats"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

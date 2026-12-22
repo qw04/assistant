@@ -202,8 +202,9 @@ async def _day_plan_out(
 ) -> DayPlanOut:
     """The day as it stands now: its plan, what is fixed in it, and where they clash."""
     settings: Settings = request.app.state.settings
-    whole = whole_day(day, ZoneInfo(settings.owner_timezone))
-    fixed = await commitments.during(owner, whole)
+    zone = ZoneInfo(settings.owner_timezone)
+    whole = whole_day(day, zone)
+    fixed = await commitments.during(owner, whole, zone)
     quick = await reminders.quick_reminders(owner, whole.start, whole.end)
     clashes = plan.clashes(fixed, _now(request)) if plan else []
     return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, clashes, quick)

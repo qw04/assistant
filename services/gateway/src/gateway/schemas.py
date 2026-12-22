@@ -243,10 +243,9 @@ class CommitmentIn(BaseModel):
     title: Storable = Field(min_length=1, max_length=200)
     starts_at: CommitmentInstant = Field(description="For a repeating one, its first start")
     ends_at: CommitmentInstant
-    repeats: Repeat | None = Field(default=None, description="Left out, it happens once")
-    timezone: TimeZoneName | None = Field(
+    repeats: Repeat | None = Field(
         default=None,
-        description="IANA name of the clock its repeats keep to; defaults to the owner's",
+        description="Left out, it happens once. Repeats follow the clock in your time zone",
     )
 
     @model_validator(mode="after")
@@ -264,7 +263,6 @@ class CommitmentOut(BaseModel):
     starts_at: datetime
     ends_at: datetime
     repeats: Repeat | None
-    timezone: str
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -277,7 +275,6 @@ class CommitmentOut(BaseModel):
             starts_at=commitment.span.start,
             ends_at=commitment.span.end,
             repeats=commitment.repeats,
-            timezone=commitment.timezone,
             created_at=commitment.created_at,
             change_number=commitment.change_number,
             deleted_at=commitment.deleted_at,

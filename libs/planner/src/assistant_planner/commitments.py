@@ -20,13 +20,12 @@ class Repeat(StrEnum):
 class NewCommitment:
     """`id` is chosen by the caller, so adding the same commitment again is safe.
 
-    `span` is the first time it happens. `timezone` decides when it repeats.
+    `span` is the first time it happens. Repeats follow the owner's time zone.
     """
 
     id: UUID
     title: str
     span: Span
-    timezone: str
     repeats: Repeat | None
 
 
@@ -37,11 +36,10 @@ class Commitment(NewCommitment):
     deleted_at: datetime | None
 
     def matches(self, new: NewCommitment) -> bool:
-        return (self.id, self.title, self.span, self.timezone, self.repeats) == (
+        return (self.id, self.title, self.span, self.repeats) == (
             new.id,
             new.title,
             new.span,
-            new.timezone,
             new.repeats,
         )
 
@@ -59,18 +57,21 @@ def overlapping(span: Span, commitments: Iterable[Occurrence]) -> list[Occurrenc
     return [commitment for commitment in commitments if commitment.span.overlaps(span)]
 
 
-def occurrences(commitment: Commitment, within: Span) -> list[Occurrence]:
-    """Each time the commitment happens that overlaps `within`, in order."""
-    spans = _spans(commitment, within)
+def occurrences(commitment: Commitment, within: Span, zone: ZoneInfo) -> list[Occurrence]:
+    """Each time the commitment happens that overlaps `within`, in order.
+
+    `zone` is the owner's time zone.
+    """
+    spans = _spans(commitment, within, zone)
     return overlapping(within, (Occurrence(commitment.id, commitment.title, s) for s in spans))
 
 
-def _spans(commitment: Commitment, within: Span) -> list[Span]:
+def _spans(commitment: Commitment, within: Span, zone: ZoneInfo) -> list[Span]:
     match commitment.repeats:  # no fallback, so mypy asks for a case when a repeat is added
         case None:
             return [commitment.span]
         case Repeat.WEEKLY:
-            return _weekly(commitment.span, ZoneInfo(commitment.timezone), within)
+            return _weekly(commitment.span, zone, within)
 
 
 def _weekly(first: Span, zone: ZoneInfo, within: Span) -> list[Span]:

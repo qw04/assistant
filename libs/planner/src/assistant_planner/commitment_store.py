@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -43,7 +44,6 @@ class CommitmentStore:
                     title=new.title,
                     starts_at=new.span.start,
                     ends_at=new.span.end,
-                    timezone=new.timezone,
                     repeats=new.repeats,
                     change_number=change,
                 )
@@ -83,14 +83,14 @@ class CommitmentStore:
                 row.change_number = change
             return _commitment(row)
 
-    async def during(self, user_id: str, within: Span) -> Sequence[Occurrence]:
+    async def during(self, user_id: str, within: Span, zone: ZoneInfo) -> Sequence[Occurrence]:
         """Each time a commitment happens in `within`, in order."""
         async with self._sessions() as session:
-            return await commitments_during(session, user_id, within)
+            return await commitments_during(session, user_id, within, zone)
 
 
 async def commitments_during(
-    session: AsyncSession, user_id: str, within: Span
+    session: AsyncSession, user_id: str, within: Span, zone: ZoneInfo
 ) -> Sequence[Occurrence]:
     """As `CommitmentStore.during`, inside a transaction the caller already has."""
     rows = await session.scalars(
@@ -101,7 +101,7 @@ async def commitments_during(
             or_(CommitmentRow.repeats.is_not(None), CommitmentRow.ends_at > within.start),
         )
     )
-    found = [happening for row in rows for happening in occurrences(_commitment(row), within)]
+    found = [happening for row in rows for happening in occurrences(_commitment(row), within, zone)]
     return sorted(found, key=lambda o: (o.span.start, o.span.end, o.commitment_id))
 
 
@@ -118,7 +118,6 @@ def _commitment(row: CommitmentRow) -> Commitment:
         id=row.id,
         title=row.title,
         span=Span(row.starts_at, row.ends_at),
-        timezone=row.timezone,
         repeats=row.repeats,
         created_at=row.created_at,
         change_number=row.change_number,
