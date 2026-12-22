@@ -6,10 +6,11 @@ from uuid import UUID
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from assistant_journal.store import Entry
+from assistant_planner.attention import AttentionReason
 from assistant_planner.commitments import WEEK, Commitment, Occurrence, Repeat
-from assistant_planner.lifecycle import TaskStatus
+from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
-from assistant_planner.store import Block, DayPlan, PlanReason, Task
+from assistant_planner.store import Block, DayPlan, NeedsAttention, PlanReason, Task, TaskEdit
 from assistant_reminders.lifecycle import HistoryAction, ReminderStatus
 from assistant_reminders.store import HistoryRecord, Reminder
 from assistant_reminders.timezones import TimeZoneName
@@ -29,9 +30,13 @@ def _storable(value: str) -> str:
 
 def _in_utc(value: datetime) -> datetime:
     try:
-        return value.astimezone(UTC)
+        instant = value.astimezone(UTC)
     except OverflowError:
         raise ValueError("is too far from today") from None
+    # The database driver stores these two as infinity and reads them back without a time zone.
+    if instant in (datetime.min.replace(tzinfo=UTC), datetime.max.replace(tzinfo=UTC)):
+        raise ValueError("is too far from today")
+    return instant
 
 
 UtcInstant = Annotated[AwareDatetime, AfterValidator(_in_utc)]
@@ -129,39 +134,66 @@ class TaskIn(BaseModel):
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
     title: TaskTitle
-    duration_minutes: TaskMinutes
+    duration_minutes: TaskMinutes | None = Field(
+        default=None, description="Leave out if you don't know yet; it can't be planned until set"
+    )
+    deadline: UtcInstant | None = None
+    importance: Importance | None = None
     entry_id: UUID | None = Field(
         default=None, description="The entry it comes from; left out, a one-line entry is made"
     )
 
 
 class TaskEditIn(BaseModel):
-    """What to change about a task. A field you leave out stays as it is."""
+    """What to change about a task. A field you leave out stays as it is.
+
+    Send null to remove the deadline or the importance.
+    """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: TaskTitle | None = None
     duration_minutes: TaskMinutes | None = None
+    deadline: UtcInstant | None = None
+    importance: Importance | None = None
 
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
-        sent = [getattr(self, name) for name in self.model_fields_set]
-        if not sent or None in sent:
-            raise ValueError("send a title, a duration_minutes or both, and not null")
+        if not self.model_fields_set:
+            raise ValueError("send at least one field to change")
+        for name in self.model_fields_set & {"title", "duration_minutes"}:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} can't be null")
         return self
+
+    def to_edit(self) -> TaskEdit:
+        edit: TaskEdit = {}
+        if self.title is not None:
+            edit["title"] = self.title
+        if self.duration_minutes is not None:
+            edit["duration_minutes"] = self.duration_minutes
+        if "deadline" in self.model_fields_set:
+            edit["deadline"] = self.deadline
+        if "importance" in self.model_fields_set:
+            edit["importance"] = self.importance
+        return edit
 
 
 class TaskOut(BaseModel):
     id: UUID
     entry_id: UUID
     title: str
-    duration_minutes: int
+    duration_minutes: int | None = Field(description="Null while it isn't known yet")
+    deadline: datetime | None
+    importance: Importance | None
     status: TaskStatus
-    unplanned_minutes: int = Field(
-        description="Time that is in no day plan yet; 0 once the task is closed or deleted"
+    unplanned_minutes: int | None = Field(
+        description="Time that is in no day plan yet; 0 once the task is closed or deleted, "
+        "null while an open task has no duration"
     )
-    extra_minutes: int = Field(
-        description="Time in day plans beyond the duration; 0 once the task is closed or deleted"
+    extra_minutes: int | None = Field(
+        description="Time in day plans beyond the duration; 0 once the task is closed or deleted, "
+        "null while an open task has no duration"
     )
     created_at: datetime
     change_number: int
@@ -174,6 +206,8 @@ class TaskOut(BaseModel):
             entry_id=task.entry_id,
             title=task.title,
             duration_minutes=task.duration_minutes,
+            deadline=task.deadline,
+            importance=task.importance,
             status=task.status,
             unplanned_minutes=task.unplanned_minutes,
             extra_minutes=task.extra_minutes,
@@ -183,12 +217,26 @@ class TaskOut(BaseModel):
         )
 
 
+class NeedsAttentionOut(BaseModel):
+    task: TaskOut
+    reasons: list[AttentionReason] = Field(
+        description="no_duration: it can't be planned until it has one. no_time or "
+        "too_little_time: the day plans give it none or only part of its duration. "
+        "misses_deadline: the deadline has passed, or less than its duration is planned before it"
+    )
+
+    @classmethod
+    def of(cls, item: NeedsAttention) -> NeedsAttentionOut:
+        return cls(task=TaskOut.of(item.task), reasons=list(item.reasons))
+
+
 class BlockOut(BaseModel):
     id: UUID
     task_id: UUID
     title: str
     starts_at: datetime
     ends_at: datetime
+    pinned: bool = Field(description="A submitted plan must keep this block as it is")
     change_number: int
     deleted_at: datetime | None
 
@@ -200,6 +248,7 @@ class BlockOut(BaseModel):
             title=block.title,
             starts_at=block.starts_at,
             ends_at=block.ends_at,
+            pinned=block.pinned,
             change_number=block.change_number,
             deleted_at=block.deleted_at,
         )
@@ -384,5 +433,11 @@ class PlanningInputsOut(BaseModel):
     """Everything needed to plan one day."""
 
     current: DayPlanOut
-    waiting_tasks: list[TaskOut] = Field(description="Tasks with time in no day plan yet")
+    planned_tasks: list[TaskOut] = Field(
+        description="The tasks of the blocks in `current`, except deleted ones"
+    )
+    waiting_tasks: list[TaskOut] = Field(
+        description="Tasks with time in no day plan yet. One with no duration can't be planned, "
+        "so it is only in /attention"
+    )
     rules: PlanningRulesOut

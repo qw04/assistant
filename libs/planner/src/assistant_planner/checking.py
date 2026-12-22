@@ -24,15 +24,18 @@ class PlannedBlock:
 
 @dataclass(frozen=True)
 class TaskNeeds:
-    """How long a task takes, and how much of that no other day has."""
+    """How long a task takes, and how much of that no other day has. None is not known yet."""
 
-    minutes: int
-    unplanned_minutes: int
+    minutes: int | None
+    unplanned_minutes: int | None
     state: TaskState
 
     def shortest_block(self, rules: PlanningRules) -> int:
         """Usually the rules' shortest, but a small task or remainder fits a block of its own."""
-        return min(rules.min_block_minutes, self.unplanned_minutes or self.minutes)
+        return min(
+            rules.min_block_minutes,
+            self.unplanned_minutes or self.minutes or rules.min_block_minutes,
+        )
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class Problem:
 def check(
     proposed: Sequence[PlannedBlock],
     started: Sequence[PlannedBlock],
+    pinned: Sequence[PlannedBlock],
     tasks: Mapping[UUID, TaskNeeds],
     commitments: Sequence[Occurrence],
     hours: Span,
@@ -54,21 +58,26 @@ def check(
 ) -> list[Problem]:
     """Everything wrong with `proposed` as the whole plan for one day.
 
-    `started` are the day's blocks that have begun: they must all be there,
-    unchanged. `tasks` holds every task the owner ever had, and `commitments` the
-    day's fixed events.
+    `started` are the day's blocks that have begun, and `pinned` those the owner
+    pinned. They must all be there, unchanged, so apart from the breaks between
+    blocks no other rule is checked for them. The exception is a pinned block that
+    a commitment now overlaps: the plan is refused until the owner unpins it.
+    `tasks` holds every task the owner ever had, and `commitments` the day's fixed
+    events.
     """
+    fixed = dict.fromkeys(pinned, "pinned") | dict.fromkeys(started, "that started")
     problems = [
-        Problem(None, f"the block that started at {block.span.start.isoformat()} must stay")
-        for block in started
+        Problem(None, f"the block {why} at {block.span.start.isoformat()} must stay")
+        for block, why in fixed.items()
         if block not in proposed
     ]
     for index, block in enumerate(proposed):
-        if block not in started:
+        if block not in fixed:
             problems += [
                 Problem(index, message)
                 for message in _block_problems(block, tasks.get(block.task_id), hours, rules, now)
             ]
+        if block not in started:
             problems += [
                 Problem(
                     index,
@@ -92,6 +101,8 @@ def _block_problems(
         yield "task_id is not one of your tasks"
     elif task.state is not TaskStatus.OPEN:
         yield f"must be for an open task, and this one is {task.state}"
+    elif task.minutes is None:
+        yield "must be for a task with a duration, and this one has none yet"
     if span.end <= span.start:
         yield "must end after it starts"
         return

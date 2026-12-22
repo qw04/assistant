@@ -3,21 +3,23 @@
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
+from typing import TypedDict
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Integer, Select, and_, cast, func, or_, select, update
+from sqlalchemy import Integer, ScalarSelect, Select, and_, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
 from assistant_planner import lifecycle
+from assistant_planner.attention import AttentionReason, reasons_for
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
 from assistant_planner.commitment_store import commitments_during
 from assistant_planner.commitments import Occurrence, overlapping
-from assistant_planner.lifecycle import TaskState, TaskStatus
+from assistant_planner.lifecycle import Importance, TaskState, TaskStatus
 from assistant_planner.models import (
     BlockRow,
     ChangeCounterRow,
@@ -45,18 +47,36 @@ class NewTask:
     id: UUID
     entry_id: UUID
     title: str
+    duration_minutes: int | None = None
+    deadline: datetime | None = None
+    importance: Importance | None = None
+
+
+class TaskEdit(TypedDict, total=False):
+    """What to change about a task. A key that is left out stays as it is."""
+
+    title: str
     duration_minutes: int
+    deadline: datetime | None
+    importance: Importance | None
 
 
 @dataclass(frozen=True)
 class Task:
+    """`unplanned_minutes` and `extra_minutes` compare the day plans with the duration.
+
+    Both are None while an open task has no duration.
+    """
+
     id: UUID
     entry_id: UUID
     title: str
-    duration_minutes: int
+    duration_minutes: int | None
+    deadline: datetime | None
+    importance: Importance | None
     status: TaskStatus
-    unplanned_minutes: int
-    extra_minutes: int
+    unplanned_minutes: int | None
+    extra_minutes: int | None
     edited_at: datetime | None
     created_at: datetime
     change_number: int
@@ -64,15 +84,18 @@ class Task:
 
     @classmethod
     def from_row(cls, row: TaskRow, planned_minutes: int) -> Task:
-        is_open = _state(row) is TaskStatus.OPEN
+        # A closed task needs no more time, so for it the difference is always 0.
+        needed = row.duration_minutes if _state(row) is TaskStatus.OPEN else planned_minutes
         return cls(
             id=row.id,
             entry_id=row.entry_id,
             title=row.title,
             duration_minutes=row.duration_minutes,
+            deadline=row.deadline,
+            importance=row.importance,
             status=row.status,
-            unplanned_minutes=max(0, row.duration_minutes - planned_minutes) if is_open else 0,
-            extra_minutes=max(0, planned_minutes - row.duration_minutes) if is_open else 0,
+            unplanned_minutes=None if needed is None else max(0, needed - planned_minutes),
+            extra_minutes=None if needed is None else max(0, planned_minutes - needed),
             edited_at=row.edited_at,
             created_at=row.created_at,
             change_number=row.change_number,
@@ -82,14 +105,20 @@ class Task:
     def matches(self, new: NewTask) -> bool:
         """Whether adding `new` would be a repeat of adding this task.
 
-        Its entry never changes. Its title and duration can only tell until it is edited.
+        Its entry never changes. The rest can only tell until it is edited.
         """
         if (self.id, self.entry_id) != (new.id, new.entry_id):
             return False
-        return self.edited_at is not None or (self.title, self.duration_minutes) == (
-            new.title,
-            new.duration_minutes,
+        return self.edited_at is not None or (
+            (self.title, self.duration_minutes, self.deadline, self.importance)
+            == (new.title, new.duration_minutes, new.deadline, new.importance)
         )
+
+
+@dataclass(frozen=True)
+class NeedsAttention:
+    task: Task
+    reasons: Sequence[AttentionReason]
 
 
 @dataclass(frozen=True)
@@ -99,6 +128,7 @@ class Block:
     title: str
     starts_at: datetime
     ends_at: datetime
+    pinned: bool
     change_number: int
     deleted_at: datetime | None
 
@@ -110,6 +140,7 @@ class Block:
             title=title,
             starts_at=row.starts_at,
             ends_at=row.ends_at,
+            pinned=row.pinned,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
         )
@@ -143,6 +174,14 @@ class TaskIdConflictError(Exception):
 
 class TaskNotFoundError(Exception):
     pass
+
+
+class BlockNotFoundError(Exception):
+    pass
+
+
+class BlockNotPlannedError(Exception):
+    """The block has left the day plan, so there is nothing to pin."""
 
 
 class StalePlanError(Exception):
@@ -181,6 +220,8 @@ class PlannerStore:
                     entry_id=new.entry_id,
                     title=new.title,
                     duration_minutes=new.duration_minutes,
+                    deadline=new.deadline,
+                    importance=new.importance,
                     change_number=change,
                 )
                 .on_conflict_do_nothing(index_elements=["id"])
@@ -205,15 +246,31 @@ class PlannerStore:
             )
             return [Task.from_row(row, planned) for row, planned in rows]
 
-    async def edit_task(
-        self,
-        user_id: str,
-        task_id: UUID,
-        title: str | None,
-        duration_minutes: int | None,
-        now: datetime,
-    ) -> Task:
-        """Change what is given; None leaves it as it is.
+    async def needs_attention(self, user_id: str, now: datetime) -> Sequence[NeedsAttention]:
+        """The open tasks that the day plans don't cover, and why, oldest first."""
+        async with self._sessions() as session:
+            rows = await session.execute(
+                _tasks(user_id)
+                .add_columns(_planned_by_deadline(user_id))
+                .where(TaskRow.deleted_at.is_(None), TaskRow.status == TaskStatus.OPEN)
+                .order_by(TaskRow.created_at, TaskRow.id)
+            )
+            return [
+                NeedsAttention(Task.from_row(row, planned), reasons)
+                for row, planned, by_deadline in rows
+                if (
+                    reasons := reasons_for(
+                        duration_minutes=row.duration_minutes,
+                        deadline=row.deadline,
+                        planned=timedelta(minutes=planned),
+                        planned_by_deadline=by_deadline,
+                        now=now,
+                    )
+                )
+            ]
+
+    async def edit_task(self, user_id: str, task_id: UUID, edit: TaskEdit, now: datetime) -> Task:
+        """Change what `edit` holds.
 
         Blocks stay where they are, so no day gets a new version. Its blocks
         show the new title.
@@ -221,13 +278,10 @@ class PlannerStore:
 
         def apply(row: TaskRow) -> bool:
             row.status = lifecycle.edit(_state(row))
-            before = (row.title, row.duration_minutes)
-            if title is not None:
-                row.title = title
-            if duration_minutes is not None:
-                row.duration_minutes = duration_minutes
-            if (row.title, row.duration_minutes) == before:
+            if all(getattr(row, name) == value for name, value in edit.items()):
                 return False
+            for name, value in edit.items():
+                setattr(row, name, value)
             row.edited_at = now
             return True
 
@@ -317,15 +371,18 @@ class PlannerStore:
             tasks = {
                 row.id: TaskNeeds(
                     minutes=row.duration_minutes,
-                    unplanned_minutes=max(0, row.duration_minutes - planned + here[row.id]),
+                    unplanned_minutes=None
+                    if row.duration_minutes is None
+                    else max(0, row.duration_minutes - planned + here[row.id]),
                     state=_state(row),
                 )
                 for row, planned in await session.execute(_tasks(user_id))
             }
             started = [block for block in current if block.span.start < now]
+            pinned = [block for block, row in current.items() if row.pinned]
             hours = planning_hours(day, self.rules, zone)
             commitments = await commitments_during(session, user_id, whole_day(day, zone))
-            problems = check(proposed, started, tasks, commitments, hours, self.rules, now)
+            problems = check(proposed, started, pinned, tasks, commitments, hours, self.rules, now)
             if problems:
                 raise PlanRefusedError(problems)
             if unchanged:
@@ -339,6 +396,29 @@ class PlannerStore:
             )
             await _drop_blocks(session, dropped, now, change)
             return await self._day_plan(session, user_id, day)
+
+    async def pin_block(self, user_id: str, block_id: UUID, pinned: bool) -> Block:
+        """Pin a block so that no submitted plan can move or drop it, or unpin it.
+
+        The day keeps its version, because its blocks and times stay the same.
+        """
+        async with self._sessions.begin() as session:
+            change = await next_change(session, ChangeCounterRow, user_id)
+            rows = await session.execute(
+                select(BlockRow, TaskRow.title)
+                .join(TaskRow, TaskRow.id == BlockRow.task_id)
+                .where(BlockRow.id == block_id, BlockRow.user_id == user_id)
+            )
+            found = rows.one_or_none()
+            if found is None:
+                raise BlockNotFoundError(block_id)
+            row, title = found
+            if row.deleted_at is not None:
+                raise BlockNotPlannedError(block_id)
+            if row.pinned is not pinned:
+                row.pinned = pinned
+                row.change_number = change
+            return Block.from_row(row, title)
 
     async def last_change(self, user_id: str) -> int:
         """The owner's latest change number. While it stays the same, so do the plans."""
@@ -571,4 +651,19 @@ def _tasks(user_id: str) -> Select[TaskRow, int]:
         select(TaskRow, func.coalesce(planned.c.minutes, 0))
         .outerjoin(planned, planned.c.task_id == TaskRow.id)
         .where(TaskRow.user_id == user_id)
+    )
+
+
+def _planned_by_deadline(user_id: str) -> ScalarSelect[timedelta]:
+    """For a task in the same query: its time in current day plans before its deadline."""
+    before = func.least(BlockRow.ends_at, TaskRow.deadline) - BlockRow.starts_at
+    return (
+        select(func.coalesce(func.sum(before), timedelta()))
+        .where(
+            BlockRow.task_id == TaskRow.id,
+            BlockRow.starts_at < TaskRow.deadline,
+            BlockRow.id.in_(_current_block_ids(user_id)),
+        )
+        .correlate(TaskRow)
+        .scalar_subquery()
     )

@@ -32,7 +32,7 @@ def accepted(
     now: datetime = MIDNIGHT,
     commitments: Sequence[Occurrence] = (),
 ) -> bool:
-    return check(blocks, [], TASKS, commitments, HOURS, RULES, now) == []
+    return check(blocks, [], [], TASKS, commitments, HOURS, RULES, now) == []
 
 
 @st.composite
@@ -101,6 +101,22 @@ def test_breaking_one_rule_gets_the_plan_refused(
     assert not accepted([*day[:index], bad, *day[index + 1 :]])
     assert not accepted([*day, block(start + span.minutes + 9, 25)])  # too short a break
     assert not accepted(day, now=span.start + timedelta(minutes=1))
+
+
+@given(good_days(), st.data())
+def test_a_plan_is_refused_exactly_when_it_changes_a_pinned_block(
+    day: list[PlannedBlock], data: st.DataObject
+) -> None:
+    pinned = data.draw(st.lists(st.sampled_from(day), unique=True))
+    left = data.draw(st.lists(st.sampled_from(day), unique=True))
+    problems = check(left, [], pinned, TASKS, [], HOURS, RULES, MIDNIGHT)
+    assert len(problems) == len(set(pinned) - set(left))
+
+
+def test_a_pinned_block_may_break_a_rule_it_kept_when_it_was_planned() -> None:
+    early = block(8 * 60, 20)  # planned under other settings
+    assert check([early], [], [early], TASKS, [], HOURS, RULES, MIDNIGHT) == []
+    assert not accepted([early])
 
 
 @given(good_days(), st.integers(0, 24 * 60), st.integers(1, 180))

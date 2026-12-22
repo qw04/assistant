@@ -21,7 +21,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from assistant_database.changes import ChangeCounter, Tracked
 from assistant_database.columns import text_enum
 from assistant_planner.commitments import Repeat
-from assistant_planner.lifecycle import TaskStatus
+from assistant_planner.lifecycle import Importance, TaskStatus
 
 
 class Base(DeclarativeBase):
@@ -44,7 +44,10 @@ class TaskRow(Tracked, Base):
     # An entry in the journal's schema, so not a foreign key (ADR 0002).
     entry_id: Mapped[UUID]
     title: Mapped[str] = mapped_column(String(200))
-    duration_minutes: Mapped[int] = mapped_column(Integer)
+    # Unknown until the owner says; once given it can change but not go back to unknown.
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    importance: Mapped[Importance | None] = mapped_column(text_enum(Importance, "task_importance"))
     status: Mapped[TaskStatus] = mapped_column(
         text_enum(TaskStatus, "task_status"), default=TaskStatus.OPEN
     )
@@ -68,6 +71,7 @@ class BlockRow(Tracked, Base):
     task_id: Mapped[UUID] = mapped_column(ForeignKey(TaskRow.id))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    pinned: Mapped[bool] = mapped_column(default=False)
 
 
 class DayPlanRow(Base):

@@ -19,6 +19,14 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class Importance(StrEnum):
+    """How much a task matters to the owner. It decides nothing by itself."""
+
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+
+
 type TaskState = TaskStatus | Literal["deleted"]
 
 

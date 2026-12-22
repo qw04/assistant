@@ -208,7 +208,7 @@ async def test_renaming_a_task_renames_its_waiting_reminders(
     await sync.tick()
     done, _ = await reminders.list(ME)
     await reminders.complete(ME, done.id, now=NOW)
-    await plans.edit_task(ME, task, title="Practise scales", duration_minutes=None, now=NOW)
+    await plans.edit_task(ME, task, {"title": "Practise scales"}, now=NOW)
     await sync.tick()
     assert await seen(reminders) == [
         ("Practise scals", at(9), "completed"),  # finished reminders stay as they were
