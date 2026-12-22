@@ -7,6 +7,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 from assistant_journal.store import Entry
 from assistant_planner.commitments import WEEK, Commitment, Occurrence, Repeat
+from assistant_planner.lifecycle import TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 from assistant_planner.store import Block, DayPlan, PlanReason, Task
 from assistant_reminders.lifecycle import HistoryAction, ReminderStatus
@@ -119,15 +120,35 @@ class EntryOut(BaseModel):
         )
 
 
+TaskTitle = Annotated[Storable, Field(min_length=1, max_length=200)]
+TaskMinutes = Annotated[int, Field(ge=1, le=6000)]
+
+
 class TaskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    title: Storable = Field(min_length=1, max_length=200)
-    duration_minutes: int = Field(ge=1, le=6000)
+    title: TaskTitle
+    duration_minutes: TaskMinutes
     entry_id: UUID | None = Field(
         default=None, description="The entry it comes from; left out, a one-line entry is made"
     )
+
+
+class TaskEditIn(BaseModel):
+    """What to change about a task. A field you leave out stays as it is."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: TaskTitle | None = None
+    duration_minutes: TaskMinutes | None = None
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> Self:
+        sent = [getattr(self, name) for name in self.model_fields_set]
+        if not sent or None in sent:
+            raise ValueError("send a title, a duration_minutes or both, and not null")
+        return self
 
 
 class TaskOut(BaseModel):
@@ -135,7 +156,13 @@ class TaskOut(BaseModel):
     entry_id: UUID
     title: str
     duration_minutes: int
-    unplanned_minutes: int = Field(description="Time that is in no day plan yet")
+    status: TaskStatus
+    unplanned_minutes: int = Field(
+        description="Time that is in no day plan yet; 0 once the task is closed or deleted"
+    )
+    extra_minutes: int = Field(
+        description="Time in day plans beyond the duration; 0 once the task is closed or deleted"
+    )
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -147,7 +174,9 @@ class TaskOut(BaseModel):
             entry_id=task.entry_id,
             title=task.title,
             duration_minutes=task.duration_minutes,
+            status=task.status,
             unplanned_minutes=task.unplanned_minutes,
+            extra_minutes=task.extra_minutes,
             created_at=task.created_at,
             change_number=task.change_number,
             deleted_at=task.deleted_at,

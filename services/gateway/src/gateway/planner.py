@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4, uuid5
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 
 from assistant_journal.store import EntryIdConflictError, NewEntry
 from assistant_planner.checking import PlannedBlock
+from assistant_planner.lifecycle import InvalidTaskStepError
 from assistant_planner.rules import Span, planning_hours, whole_day
 from assistant_planner.store import (
     DayPlan,
@@ -18,6 +20,7 @@ from assistant_planner.store import (
     PlanRefusedError,
     StalePlanError,
     TaskIdConflictError,
+    TaskNotFoundError,
 )
 from gateway.auth import Owner
 from gateway.commitments import Commitments
@@ -28,6 +31,7 @@ from gateway.schemas import (
     DayPlanOut,
     PlanningInputsOut,
     PlanningRulesOut,
+    TaskEditIn,
     TaskIn,
     TaskOut,
 )
@@ -54,6 +58,9 @@ Day = Annotated[date, Path(gt=date.min, lt=date(9999, 12, 1))]
 # data in the shape of DayPlanIn, which is checked here rather than trusted.
 type DayPlanner = Callable[[PlanningInputsOut], Awaitable[object]]
 
+_CLOSED: dict[int | str, dict[str, Any]] = {
+    409: {"description": "The task is already closed or deleted, so this step makes no sense"},
+}
 _REFUSALS: dict[int | str, dict[str, Any]] = {
     409: {"description": "The day was planned again since base_version; read it and retry"},
     422: {"description": "The plan breaks a rule. Every problem is listed; nothing is saved"},
@@ -123,6 +130,63 @@ async def get_task(task_id: UUID, owner: Owner, planner: Planner) -> TaskOut:
     return TaskOut.of(task)
 
 
+@router.patch("/tasks/{task_id}", responses=_CLOSED)
+async def edit_task(
+    task_id: UUID, body: TaskEditIn, owner: Owner, planner: Planner, request: Request
+) -> TaskOut:
+    """Change a task's title or duration.
+
+    Its blocks stay where they are: `unplanned_minutes` and `extra_minutes` say
+    how far the day plans are from the new duration.
+    """
+    with _task_errors():
+        return TaskOut.of(
+            await planner.edit_task(
+                owner, task_id, body.title, body.duration_minutes, now=_now(request)
+            )
+        )
+
+
+@router.post("/tasks/{task_id}/complete", responses=_CLOSED)
+async def complete_task(task_id: UUID, owner: Owner, planner: Planner, request: Request) -> TaskOut:
+    """Mark a task done. Its blocks that haven't started leave the day plans."""
+    with _task_errors():
+        return TaskOut.of(await planner.complete_task(owner, task_id, now=_now(request)))
+
+
+@router.post("/tasks/{task_id}/cancel", responses=_CLOSED)
+async def cancel_task(task_id: UUID, owner: Owner, planner: Planner, request: Request) -> TaskOut:
+    """Give up on a task. Its blocks that haven't started leave the day plans."""
+    with _task_errors():
+        return TaskOut.of(await planner.cancel_task(owner, task_id, now=_now(request)))
+
+
+@router.delete("/tasks/{task_id}")
+async def delete_task(task_id: UUID, owner: Owner, planner: Planner, request: Request) -> TaskOut:
+    """Delete a task. It is marked, not removed, and is no longer listed.
+
+    Its blocks that haven't started leave the day plans.
+    """
+    with _task_errors():
+        return TaskOut.of(await planner.delete_task(owner, task_id, now=_now(request)))
+
+
+@contextmanager
+def _task_errors() -> Iterator[None]:
+    """Turn domain errors into HTTP answers: unknown id is 404, a forbidden step is 409."""
+    try:
+        yield
+    except TaskNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "task not found") from exc
+    except InvalidTaskStepError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+def _now(request: Request) -> datetime:
+    clock: Callable[[], datetime] = request.app.state.planner_clock
+    return clock()
+
+
 def _refused(problems: Sequence[Mapping[str, Any]]) -> HTTPException:
     """422 with every problem, in the same shape as FastAPI's own validation errors."""
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problems)
@@ -138,11 +202,10 @@ async def _day_plan_out(
 ) -> DayPlanOut:
     """The day as it stands now: its plan, what is fixed in it, and where they clash."""
     settings: Settings = request.app.state.settings
-    clock: Callable[[], datetime] = request.app.state.planner_clock
     whole = whole_day(day, ZoneInfo(settings.owner_timezone))
     fixed = await commitments.during(owner, whole)
     quick = await reminders.quick_reminders(owner, whole.start, whole.end)
-    clashes = plan.clashes(fixed, clock()) if plan else []
+    clashes = plan.clashes(fixed, _now(request)) if plan else []
     return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, clashes, quick)
 
 
@@ -194,7 +257,7 @@ async def submit_day_plan(
     """Replace the whole plan for a day with the blocks you send.
 
     Blocks must keep to the rules in `/day-plans/{day}/inputs`, be for your
-    tasks, not start in the past and not overlap a commitment. A block that has
+    open tasks, not start in the past and not overlap a commitment. A block that has
     started must be sent back unchanged. Each block gets a reminder at its
     start, and the reminders of blocks you leave out are cancelled. Sending the
     same plan again changes nothing.
@@ -202,7 +265,6 @@ async def submit_day_plan(
     if body.day != day:
         raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
     settings: Settings = request.app.state.settings
-    clock: Callable[[], datetime] = request.app.state.planner_clock
     try:
         plan = await planner.submit_day_plan(
             owner,
@@ -210,7 +272,7 @@ async def submit_day_plan(
             body.base_version,
             [PlannedBlock(b.task_id, Span(b.starts_at, b.ends_at)) for b in body.blocks],
             zone=ZoneInfo(settings.owner_timezone),
-            now=clock(),
+            now=_now(request),
         )
     except StalePlanError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None

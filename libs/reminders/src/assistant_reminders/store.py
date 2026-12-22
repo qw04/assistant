@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Uuid, any_, cast, select
+from sqlalchemy import ARRAY, Uuid, any_, cast, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -190,8 +190,8 @@ class ReminderStore:
         """Bring block reminders into line with the plan.
 
         Safe to repeat: a block that ever had a reminder keeps that one, even if
-        the owner has snoozed, completed or cancelled it. Open reminders of
-        `dropped` blocks are cancelled.
+        the owner has snoozed, completed or cancelled it. An open one takes the
+        block's new title. Open reminders of `dropped` blocks are cancelled.
         """
         async with self._sessions.begin() as session:
             created = 0
@@ -211,6 +211,17 @@ class ReminderStore:
                 if row is not None:
                     session.add(_history_row(row, HistoryAction.CREATED, row.created_at))
                     created += 1
+                    continue
+                await session.execute(
+                    update(ReminderRow)
+                    .where(
+                        ReminderRow.user_id == user_id,
+                        ReminderRow.block_id == block.block_id,
+                        ReminderRow.title != block.title,
+                        ReminderRow.status.in_(lifecycle.OPEN_STATUSES),
+                    )
+                    .values(title=block.title)
+                )
             stale = (
                 await session.scalars(
                     select(ReminderRow)

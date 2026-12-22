@@ -211,22 +211,21 @@ async def test_retrying_with_the_same_id_changes_nothing(client: httpx.AsyncClie
         assert (await client.post("/commitments", json=body | changed)).status_code == 409
 
 
-async def test_a_removed_commitment_is_marked_and_frees_its_time(
+async def test_a_deleted_commitment_is_marked_and_frees_its_time(
     client: httpx.AsyncClient,
 ) -> None:
     made = await commit(client, repeats="weekly")
     path = f"/commitments/{made['id']}"
-    assert (await client.delete(path)).status_code == 204
-    removed = (await client.get(path)).json()
-    assert removed["deleted_at"] is not None
-    assert removed["change_number"] > made["change_number"]
+    deleted = (await client.delete(path)).json()
+    assert (await client.get(path)).json() == deleted
+    assert deleted["deleted_at"] is not None
+    assert deleted["change_number"] > made["change_number"]
     assert (await client.get("/commitments")).json() == []
     assert await times(client, "2027-01-09") == []
     over = await block(client, "Practise scales", "09:30", "10:30")
     assert (await submit(client, 0, over)).status_code == 200
 
-    assert (await client.delete(path)).status_code == 204
-    assert (await client.get(path)).json() == removed
+    assert (await client.delete(path)).json() == deleted
 
 
 async def test_unknown_commitments_are_404(client: httpx.AsyncClient) -> None:

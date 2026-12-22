@@ -11,13 +11,14 @@ from hypothesis import strategies as st
 
 from assistant_planner.checking import PlannedBlock, TaskNeeds, check
 from assistant_planner.commitments import Occurrence
+from assistant_planner.lifecycle import TaskStatus
 from assistant_planner.rules import PlanningRules, Span, planning_hours
 
 RULES = PlanningRules()  # 09:00 to 21:00, 10-minute breaks, blocks of 25 to 90 minutes
 HOURS = planning_hours(date(2027, 1, 9), RULES, ZoneInfo("Europe/London"))
 MIDNIGHT = datetime(2027, 1, 9, tzinfo=UTC)
 TASK = UUID(int=1)
-TASKS = {TASK: TaskNeeds(minutes=600, unplanned_minutes=600)}
+TASKS = {TASK: TaskNeeds(minutes=600, unplanned_minutes=600, state=TaskStatus.OPEN)}
 
 
 def block(start: int, length: int, task: UUID = TASK) -> PlannedBlock:

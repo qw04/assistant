@@ -38,6 +38,8 @@ curl -X PUT localhost:8000/day-plans/2027-01-09 \
 
 `GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the day's commitments, the tasks waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
 
+Change a task with `PATCH /tasks/{id}`, finish it with `POST /tasks/{id}/complete`, give up on it with `POST /tasks/{id}/cancel`, or remove it with `DELETE /tasks/{id}`. Finishing, cancelling or deleting takes its blocks that haven't started out of the day plans. Editing leaves blocks where they are.
+
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 
 ## Develop
@@ -58,6 +60,7 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries (text only for now) |
 | `libs/planner` | The planner domain: tasks, commitments, day plans and what a plan must respect |
+| `libs/ical` | Reads .ics calendar content into events; not connected to the planner yet |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |
 | `libs/observability` | Logging set-up shared by services |

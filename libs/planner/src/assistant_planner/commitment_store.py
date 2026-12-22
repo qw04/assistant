@@ -13,7 +13,6 @@ from assistant_planner.commitments import (
     Commitment,
     NewCommitment,
     Occurrence,
-    Repeat,
     occurrences,
 )
 from assistant_planner.models import ChangeCounterRow, CommitmentRow
@@ -57,13 +56,13 @@ class CommitmentStore:
             return commitment, added is not None
 
     async def get(self, user_id: str, commitment_id: UUID) -> Commitment | None:
-        """The commitment, even if it was removed: then `deleted_at` is set."""
+        """The commitment, even if it was deleted."""
         async with self._sessions() as session:
             row = await _find(session, user_id, commitment_id)
             return None if row is None else _commitment(row)
 
     async def list(self, user_id: str) -> Sequence[Commitment]:
-        """Every commitment that wasn't removed, by when it first happens."""
+        """Every commitment that isn't deleted, by when it first happens."""
         async with self._sessions() as session:
             rows = await session.scalars(
                 select(CommitmentRow)
@@ -72,15 +71,17 @@ class CommitmentStore:
             )
             return [_commitment(row) for row in rows]
 
-    async def remove(self, user_id: str, commitment_id: UUID, now: datetime) -> bool:
-        """Mark a commitment as removed. False if there is none; repeating changes nothing."""
+    async def delete(self, user_id: str, commitment_id: UUID, now: datetime) -> Commitment | None:
+        """Mark a commitment as deleted. None if there is none; repeating changes nothing."""
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _find(session, user_id, commitment_id)
-            if row is not None and row.deleted_at is None:
+            if row is None:
+                return None
+            if row.deleted_at is None:
                 row.deleted_at = now
                 row.change_number = change
-            return row is not None
+            return _commitment(row)
 
     async def during(self, user_id: str, within: Span) -> Sequence[Occurrence]:
         """Each time a commitment happens in `within`, in order."""
@@ -118,7 +119,7 @@ def _commitment(row: CommitmentRow) -> Commitment:
         title=row.title,
         span=Span(row.starts_at, row.ends_at),
         timezone=row.timezone,
-        repeats=None if row.repeats is None else Repeat(row.repeats),
+        repeats=row.repeats,
         created_at=row.created_at,
         change_number=row.change_number,
         deleted_at=row.deleted_at,

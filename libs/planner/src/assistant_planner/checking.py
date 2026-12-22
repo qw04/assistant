@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from assistant_planner.commitments import Occurrence, overlapping
+from assistant_planner.lifecycle import TaskState, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 
 
@@ -27,6 +28,7 @@ class TaskNeeds:
 
     minutes: int
     unplanned_minutes: int
+    state: TaskState
 
     def shortest_block(self, rules: PlanningRules) -> int:
         """Usually the rules' shortest, but a small task or remainder fits a block of its own."""
@@ -53,7 +55,7 @@ def check(
     """Everything wrong with `proposed` as the whole plan for one day.
 
     `started` are the day's blocks that have begun: they must all be there,
-    unchanged. `tasks` holds every task the owner has, and `commitments` the
+    unchanged. `tasks` holds every task the owner ever had, and `commitments` the
     day's fixed events.
     """
     problems = [
@@ -88,6 +90,8 @@ def _block_problems(
     span = block.span
     if task is None:
         yield "task_id is not one of your tasks"
+    elif task.state is not TaskStatus.OPEN:
+        yield f"must be for an open task, and this one is {task.state}"
     if span.end <= span.start:
         yield "must end after it starts"
         return

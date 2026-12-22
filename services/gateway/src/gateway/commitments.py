@@ -69,21 +69,26 @@ async def list_commitments(owner: Owner, commitments: Commitments) -> list[Commi
 async def get_commitment(
     commitment_id: UUID, owner: Owner, commitments: Commitments
 ) -> CommitmentOut:
-    """One commitment. A removed one is still returned, with `deleted_at` set."""
+    """One commitment. A deleted one is still returned, with `deleted_at` set."""
     commitment = await commitments.get(owner, commitment_id)
     if commitment is None:
         raise _not_found()
     return CommitmentOut.of(commitment)
 
 
-@router.delete("/{commitment_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_commitment(
+@router.delete("/{commitment_id}")
+async def delete_commitment(
     commitment_id: UUID, owner: Owner, commitments: Commitments, request: Request
-) -> None:
-    """Remove a commitment, with all its repeats, so plans can use its time."""
+) -> CommitmentOut:
+    """Delete a commitment and all its repeats, so plans can use its time.
+
+    It is marked, not removed, and is no longer listed.
+    """
     clock: Callable[[], datetime] = request.app.state.planner_clock
-    if not await commitments.remove(owner, commitment_id, clock()):
+    commitment = await commitments.delete(owner, commitment_id, clock())
+    if commitment is None:
         raise _not_found()
+    return CommitmentOut.of(commitment)
 
 
 def _not_found() -> HTTPException:
