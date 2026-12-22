@@ -51,6 +51,7 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries (text only for now) |
 | `libs/planner` | The planner domain: tasks, day plans and the rules that place blocks |
+| `libs/ical` | Reads .ics calendar content into events; not connected to the planner yet |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |
 | `libs/observability` | Logging set-up shared by services |
