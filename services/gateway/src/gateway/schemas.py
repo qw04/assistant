@@ -17,6 +17,15 @@ def _in_future(value: datetime) -> datetime:
     return value
 
 
+def _storable(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("must not contain a NUL character")  # Postgres can't store one
+    return value
+
+
+Storable = Annotated[str, AfterValidator(_storable)]
+
+
 class ReminderIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -74,7 +83,7 @@ class EntryIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    text: str = Field(min_length=1, max_length=20_000)
+    text: Storable = Field(min_length=1, max_length=20_000)
 
 
 class EntryOut(BaseModel):
@@ -99,7 +108,7 @@ class TaskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    title: str = Field(min_length=1, max_length=200)
+    title: Storable = Field(min_length=1, max_length=200)
     duration_minutes: int = Field(ge=1, le=6000)
     entry_id: UUID | None = Field(
         default=None, description="The entry it comes from; left out, a one-line entry is made"

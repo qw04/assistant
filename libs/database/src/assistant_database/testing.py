@@ -10,7 +10,7 @@ from sqlalchemy import Connection, MetaData, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.engine import make_engine
-from assistant_database.migrations import upgrade
+from assistant_database.migrations import only_schema, upgrade
 
 DEFAULT_TEST_DATABASE_URL = "postgresql+asyncpg://assistant:assistant@localhost:5432/assistant_test"
 
@@ -52,7 +52,7 @@ def schema_differences(connection: Connection, metadata: MetaData) -> list[objec
         connection,
         opts={
             "include_schemas": True,
-            "include_name": lambda name, type_, _parent: type_ != "schema" or name == schema,
+            "include_name": only_schema(schema),
             "version_table_schema": schema,
         },
     )

@@ -25,6 +25,12 @@ class PlanningRules:
     max_block_minutes: int = 90
     days_ahead: int = 7
 
+    def __post_init__(self) -> None:
+        if self.max_block_minutes < 2 * self.min_block_minutes - 1:
+            raise ValueError(
+                "the longest block must be about twice the shortest, or some tasks fit no blocks"
+            )
+
 
 @dataclass(frozen=True)
 class Span:

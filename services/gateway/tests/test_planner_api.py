@@ -3,10 +3,15 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from assistant_planner.store import PlannerStore
 
 SATURDAY = "/day-plans/2027-01-09"
 SUNDAY = "/day-plans/2027-01-10"
@@ -129,6 +134,33 @@ async def test_retrying_with_the_same_id_changes_nothing(client: httpx.AsyncClie
         assert (await client.post("/tasks", json=body | changed)).status_code == 409
 
 
+async def test_a_refused_task_leaves_no_entry_behind(
+    client: httpx.AsyncClient, engine: AsyncEngine
+) -> None:
+    entry = (await client.post("/entries", json={"text": "Lesson went well"})).json()
+    body = {"id": str(uuid4()), "title": "Practise scales", "duration_minutes": 60}
+    await client.post("/tasks", json=body | {"entry_id": entry["id"]})
+    assert (await client.post("/tasks", json=body)).status_code == 409
+    # Entries can't be listed over HTTP yet, so count them in the database.
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM journal.entries")) == 1
+
+
+async def test_a_title_can_be_corrected_after_a_failed_attempt(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = {"id": str(uuid4()), "title": "Practise scals", "duration_minutes": 60}
+    with monkeypatch.context() as patch:
+        patch.setattr(PlannerStore, "add_task", AsyncMock(side_effect=ConnectionError))
+        with pytest.raises(ConnectionError):  # the entry is saved, the task is not
+            await client.post("/tasks", json=body)
+
+    task = await client.post("/tasks", json=body | {"title": "Practise scales"})
+    assert task.status_code == 201
+    entry = (await client.get(f"/entries/{task.json()['entry_id']}")).json()
+    assert entry["text"] == "Practise scales"
+
+
 async def test_entries_accept_client_made_ids(client: httpx.AsyncClient) -> None:
     body = {"id": str(uuid4()), "text": "Lesson went well"}
     first = await client.post("/entries", json=body)
@@ -166,6 +198,7 @@ async def test_tasks_added_at_once_do_not_overlap(client: httpx.AsyncClient) -> 
     [
         {"title": "", "duration_minutes": 30},
         {"title": "No duration"},
+        {"title": "Not storable \x00", "duration_minutes": 30},
         {"title": "Zero", "duration_minutes": 0},
         {"title": "Too long", "duration_minutes": 6001},
         {"title": "Unknown field", "duration_minutes": 30, "colour": "red"},

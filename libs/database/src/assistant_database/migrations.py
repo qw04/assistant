@@ -6,6 +6,7 @@ connection (the Alembic cookbook's "connection sharing" recipe), so tests and
 services can run them from async code.
 """
 
+from collections.abc import Callable
 from importlib.resources import files
 
 from alembic import command, context
@@ -32,6 +33,11 @@ async def upgrade(engine: AsyncEngine, library: str, revision: str = "head") -> 
         await connection.run_sync(run)
 
 
+def only_schema(schema: str | None) -> Callable[..., bool]:
+    """An Alembic `include_name` filter: compare this schema and ignore the others."""
+    return lambda name, type_, _parent: type_ != "schema" or name == schema
+
+
 def run_env(metadata: MetaData) -> None:
     """The whole body of a library's Alembic `env.py`."""
     schema = metadata.schema
@@ -44,7 +50,7 @@ def run_env(metadata: MetaData) -> None:
         target_metadata=metadata,
         version_table_schema=schema,
         include_schemas=True,
-        include_name=lambda name, type_, _parent: type_ != "schema" or name == schema,
+        include_name=only_schema(schema),
     )
     with context.begin_transaction():
         context.run_migrations()

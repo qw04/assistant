@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -97,6 +98,12 @@ def test_what_does_not_fit_in_seven_days_is_left_out() -> None:
     assert {b.day.day for b in placed} == set(range(9, 16))
     # Each 12-hour day holds seven 90-minute blocks, six breaks and a last 20 minutes of nothing.
     assert planned_minutes(placed) == {1: 7 * 7 * 90}
+
+
+def test_block_lengths_that_could_strand_a_task_are_refused() -> None:
+    # With blocks of 25 to 30 minutes, a 49-minute task fits neither one block nor two.
+    with pytest.raises(ValueError, match="longest block"):
+        PlanningRules(min_block_minutes=25, max_block_minutes=30)
 
 
 def planned_minutes(blocks: list[PlacedBlock]) -> dict[int, int]:

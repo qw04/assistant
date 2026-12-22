@@ -15,7 +15,7 @@ from gateway.settings import Settings
 
 router = APIRouter(tags=["planner"])
 
-# Fixed namespace so retrying a task always finds the one-line entry made the first time.
+# Fixed namespace so retrying a task finds the one-line entry made the first time.
 _QUICK_ENTRY_NAMESPACE = UUID("0b0d5a3e-52c5-4d0e-9a53-3c1c6f6f3f0a")
 
 
@@ -43,16 +43,18 @@ async def create_task(
     """Add a task and give it time in the day plan.
 
     Without an `entry_id`, a one-line entry with the task's title is made. The
-    entry is saved first and its id comes from the task's id, so a retry after
-    a crash between the two finishes the job without a second entry.
+    entry is saved first and its id comes from the task's id and title, so a
+    retry after a crash between the two finishes the job without a second entry.
     """
     settings: Settings = request.app.state.settings
     clock: Callable[[], datetime] = request.app.state.planner_clock
     task_id = body.id or uuid4()
     try:
         if body.entry_id is None:
-            entry_id = uuid5(_QUICK_ENTRY_NAMESPACE, str(task_id))
-            await journal.add(owner, NewEntry(id=entry_id, text=body.title))
+            entry_id = uuid5(_QUICK_ENTRY_NAMESPACE, f"{task_id}:{body.title}")
+            # A repeated id needs no entry: it is a retry, or add_task refuses it.
+            if await planner.get_task(owner, task_id) is None:
+                await journal.add(owner, NewEntry(id=entry_id, text=body.title))
         elif await journal.get(owner, body.entry_id) is not None:
             entry_id = body.entry_id
         else:

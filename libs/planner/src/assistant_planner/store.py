@@ -98,11 +98,9 @@ class TaskIdConflictError(Exception):
 
 
 class PlannerStore:
-    def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], rules: PlanningRules | None = None
-    ) -> None:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
-        self._rules = rules or PlanningRules()
+        self._rules = PlanningRules()
 
     async def add_task(
         self, user_id: str, new: NewTask, zone: ZoneInfo, now: datetime
@@ -143,7 +141,7 @@ class PlannerStore:
     async def list_tasks(self, user_id: str) -> Sequence[Task]:
         """Every task, oldest first."""
         async with self._sessions() as session:
-            rows = await session.execute(_tasks(user_id).order_by(TaskRow.change_number))
+            rows = await session.execute(_tasks(user_id).order_by(TaskRow.created_at, TaskRow.id))
             return [Task.from_row(row, planned) for row, planned in rows]
 
     async def day_plan(self, user_id: str, day: date) -> DayPlan | None:
@@ -191,7 +189,7 @@ class PlannerStore:
 
         That includes time an earlier task couldn't fit in the days ahead.
         """
-        tasks = await session.execute(_tasks(user_id).order_by(TaskRow.change_number))
+        tasks = await session.execute(_tasks(user_id).order_by(TaskRow.created_at, TaskRow.id))
         waiting = [
             TaskToPlace(id=row.id, minutes=row.duration_minutes - planned)
             for row, planned in tasks
