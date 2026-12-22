@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from assistant_planner.commitments import Occurrence
 from assistant_planner.rules import PlanningRules, Span
 
 
@@ -44,6 +45,7 @@ def check(
     proposed: Sequence[PlannedBlock],
     started: Sequence[PlannedBlock],
     tasks: Mapping[UUID, TaskNeeds],
+    commitments: Sequence[Occurrence],
     hours: Span,
     rules: PlanningRules,
     now: datetime,
@@ -51,7 +53,8 @@ def check(
     """Everything wrong with `proposed` as the whole plan for one day.
 
     `started` are the day's blocks that have begun: they must all be there,
-    unchanged. `tasks` holds every task the owner has.
+    unchanged. `tasks` holds every task the owner has, and `commitments` the
+    day's fixed events.
     """
     problems = [
         Problem(None, f"the block that started at {block.span.start.isoformat()} must stay")
@@ -63,6 +66,15 @@ def check(
             problems += [
                 Problem(index, message)
                 for message in _block_problems(block, tasks.get(block.task_id), hours, rules, now)
+            ]
+            problems += [
+                Problem(
+                    index,
+                    f'must not overlap "{c.title}", '
+                    f"{c.span.start.isoformat()} to {c.span.end.isoformat()}",
+                )
+                for c in commitments
+                if block.span.overlaps(c.span)
             ]
     return problems + _spacing_problems(proposed, rules)
 

@@ -44,6 +44,10 @@ _Avoid_: Type, category
 A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar.
 _Avoid_: Event, meeting, appointment
 
+**Out of date**:
+A **Day plan** that no longer holds, such as when a new **Commitment** overlaps one of its **Blocks**. Nothing moves until a new plan is submitted.
+_Avoid_: Stale, invalid, dirty
+
 **Planner**:
 The part of the assistant that keeps tasks and **Day plans**. It checks each submitted plan and sets the **Due times** of its blocks; it does not choose the times itself (ADR 0007) and does not **Fire** reminders.
 _Avoid_: Scheduler (that is the service that fires due reminders)

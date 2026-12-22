@@ -27,6 +27,17 @@ class Span:
     def minutes(self) -> int:
         return (self.end - self.start) // timedelta(minutes=1)
 
+    def overlaps(self, other: Span) -> bool:
+        return self.start < other.end and other.start < self.end
+
+
+def whole_day(day: date, zone: ZoneInfo) -> Span:
+    """Midnight to midnight in the owner's time zone."""
+    midnight, next_midnight = (
+        datetime.combine(d, time.min, zone).astimezone(UTC) for d in (day, day + timedelta(days=1))
+    )
+    return Span(midnight, next_midnight)
+
 
 def planning_hours(day: date, rules: PlanningRules, zone: ZoneInfo) -> Span:
     """The day's planning hours, read in the owner's time zone.

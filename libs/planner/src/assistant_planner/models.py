@@ -86,3 +86,22 @@ class DayPlanBlockRow(Base):
 
     day_plan_id: Mapped[UUID] = mapped_column(ForeignKey(DayPlanRow.id), primary_key=True)
     block_id: Mapped[UUID] = mapped_column(ForeignKey(BlockRow.id), primary_key=True)
+
+
+class CommitmentRow(Tracked, Base):
+    """`starts_at` and `ends_at` are the first time it happens; repeats are worked out."""
+
+    __tablename__ = "commitments"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="ck_commitments_ends_after_start"),
+        Index("ix_commitments_user_change_number", "user_id", "change_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(200))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    timezone: Mapped[str] = mapped_column(String(64))
+    repeats: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

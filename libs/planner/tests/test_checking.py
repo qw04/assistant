@@ -1,5 +1,6 @@
 """The checks on a submitted plan, tried on generated days."""
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import combinations
 from uuid import UUID
@@ -9,6 +10,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from assistant_planner.checking import PlannedBlock, TaskNeeds, check
+from assistant_planner.commitments import Occurrence
 from assistant_planner.rules import PlanningRules, Span, planning_hours
 
 RULES = PlanningRules()  # 09:00 to 21:00, 10-minute breaks, blocks of 25 to 90 minutes
@@ -24,8 +26,12 @@ def block(start: int, length: int, task: UUID = TASK) -> PlannedBlock:
     return PlannedBlock(task, Span(begin, begin + timedelta(minutes=length)))
 
 
-def accepted(blocks: list[PlannedBlock], now: datetime = MIDNIGHT) -> bool:
-    return check(blocks, [], TASKS, HOURS, RULES, now) == []
+def accepted(
+    blocks: list[PlannedBlock],
+    now: datetime = MIDNIGHT,
+    commitments: Sequence[Occurrence] = (),
+) -> bool:
+    return check(blocks, [], TASKS, commitments, HOURS, RULES, now) == []
 
 
 @st.composite
@@ -94,3 +100,17 @@ def test_breaking_one_rule_gets_the_plan_refused(
     assert not accepted([*day[:index], bad, *day[index + 1 :]])
     assert not accepted([*day, block(start + span.minutes + 9, 25)])  # too short a break
     assert not accepted(day, now=span.start + timedelta(minutes=1))
+
+
+@given(good_days(), st.integers(0, 24 * 60), st.integers(1, 180))
+def test_a_plan_is_refused_exactly_when_it_shares_a_minute_with_a_commitment(
+    day: list[PlannedBlock], start: int, length: int
+) -> None:
+    lecture = Occurrence(UUID(int=3), "Lecture", block(start, length).span)
+    taken = set(range(start, start + length))
+    planned = {
+        int((b.span.start - MIDNIGHT).total_seconds() / 60) + minute
+        for b in day
+        for minute in range(b.span.minutes)
+    }
+    assert accepted(day, commitments=[lecture]) == taken.isdisjoint(planned)

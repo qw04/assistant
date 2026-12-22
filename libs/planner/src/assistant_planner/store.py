@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
+from assistant_planner.commitment_store import commitments_during
+from assistant_planner.commitments import Occurrence
 from assistant_planner.models import (
     BlockRow,
     ChangeCounterRow,
@@ -21,7 +23,7 @@ from assistant_planner.models import (
     DayPlanRow,
     TaskRow,
 )
-from assistant_planner.rules import PlanningRules, Span, planning_hours
+from assistant_planner.rules import PlanningRules, Span, planning_hours, whole_day
 
 
 class PlanReason(StrEnum):
@@ -106,6 +108,21 @@ class DayPlan:
     reason: PlanReason
     change_number: int
     blocks: Sequence[Block]
+
+    def clashes(
+        self, commitments: Sequence[Occurrence], now: datetime
+    ) -> Sequence[tuple[Block, Occurrence]]:
+        """Each block that a commitment now overlaps.
+
+        A block that has started is left out: it can't be changed any more.
+        """
+        return [
+            (block, commitment)
+            for block in self.blocks
+            if block.starts_at >= now
+            for commitment in commitments
+            if Span(block.starts_at, block.ends_at).overlaps(commitment.span)
+        ]
 
 
 class TaskIdConflictError(Exception):
@@ -223,7 +240,8 @@ class PlannerStore:
             }
             started = [block for block in current if block.span.start < now]
             hours = planning_hours(day, self.rules, zone)
-            problems = check(proposed, started, tasks, hours, self.rules, now)
+            commitments = await commitments_during(session, user_id, whole_day(day, zone))
+            problems = check(proposed, started, tasks, commitments, hours, self.rules, now)
             if problems:
                 raise PlanRefusedError(problems)
 
