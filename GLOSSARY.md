@@ -81,7 +81,7 @@ Said of a **Block** the **Owner** wants kept where it is: a submitted **Day plan
 _Avoid_: Locked, fixed (a **Commitment** is fixed)
 
 **Needs attention**:
-Said of an open **Task** the **Day plans** don't cover: no time, too little time, no duration, too little time before its deadline, or a deadline that has passed. It is a fact about the plans, not advice.
+Said of an open **Task** the **Day plans** don't cover: no time, too little time, no duration, too little time before its deadline, or a deadline that has passed. An **Occurrence** of a **Repeating task** counts only from its own day until the next one's. It is a fact about the plans, not advice.
 _Avoid_: At risk, overdue
 
 **Day plan**:

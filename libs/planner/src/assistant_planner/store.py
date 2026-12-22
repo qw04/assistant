@@ -371,7 +371,7 @@ class PlannerStore:
     ) -> Sequence[NeedsAttention]:
         """The open tasks that the day plans don't cover, and why, oldest first.
 
-        One added by a repeating task isn't there before its day.
+        One added by a repeating task is there from its own day until the next one's.
         """
         today = now.astimezone(zone).date()
         async with self._sessions() as session:
@@ -382,6 +382,7 @@ class PlannerStore:
                     TaskRow.deleted_at.is_(None),
                     TaskRow.status == TaskStatus.OPEN,
                     or_(TaskRow.occurs_on.is_(None), TaskRow.occurs_on <= today),
+                    or_(TaskRow.next_on.is_(None), TaskRow.next_on > today),
                 )
                 .order_by(*_OLDEST_FIRST)
             )

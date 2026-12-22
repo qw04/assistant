@@ -4,8 +4,8 @@
     open --cancel-->   cancelled   (terminal)
     open --lapse-->    lapsed --complete--> completed
 
-A task lapses by itself, and only if it repeats: it still needed time when the next
-one's day came. It can still be completed, because the owner may have done it without
+A task lapses by itself, and only if a repeating task added it: it still needed time
+when the next one's day came. It can still be completed, because the owner may have done it without
 a plan.
 
 Only an open task can be edited. Completing a completed task, or cancelling a

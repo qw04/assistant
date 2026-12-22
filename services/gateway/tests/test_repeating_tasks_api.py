@@ -236,6 +236,22 @@ async def test_nothing_is_assumed_about_a_block_without_a_check_in(
     assert (await by_day(client))[SATURDAY]["status"] == "lapsed"
 
 
+async def test_past_ones_with_a_deadline_do_not_pile_up(
+    client: httpx.AsyncClient, move_to: MoveTo
+) -> None:
+    await repeat(client, deadline_time="20:30")
+    for day in (9, 10):
+        today = f"2027-01-{day:02}"
+        await move_to(january(day))
+        planned = await plan(client, today, 0, ((await by_day(client))[today], 10, 60))
+    await move_to(january(10, 12))
+    await check_in(client, planned["blocks"][0], outcome="done", actual_minutes=60)
+    await move_to(january(11))
+    [item] = await read(client, "/attention")
+    assert item["task"]["occurs_on"] == MONDAY
+    assert (await by_day(client))[SATURDAY]["status"] == "open"  # nothing is assumed
+
+
 async def test_one_with_time_still_to_come_does_not_lapse(
     client: httpx.AsyncClient, move_to: MoveTo
 ) -> None:

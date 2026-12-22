@@ -176,8 +176,8 @@ async def list_what_needs_attention(
 ) -> list[NeedsAttentionOut]:
     """The open tasks that the day plans don't cover or whose deadline has passed, and why.
 
-    They are in the order they were added. A task that a repeating one added is left
-    out until its day. A block counts as planned time even once
+    They are in the order they were added. A task that a repeating one added is
+    there from its own day until the next one's. A block counts as planned time even once
     it is over, unless you said that it didn't start.
     """
     settings: Settings = request.app.state.settings

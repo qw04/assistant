@@ -133,9 +133,9 @@ class RepeatingTasks:
         self._interval = interval_seconds
 
     async def tick(self) -> None:
-        added, lapsed = await self._repeating.keep_up(self._owner, self._zone, self._clock())
-        if added or lapsed:
-            log.info("planner.repeating_tasks_kept_up", added=added, lapsed=lapsed)
+        kept_up = await self._repeating.keep_up(self._owner, self._zone, self._clock())
+        if kept_up.added or kept_up.lapsed:
+            log.info("planner.repeating_tasks_kept_up", added=kept_up.added, lapsed=kept_up.lapsed)
 
     async def run(self, stop: asyncio.Event) -> None:
         """Tick every interval until `stop` is set. A failed tick is logged and retried."""

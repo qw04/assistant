@@ -1,7 +1,7 @@
 """Tasks that repeat, and which days they are for."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from uuid import UUID, uuid5
@@ -70,3 +70,7 @@ class RepeatingTask(NewRepeatingTask):
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
+
+    def matches(self, new: NewRepeatingTask) -> bool:
+        """Whether adding `new` would be a repeat of adding this one."""
+        return all(getattr(self, field.name) == getattr(new, field.name) for field in fields(new))

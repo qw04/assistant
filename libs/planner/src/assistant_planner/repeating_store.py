@@ -1,7 +1,7 @@
 """Keeping repeating tasks, and the tasks they add."""
 
 from collections.abc import Sequence
-from dataclasses import fields
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -17,6 +17,7 @@ from assistant_planner.models import BlockRow, ChangeCounterRow, RepeatingTaskRo
 from assistant_planner.repeating import NewRepeatingTask, RepeatingTask
 from assistant_planner.store import (
     PlanReason,
+    Task,
     free_blocks,
     planned_block_ids,
     tasks_with_minutes,
@@ -25,6 +26,14 @@ from assistant_planner.store import (
 
 class RepeatingTaskIdConflictError(Exception):
     """The id already belongs to a different repeating task."""
+
+
+@dataclass(frozen=True)
+class KeptUp:
+    """How many tasks were added, and how many lapsed."""
+
+    added: int
+    lapsed: int
 
 
 class RepeatingTaskStore:
@@ -56,7 +65,7 @@ class RepeatingTaskStore:
                 .returning(RepeatingTaskRow.id)
             )
             row = await _find(session, user_id, new.id)
-            if row is None or not _same(repeating := _repeating_task(row), new):
+            if row is None or not (repeating := _repeating_task(row)).matches(new):
                 raise RepeatingTaskIdConflictError(new.id)
             if added is not None:
                 await _add_tasks(session, user_id, repeating, zone, now, change)
@@ -71,7 +80,7 @@ class RepeatingTaskStore:
     async def list(self, user_id: str) -> Sequence[RepeatingTask]:
         """Every repeating task that isn't stopped, oldest first."""
         async with self._sessions() as session:
-            return await _going(session, user_id)
+            return await _not_stopped(session, user_id)
 
     async def stop(
         self, user_id: str, repeating_task_id: UUID, now: datetime
@@ -116,20 +125,20 @@ class RepeatingTaskStore:
             await free_blocks(session, user_id, removed, now, PlanReason.TASK_DELETED, change)
             return _repeating_task(row)
 
-    async def keep_up(self, user_id: str, zone: ZoneInfo, now: datetime) -> tuple[int, int]:
+    async def keep_up(self, user_id: str, zone: ZoneInfo, now: datetime) -> KeptUp:
         """Add the tasks of the coming days, and lapse those whose next one's day has come.
 
-        Returns how many of each. Days that passed while this didn't run get no task.
+        Days that passed while this didn't run get no task.
         """
         async with self._sessions() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             added = 0
-            for repeating in await _going(session, user_id):
+            for repeating in await _not_stopped(session, user_id):
                 added += await _add_tasks(session, user_id, repeating, zone, now, change)
             lapsed = await _lapse(session, user_id, zone, now, change)
             if added or lapsed:  # otherwise the change number isn't used up either
                 await session.commit()
-            return added, lapsed
+            return KeptUp(added, lapsed)
 
 
 async def _add_tasks(
@@ -186,18 +195,15 @@ async def _lapse(
             TaskRow.id.not_in(has_time_left),
         )
     )
-    short = [
-        row
-        for row, planned in rows
-        if row.duration_minutes is None or planned < row.duration_minutes
-    ]
+    # None is for no duration yet, which can't have been planned either.
+    short = [row for row, planned in rows if Task.from_row(row, planned).unplanned_minutes != 0]
     for row in short:
         row.status = lifecycle.lapse(row.status)
         row.change_number = change
     return len(short)
 
 
-async def _going(session: AsyncSession, user_id: str) -> Sequence[RepeatingTask]:
+async def _not_stopped(session: AsyncSession, user_id: str) -> Sequence[RepeatingTask]:
     rows = await session.scalars(
         select(RepeatingTaskRow)
         .where(RepeatingTaskRow.user_id == user_id, RepeatingTaskRow.deleted_at.is_(None))
@@ -214,11 +220,6 @@ async def _find(
             RepeatingTaskRow.id == repeating_task_id, RepeatingTaskRow.user_id == user_id
         )
     )
-
-
-def _same(saved: RepeatingTask, new: NewRepeatingTask) -> bool:
-    """Whether adding `new` would be a repeat of adding `saved`."""
-    return all(getattr(saved, field.name) == getattr(new, field.name) for field in fields(new))
 
 
 def _repeating_task(row: RepeatingTaskRow) -> RepeatingTask:
