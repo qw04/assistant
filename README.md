@@ -2,7 +2,7 @@
 
 A personal assistant that organises your schedule and reminds you of things, controlled by chat and voice. This repository is the backend: Python services on FastAPI, Postgres, deployed to AWS.
 
-Right now it has two working paths. Create a reminder over HTTP, and the scheduler fires it at its due time. Add a task, and the planner gives it time in a day plan. Everything that happens to a reminder is kept and can be read at `GET /reminders/{id}/history`.
+Right now it has two working paths. Create a reminder over HTTP, and the scheduler fires it at its due time. Add tasks, submit a plan for the day, and each block in it gets a reminder at its start. Nothing chooses the times yet: a plan has to be submitted (ADR 0007). Everything that happens to a reminder is kept and can be read at `GET /reminders/{id}/history`.
 
 ## Run it
 
@@ -10,7 +10,7 @@ Needs Docker, [uv](https://docs.astral.sh/uv/) and optionally [just](https://jus
 
 ```sh
 cp .env.example .env          # set API_TOKEN to a long random string
-just up                       # Postgres, migrations, gateway on :8000, scheduler
+just up                       # Postgres, migrations, gateway on :8000, planner, scheduler
 ```
 
 Then open http://localhost:8000/docs, or:
@@ -23,14 +23,18 @@ curl -X POST localhost:8000/reminders \
   -d '{"title": "Practise scales", "due_at": "2027-01-09T09:00:00Z"}'
 ```
 
-Or add a task and see when the planner put it (use today's date):
+Or add a task and submit a day plan that gives it time (use a day that is still to come):
 
 ```sh
 curl -X POST localhost:8000/tasks \
   -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
-  -d '{"title": "Practise scales", "duration_minutes": 60}'
-curl -H "Authorization: Bearer $API_TOKEN" localhost:8000/day-plans/2027-01-09
+  -d '{"title": "Practise scales", "duration_minutes": 60}'   # copy the id it returns
+curl -X PUT localhost:8000/day-plans/2027-01-09 \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"day": "2027-01-09", "base_version": 0, "blocks": [{"task_id": "<id>", "starts_at": "2027-01-09T10:00:00Z", "ends_at": "2027-01-09T11:00:00Z"}]}'
 ```
+
+`GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the tasks waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
 
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 
@@ -47,10 +51,11 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | Path | What it is |
 |---|---|
 | `services/gateway` | HTTP API: auth, reminders, journal entries, tasks and day plans |
+| `services/planner` | Keeps the reminders of blocks in line with the day plans |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries (text only for now) |
-| `libs/planner` | The planner domain: tasks, day plans and the rules that place blocks |
+| `libs/planner` | The planner domain: tasks, day plans and what a plan must respect |
 | `libs/ical` | Reads .ics calendar content into events; not connected to the planner yet |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |

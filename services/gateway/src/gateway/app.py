@@ -30,6 +30,7 @@ def create_app(
     settings: Settings | None = None,
     engine: AsyncEngine | None = None,
     planner_clock: Callable[[], datetime] = _utc_now,
+    day_planner: planner.DayPlanner | None = None,
 ) -> FastAPI:
     settings = settings or Settings.model_validate({})  # fields come from the environment
     configure_logging(settings.log_level)
@@ -51,6 +52,7 @@ def create_app(
     app.state.journal = JournalStore(sessions)
     app.state.planner = PlannerStore(sessions)
     app.state.planner_clock = planner_clock
+    app.state.day_planner = day_planner
     for module in (reminders, journal, planner):
         app.include_router(module.router)
 

@@ -1,17 +1,19 @@
-"""Adding tasks and reading day plans."""
+"""Adding tasks, and submitting and reading day plans."""
 
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Integer, Select, cast, func, select
+from sqlalchemy import Integer, Select, and_, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
+from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
 from assistant_planner.models import (
     BlockRow,
     ChangeCounterRow,
@@ -19,13 +21,14 @@ from assistant_planner.models import (
     DayPlanRow,
     TaskRow,
 )
-from assistant_planner.placing import PlacedBlock, PlanningRules, Span, TaskToPlace, place
+from assistant_planner.rules import PlanningRules, Span, planning_hours
 
 
 class PlanReason(StrEnum):
     """Why a version of a day plan was made."""
 
-    TASK_ADDED = "task_added"
+    TASK_ADDED = "task_added"  # only in plans made before tasks waited for a submitted plan
+    SUBMITTED = "submitted"
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,7 @@ class Task:
             entry_id=row.entry_id,
             title=row.title,
             duration_minutes=row.duration_minutes,
-            unplanned_minutes=row.duration_minutes - planned_minutes,
+            unplanned_minutes=max(0, row.duration_minutes - planned_minutes),
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
@@ -81,6 +84,18 @@ class Block:
     change_number: int
     deleted_at: datetime | None
 
+    @classmethod
+    def from_row(cls, row: BlockRow, title: str) -> Block:
+        return cls(
+            id=row.id,
+            task_id=row.task_id,
+            title=title,
+            starts_at=row.starts_at,
+            ends_at=row.ends_at,
+            change_number=row.change_number,
+            deleted_at=row.deleted_at,
+        )
+
 
 @dataclass(frozen=True)
 class DayPlan:
@@ -97,18 +112,31 @@ class TaskIdConflictError(Exception):
     """The id already belongs to a different task."""
 
 
+class StalePlanError(Exception):
+    """The day was planned again since the version the caller worked from."""
+
+    def __init__(self, current_version: int) -> None:
+        super().__init__(f"the day plan is now at version {current_version}")
+        self.current_version = current_version
+
+
+class PlanRefusedError(Exception):
+    """The submitted plan breaks a rule. Nothing was saved."""
+
+    def __init__(self, problems: Sequence[Problem]) -> None:
+        super().__init__(f"{len(problems)} problems with the submitted plan")
+        self.problems = problems
+
+
 class PlannerStore:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
-        self._rules = PlanningRules()
+        self.rules = PlanningRules()
 
-    async def add_task(
-        self, user_id: str, new: NewTask, zone: ZoneInfo, now: datetime
-    ) -> tuple[Task, bool]:
-        """Add a task and give it time. Returns it and whether it is new.
+    async def add_task(self, user_id: str, new: NewTask) -> tuple[Task, bool]:
+        """Add a task. Returns it and whether it is new.
 
-        Blocks already planned stay where they are. The owner's change lock is
-        held throughout, so two tasks added at once can't take the same time.
+        It gets no time by itself: it waits until a submitted day plan includes it.
         """
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
@@ -125,10 +153,6 @@ class PlannerStore:
                 .on_conflict_do_nothing(index_elements=["id"])
                 .returning(TaskRow.id)
             )
-            if added is not None:
-                await self._plan_unplanned(
-                    session, user_id, zone, now, PlanReason.TASK_ADDED, change
-                )
             task = await self._task(session, user_id, new.id)
             if task is None or not task.matches(new):
                 raise TaskIdConflictError(new.id)
@@ -147,88 +171,144 @@ class PlannerStore:
     async def day_plan(self, user_id: str, day: date) -> DayPlan | None:
         """The current plan for a day, or None if nothing was ever planned."""
         async with self._sessions() as session:
-            plan = await self._current_version(session, user_id, day)
-            if plan is None:
-                return None
-            rows = await session.execute(
-                select(BlockRow, TaskRow.title)
-                .join(DayPlanBlockRow, DayPlanBlockRow.block_id == BlockRow.id)
-                .join(TaskRow, TaskRow.id == BlockRow.task_id)
-                .where(DayPlanBlockRow.day_plan_id == plan.id)
-                .order_by(BlockRow.starts_at)
-            )
-            return DayPlan(
-                day=plan.day,
-                version=plan.version,
-                reason=PlanReason(plan.reason),
-                change_number=plan.change_number,
-                blocks=[
-                    Block(
-                        id=block.id,
-                        task_id=block.task_id,
-                        title=title,
-                        starts_at=block.starts_at,
-                        ends_at=block.ends_at,
-                        change_number=block.change_number,
-                        deleted_at=block.deleted_at,
-                    )
-                    for block, title in rows
-                ],
-            )
+            return await self._day_plan(session, user_id, day)
 
-    async def _plan_unplanned(
+    async def submit_day_plan(
         self,
-        session: AsyncSession,
         user_id: str,
+        day: date,
+        base_version: int,
+        proposed: Sequence[PlannedBlock],
         zone: ZoneInfo,
         now: datetime,
-        reason: PlanReason,
-        change: int,
-    ) -> None:
-        """Place every minute that has no block yet, oldest task first.
+    ) -> DayPlan | None:
+        """Make `proposed` the whole plan for a day, if it passes every check.
 
-        That includes time an earlier task couldn't fit in the days ahead.
+        Returns the day's plan, or None if it never had one and still has none.
+
+        `base_version` is the version the caller worked from, so a plan made
+        from an old view can't undo a newer one. Submitting the current plan
+        again changes nothing. A block that keeps its task and time keeps its id.
         """
-        tasks = await session.execute(_tasks(user_id).order_by(TaskRow.created_at, TaskRow.id))
-        waiting = [
-            TaskToPlace(id=row.id, minutes=row.duration_minutes - planned)
-            for row, planned in tasks
-            if planned < row.duration_minutes
-        ]
-        # A block that has just ended still needs its break.
-        since = now - timedelta(minutes=self._rules.break_minutes)
-        kept = await session.execute(
-            select(BlockRow.starts_at, BlockRow.ends_at).where(
-                BlockRow.id.in_(_current_block_ids(user_id)), BlockRow.ends_at > since
+        async with self._sessions.begin() as session:
+            change = await next_change(session, ChangeCounterRow, user_id)
+            plan = await self._current_version(session, user_id, day)
+            version = plan.version if plan else 0
+            rows: Iterable[BlockRow] = (
+                await session.scalars(
+                    select(BlockRow)
+                    .join(DayPlanBlockRow, DayPlanBlockRow.block_id == BlockRow.id)
+                    .where(DayPlanBlockRow.day_plan_id == plan.id)
+                )
+                if plan
+                else []
             )
+            current = {
+                PlannedBlock(row.task_id, Span(row.starts_at, row.ends_at)): row for row in rows
+            }
+            if len(proposed) == len(current) and set(proposed) == current.keys():
+                return await self._day_plan(session, user_id, day)
+            if base_version != version:
+                raise StalePlanError(version)
+
+            here: Counter[UUID] = Counter()  # this day's own blocks are being replaced
+            for block in current:
+                here[block.task_id] += block.span.minutes
+            tasks = {
+                row.id: TaskNeeds(
+                    minutes=row.duration_minutes,
+                    unplanned_minutes=max(0, row.duration_minutes - planned + here[row.id]),
+                )
+                for row, planned in await session.execute(_tasks(user_id))
+            }
+            started = [block for block in current if block.span.start < now]
+            hours = planning_hours(day, self.rules, zone)
+            problems = check(proposed, started, tasks, hours, self.rules, now)
+            if problems:
+                raise PlanRefusedError(problems)
+
+            kept = [row.id for block, row in current.items() if block in proposed]
+            dropped = [row.id for block, row in current.items() if block not in proposed]
+            added = [block for block in proposed if block not in current]
+            await self._add_version(session, user_id, day, version + 1, kept, added, change)
+            await session.execute(
+                update(BlockRow)
+                .where(BlockRow.id.in_(dropped))
+                .values(deleted_at=now, change_number=change)
+            )
+            return await self._day_plan(session, user_id, day)
+
+    async def last_change(self, user_id: str) -> int:
+        """The owner's latest change number. While it stays the same, so do the plans."""
+        async with self._sessions() as session:
+            return (
+                await session.scalar(
+                    select(ChangeCounterRow.last_change).where(ChangeCounterRow.user_id == user_id)
+                )
+                or 0
+            )
+
+    async def blocks_for_reminders(
+        self, user_id: str, now: datetime, after_change: int
+    ) -> Sequence[Block]:
+        """Blocks in a plan that haven't ended, and those dropped since `after_change`.
+
+        A dropped block has `deleted_at` set.
+        """
+        async with self._sessions() as session:
+            rows = await session.execute(
+                select(BlockRow, TaskRow.title)
+                .join(TaskRow, TaskRow.id == BlockRow.task_id)
+                .where(
+                    BlockRow.user_id == user_id,
+                    or_(
+                        and_(BlockRow.deleted_at.is_(None), BlockRow.ends_at > now),
+                        and_(
+                            BlockRow.deleted_at.is_not(None),
+                            BlockRow.change_number > after_change,
+                        ),
+                    ),
+                )
+                .order_by(BlockRow.starts_at, BlockRow.id)
+            )
+            return [Block.from_row(block, title) for block, title in rows]
+
+    async def _day_plan(self, session: AsyncSession, user_id: str, day: date) -> DayPlan | None:
+        plan = await self._current_version(session, user_id, day)
+        if plan is None:
+            return None
+        rows = await session.execute(
+            select(BlockRow, TaskRow.title)
+            .join(DayPlanBlockRow, DayPlanBlockRow.block_id == BlockRow.id)
+            .join(TaskRow, TaskRow.id == BlockRow.task_id)
+            .where(DayPlanBlockRow.day_plan_id == plan.id)
+            .order_by(BlockRow.starts_at)
         )
-        placed = place(waiting, [Span(s, e) for s, e in kept], self._rules, zone, now)
-        for day in sorted({block.day for block in placed}):
-            blocks = [block for block in placed if block.day == day]
-            await self._add_version(session, user_id, day, blocks, reason, change)
+        return DayPlan(
+            day=plan.day,
+            version=plan.version,
+            reason=PlanReason(plan.reason),
+            change_number=plan.change_number,
+            blocks=[Block.from_row(block, title) for block, title in rows],
+        )
 
     async def _add_version(
         self,
         session: AsyncSession,
         user_id: str,
         day: date,
-        added: Sequence[PlacedBlock],
-        reason: PlanReason,
+        version: int,
+        kept: Sequence[UUID],
+        added: Sequence[PlannedBlock],
         change: int,
     ) -> None:
-        """Write the day's next version: the current blocks plus `added`."""
-        current = await self._current_version(session, user_id, day)
-        block_ids: list[UUID] = []
-        if current is not None:
-            block_ids += await session.scalars(
-                select(DayPlanBlockRow.block_id).where(DayPlanBlockRow.day_plan_id == current.id)
-            )
-        version = DayPlanRow(
+        """Write a version of the day that holds the `kept` blocks and new ones for `added`."""
+        plan = DayPlanRow(
             id=uuid4(),
             user_id=user_id,
             day=day,
-            version=current.version + 1 if current else 1,
-            reason=reason,
+            version=version,
+            reason=PlanReason.SUBMITTED,
             change_number=change,
         )
         blocks = [
@@ -242,11 +322,10 @@ class PlannerStore:
             )
             for block in added
         ]
-        session.add_all([version, *blocks])
+        session.add_all([plan, *blocks])
         await session.flush()
-        block_ids += [block.id for block in blocks]
-        session.add_all(DayPlanBlockRow(day_plan_id=version.id, block_id=b) for b in block_ids)
-        await session.flush()
+        block_ids = [*kept, *(block.id for block in blocks)]
+        session.add_all(DayPlanBlockRow(day_plan_id=plan.id, block_id=b) for b in block_ids)
 
     async def _current_version(
         self, session: AsyncSession, user_id: str, day: date

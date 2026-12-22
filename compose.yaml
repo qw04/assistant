@@ -45,5 +45,13 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  planner:
+    build: { context: ., dockerfile: services/planner/Dockerfile }
+    environment:
+      <<: *app-env
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
 volumes:
   pgdata:
