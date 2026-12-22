@@ -23,7 +23,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["assistant_database", "assistant_journal", "assistant_planner", "assistant_events", "assistant_observability", "assistant_reminders", "gateway", "scheduler"]
+known-first-party = ["assistant_database", "assistant_journal", "assistant_planner", "assistant_events", "assistant_observability", "assistant_reminders", "gateway", "planner", "scheduler"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106"]  # pytest asserts; fake tokens in fixtures
@@ -33,21 +33,21 @@ known-first-party = ["assistant_database", "assistant_journal", "assistant_plann
 python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "libs/database/src:libs/journal/src:libs/planner/src:libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/scheduler/src"
+mypy_path = "libs/database/src:libs/journal/src:libs/planner/src:libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/planner/src:services/scheduler/src"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/scheduler/tests"]
+testpaths = ["libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
 addopts = "--import-mode=importlib"
 
 [tool.coverage.run]
-source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/scheduler/src"]
+source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/planner/src", "services/scheduler/src"]
 omit = ["*/migrations/*"]
 
 [tool.coverage.report]
-# Measured 97.32% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
-fail_under = 97.3
+# Measured 97.49% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+fail_under = 97.4
 show_missing = true

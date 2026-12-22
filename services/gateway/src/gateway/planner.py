@@ -1,18 +1,39 @@
-from collections.abc import Callable
-from datetime import date, datetime
-from typing import Annotated
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated, Any
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from pydantic import ValidationError
 
 from assistant_journal.store import EntryIdConflictError, NewEntry
-from assistant_planner.store import NewTask, PlannerStore, TaskIdConflictError
+from assistant_planner.checking import PlannedBlock
+from assistant_planner.rules import Span, planning_hours
+from assistant_planner.store import (
+    DayPlan,
+    NewTask,
+    PlannerStore,
+    PlanRefusedError,
+    StalePlanError,
+    TaskIdConflictError,
+)
+from assistant_reminders.store import ReminderStore
 from gateway.auth import Owner
 from gateway.journal import Journal
-from gateway.schemas import DayPlanOut, TaskIn, TaskOut
+from gateway.reminders import Store as Reminders
+from gateway.schemas import (
+    DayPlanIn,
+    DayPlanOut,
+    PlanningInputsOut,
+    PlanningRulesOut,
+    TaskIn,
+    TaskOut,
+)
 from gateway.settings import Settings
 
+log = structlog.get_logger()
 router = APIRouter(tags=["planner"])
 
 # Fixed namespace so retrying a task finds the one-line entry made the first time.
@@ -25,6 +46,17 @@ def _planner(request: Request) -> PlannerStore:
 
 
 Planner = Annotated[PlannerStore, Depends(_planner)]
+# The first and last days have no midnight on one side in some time zones.
+Day = Annotated[date, Path(gt=date.min, lt=date.max)]
+
+# The slot for whatever plans days later. It gets a day's inputs and returns a plan as
+# data in the shape of DayPlanIn, which is checked here rather than trusted.
+type DayPlanner = Callable[[PlanningInputsOut], Awaitable[object]]
+
+_REFUSALS: dict[int | str, dict[str, Any]] = {
+    409: {"description": "The day was planned again since base_version; read it and retry"},
+    422: {"description": "The plan breaks a rule. Every problem is listed; nothing is saved"},
+}
 
 
 @router.post(
@@ -37,17 +69,14 @@ async def create_task(
     owner: Owner,
     planner: Planner,
     journal: Journal,
-    request: Request,
     response: Response,
 ) -> TaskOut:
-    """Add a task and give it time in the day plan.
+    """Add a task. It gets time once a submitted day plan includes it.
 
     Without an `entry_id`, a one-line entry with the task's title is made. The
     entry is saved first and its id comes from the task's id and title, so a
     retry after a crash between the two finishes the job without a second entry.
     """
-    settings: Settings = request.app.state.settings
-    clock: Callable[[], datetime] = request.app.state.planner_clock
     task_id = body.id or uuid4()
     try:
         if body.entry_id is None:
@@ -69,8 +98,6 @@ async def create_task(
                 title=body.title,
                 duration_minutes=body.duration_minutes,
             ),
-            zone=ZoneInfo(settings.owner_timezone),
-            now=clock(),
         )
     except EntryIdConflictError, TaskIdConflictError:
         raise HTTPException(
@@ -95,8 +122,124 @@ async def get_task(task_id: UUID, owner: Owner, planner: Planner) -> TaskOut:
     return TaskOut.of(task)
 
 
+def _refused(problems: Sequence[Mapping[str, Any]]) -> HTTPException:
+    """422 with every problem, in the same shape as FastAPI's own validation errors."""
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problems)
+
+
+async def _day_plan_out(
+    day: date, owner: str, plan: DayPlan | None, reminders: ReminderStore, timezone: str
+) -> DayPlanOut:
+    midnight, next_midnight = (
+        datetime.combine(d, time.min, ZoneInfo(timezone)).astimezone(UTC)
+        for d in (day, day + timedelta(days=1))
+    )
+    quick = await reminders.quick_reminders(owner, midnight, next_midnight)
+    return DayPlanOut.of(day, timezone, plan, quick)
+
+
 @router.get("/day-plans/{day}")
-async def get_day_plan(day: date, owner: Owner, planner: Planner, request: Request) -> DayPlanOut:
+async def get_day_plan(
+    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+) -> DayPlanOut:
     """The current plan for a day. A day with nothing planned has version 0 and no blocks."""
     settings: Settings = request.app.state.settings
-    return DayPlanOut.of(day, settings.owner_timezone, await planner.day_plan(owner, day))
+    plan = await planner.day_plan(owner, day)
+    return await _day_plan_out(day, owner, plan, reminders, settings.owner_timezone)
+
+
+@router.get("/day-plans/{day}/inputs")
+async def get_planning_inputs(
+    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+) -> PlanningInputsOut:
+    """Everything needed to plan a day: its current plan, the tasks waiting and the rules."""
+    settings: Settings = request.app.state.settings
+    hours = planning_hours(day, planner.rules, ZoneInfo(settings.owner_timezone))
+    return PlanningInputsOut(
+        current=await get_day_plan(day, owner, planner, reminders, request),
+        waiting_tasks=[
+            TaskOut.of(task) for task in await planner.list_tasks(owner) if task.unplanned_minutes
+        ],
+        rules=PlanningRulesOut.of(hours, planner.rules),
+    )
+
+
+@router.put("/day-plans/{day}", responses=_REFUSALS)
+async def submit_day_plan(
+    day: Day,
+    body: DayPlanIn,
+    owner: Owner,
+    planner: Planner,
+    reminders: Reminders,
+    request: Request,
+) -> DayPlanOut:
+    """Replace the whole plan for a day with the blocks you send.
+
+    Blocks must keep to the rules in `/day-plans/{day}/inputs`, be for your
+    tasks and not start in the past. A block that has started must be sent back
+    unchanged. Each block gets a reminder at its start, and the reminders of
+    blocks you leave out are cancelled. Sending the same plan again changes
+    nothing.
+    """
+    if body.day != day:
+        raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
+    settings: Settings = request.app.state.settings
+    clock: Callable[[], datetime] = request.app.state.planner_clock
+    try:
+        plan = await planner.submit_day_plan(
+            owner,
+            day,
+            body.base_version,
+            [PlannedBlock(b.task_id, Span(b.starts_at, b.ends_at)) for b in body.blocks],
+            zone=ZoneInfo(settings.owner_timezone),
+            now=clock(),
+        )
+    except StalePlanError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    except PlanRefusedError as exc:
+        problems = [
+            {
+                "type": "day_plan",
+                "loc": ["body", "blocks"] + ([] if p.index is None else [p.index]),
+                "msg": p.message,
+            }
+            for p in exc.problems
+        ]
+        raise _refused(problems) from None
+    return await _day_plan_out(day, owner, plan, reminders, settings.owner_timezone)
+
+
+@router.post(
+    "/day-plans/{day}/plan",
+    responses=_REFUSALS
+    | {
+        502: {"description": "The planning code failed; the current plan stays"},
+        503: {"description": "Nothing is plugged in to plan days"},
+    },
+)
+async def plan_day(
+    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+) -> DayPlanOut:
+    """Have the plugged-in day planner plan a day, and submit what it returns.
+
+    Nothing is plugged in yet (ADR 0007), so this answers 503. A returned plan
+    gets the same checks as any other.
+    """
+    make_plan: DayPlanner | None = request.app.state.day_planner
+    if make_plan is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "nothing is set up to plan days yet"
+        )
+    inputs = await get_planning_inputs(day, owner, planner, reminders, request)
+    try:
+        answer = await make_plan(inputs)
+    except Exception:
+        log.exception("day_planner.failed", day=day.isoformat())
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "the planning code failed") from None
+    try:
+        submitted = DayPlanIn.model_validate(answer)
+    except ValidationError as exc:
+        raise _refused(
+            [{"type": e["type"], "loc": ["body", *e["loc"]], "msg": e["msg"]} for e in exc.errors()]
+        ) from None
+    return await submit_day_plan(day, submitted, owner, planner, reminders, request)

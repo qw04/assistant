@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID
@@ -5,6 +6,7 @@ from uuid import UUID
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 from assistant_journal.store import Entry
+from assistant_planner.rules import PlanningRules, Span
 from assistant_planner.store import Block, DayPlan, PlanReason, Task
 from assistant_reminders.lifecycle import HistoryAction, ReminderStatus
 from assistant_reminders.store import HistoryRecord, Reminder
@@ -23,6 +25,14 @@ def _storable(value: str) -> str:
     return value
 
 
+def _in_utc(value: datetime) -> datetime:
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("is too far from today") from None
+
+
+UtcInstant = Annotated[AwareDatetime, AfterValidator(_in_utc)]
 Storable = Annotated[str, AfterValidator(_storable)]
 
 
@@ -52,6 +62,9 @@ class ReminderOut(BaseModel):
     status: ReminderStatus
     fired_at: datetime | None
     created_at: datetime
+    block_id: UUID | None = Field(
+        description="The block this announces; null for a quick reminder you made yourself"
+    )
 
     @classmethod
     def of(cls, reminder: Reminder) -> ReminderOut:
@@ -64,6 +77,7 @@ class ReminderOut(BaseModel):
             status=reminder.status,
             fired_at=reminder.fired_at,
             created_at=reminder.created_at,
+            block_id=reminder.block_id,
         )
 
 
@@ -120,7 +134,7 @@ class TaskOut(BaseModel):
     entry_id: UUID
     title: str
     duration_minutes: int
-    unplanned_minutes: int = Field(description="Time that didn't fit in the days planned so far")
+    unplanned_minutes: int = Field(description="Time that is in no day plan yet")
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -161,6 +175,28 @@ class BlockOut(BaseModel):
         )
 
 
+class BlockIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID
+    starts_at: UtcInstant
+    ends_at: UtcInstant
+
+
+class DayPlanIn(BaseModel):
+    """A whole plan for one day, whoever made it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day: date
+    base_version: int = Field(
+        ge=0, description="The day plan's version when you read it; 0 if nothing was planned"
+    )
+    blocks: list[BlockIn] = Field(
+        max_length=200, description="Every block of the day, including ones that stay as they are"
+    )
+
+
 class DayPlanOut(BaseModel):
     day: date
     timezone: str = Field(description="The owner's time zone, which decides when the day starts")
@@ -168,9 +204,18 @@ class DayPlanOut(BaseModel):
     reason: PlanReason | None
     change_number: int | None
     blocks: list[BlockOut]
+    reminders: list[ReminderOut] = Field(
+        description="Quick reminders due this day. They take no time, so blocks may cover them"
+    )
 
     @classmethod
-    def of(cls, day: date, timezone: str, plan: DayPlan | None) -> DayPlanOut:
+    def of(
+        cls,
+        day: date,
+        timezone: str,
+        plan: DayPlan | None,
+        reminders: Sequence[Reminder],
+    ) -> DayPlanOut:
         return cls(
             day=day,
             timezone=timezone,
@@ -178,4 +223,35 @@ class DayPlanOut(BaseModel):
             reason=plan.reason if plan else None,
             change_number=plan.change_number if plan else None,
             blocks=[BlockOut.of(block) for block in plan.blocks] if plan else [],
+            reminders=[ReminderOut.of(reminder) for reminder in reminders],
         )
+
+
+class PlanningRulesOut(BaseModel):
+    """What a submitted plan must keep to on this day."""
+
+    hours_start: datetime = Field(description="No block starts before this")
+    hours_end: datetime = Field(description="No block ends after this")
+    break_minutes: int = Field(description="The shortest gap between two blocks")
+    min_block_minutes: int = Field(
+        description="The shortest block, unless the task has less time than this left to plan"
+    )
+    max_block_minutes: int
+
+    @classmethod
+    def of(cls, hours: Span, rules: PlanningRules) -> PlanningRulesOut:
+        return cls(
+            hours_start=hours.start,
+            hours_end=hours.end,
+            break_minutes=rules.break_minutes,
+            min_block_minutes=rules.min_block_minutes,
+            max_block_minutes=rules.max_block_minutes,
+        )
+
+
+class PlanningInputsOut(BaseModel):
+    """Everything needed to plan one day."""
+
+    current: DayPlanOut
+    waiting_tasks: list[TaskOut] = Field(description="Tasks with time in no day plan yet")
+    rules: PlanningRulesOut

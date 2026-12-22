@@ -4,12 +4,12 @@ Every write goes through a lifecycle rule and adds a history record in the same
 transaction. A repeated request that changes nothing adds no record.
 """
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ARRAY, Uuid, any_, cast, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -30,6 +30,22 @@ class NewReminder:
 
 
 @dataclass(frozen=True)
+class BlockReminder:
+    """The reminder a block in the day plan should have."""
+
+    block_id: UUID
+    title: str
+    due_at: datetime
+    timezone: str
+
+
+@dataclass(frozen=True)
+class MatchResult:
+    created: int
+    cancelled: int
+
+
+@dataclass(frozen=True)
 class Reminder:
     id: UUID
     user_id: str
@@ -41,6 +57,7 @@ class Reminder:
     schedule_version: int
     fired_at: datetime | None
     created_at: datetime
+    block_id: UUID | None
 
     @classmethod
     def from_row(cls, row: ReminderRow) -> Reminder:
@@ -55,6 +72,7 @@ class Reminder:
             schedule_version=row.schedule_version,
             fired_at=row.fired_at,
             created_at=row.created_at,
+            block_id=row.block_id,
         )
 
     def matches(self, new: NewReminder) -> bool:
@@ -143,6 +161,72 @@ class ReminderStore:
         stmt = stmt.order_by(ReminderRow.due_at, ReminderRow.id)
         async with self._sessions() as session:
             return [Reminder.from_row(r) for r in (await session.scalars(stmt)).all()]
+
+    async def quick_reminders(
+        self, user_id: str, start: datetime, end: datetime
+    ) -> Sequence[Reminder]:
+        """Reminders no block made, due from `start` up to `end`, except cancelled ones."""
+        stmt = (
+            select(ReminderRow)
+            .where(
+                ReminderRow.user_id == user_id,
+                ReminderRow.block_id.is_(None),
+                ReminderRow.status != ReminderStatus.CANCELLED,
+                ReminderRow.due_at >= start,
+                ReminderRow.due_at < end,
+            )
+            .order_by(ReminderRow.due_at, ReminderRow.id)
+        )
+        async with self._sessions() as session:
+            return [Reminder.from_row(r) for r in (await session.scalars(stmt)).all()]
+
+    async def match_blocks(
+        self,
+        user_id: str,
+        wanted: Sequence[BlockReminder],
+        dropped: Collection[UUID],
+        now: datetime,
+    ) -> MatchResult:
+        """Bring block reminders into line with the plan.
+
+        Safe to repeat: a block that ever had a reminder keeps that one, even if
+        the owner has snoozed, completed or cancelled it. Open reminders of
+        `dropped` blocks are cancelled.
+        """
+        async with self._sessions.begin() as session:
+            created = 0
+            for block in wanted:
+                row = await session.scalar(
+                    insert(ReminderRow)
+                    .values(
+                        user_id=user_id,
+                        title=block.title,
+                        due_at=block.due_at,
+                        timezone=block.timezone,
+                        block_id=block.block_id,
+                    )
+                    .on_conflict_do_nothing(constraint="uq_reminders_user_block")
+                    .returning(ReminderRow)
+                )
+                if row is not None:
+                    session.add(_history_row(row, HistoryAction.CREATED, row.created_at))
+                    created += 1
+            stale = (
+                await session.scalars(
+                    select(ReminderRow)
+                    .where(
+                        ReminderRow.user_id == user_id,
+                        ReminderRow.block_id == any_(cast([*dropped], ARRAY(Uuid))),
+                        ReminderRow.status.in_(lifecycle.OPEN_STATUSES),
+                    )
+                    .order_by(ReminderRow.id)
+                    .with_for_update()
+                )
+            ).all()
+            for row in stale:
+                row.status = lifecycle.cancel(row.status)
+                session.add(_history_row(row, HistoryAction.CANCELLED, now))
+            return MatchResult(created=created, cancelled=len(stale))
 
     async def history(self, user_id: str, reminder_id: UUID) -> Sequence[HistoryRecord]:
         """Everything that happened to a reminder, oldest first."""
