@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -11,15 +12,25 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.engine import make_engine, make_sessions
+from assistant_journal.store import JournalStore
 from assistant_observability import configure_logging
+from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
-from gateway import reminders
+from gateway import journal, planner, reminders
 from gateway.settings import Settings
 
 log = structlog.get_logger()
 
 
-def create_app(settings: Settings | None = None, engine: AsyncEngine | None = None) -> FastAPI:
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def create_app(
+    settings: Settings | None = None,
+    engine: AsyncEngine | None = None,
+    planner_clock: Callable[[], datetime] = _utc_now,
+) -> FastAPI:
     settings = settings or Settings.model_validate({})  # fields come from the environment
     configure_logging(settings.log_level)
     owns_engine = engine is None
@@ -35,8 +46,13 @@ def create_app(settings: Settings | None = None, engine: AsyncEngine | None = No
     app = FastAPI(title="Assistant gateway", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = db
-    app.state.store = ReminderStore(make_sessions(db))
-    app.include_router(reminders.router)
+    sessions = make_sessions(db)
+    app.state.store = ReminderStore(sessions)
+    app.state.journal = JournalStore(sessions)
+    app.state.planner = PlannerStore(sessions)
+    app.state.planner_clock = planner_clock
+    for module in (reminders, journal, planner):
+        app.include_router(module.router)
 
     @app.middleware("http")
     async def request_context(

@@ -1,9 +1,11 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
+from assistant_journal.store import Entry
+from assistant_planner.store import Block, DayPlan, PlanReason, Task
 from assistant_reminders.lifecycle import ReminderStatus
 from assistant_reminders.store import Reminder
 from assistant_reminders.timezones import TimeZoneName
@@ -53,4 +55,106 @@ class ReminderOut(BaseModel):
             status=reminder.status,
             fired_at=reminder.fired_at,
             created_at=reminder.created_at,
+        )
+
+
+class EntryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class EntryOut(BaseModel):
+    id: UUID
+    text: str
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, entry: Entry) -> EntryOut:
+        return cls(
+            id=entry.id,
+            text=entry.text,
+            created_at=entry.created_at,
+            change_number=entry.change_number,
+            deleted_at=entry.deleted_at,
+        )
+
+
+class TaskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+    title: str = Field(min_length=1, max_length=200)
+    duration_minutes: int = Field(ge=1, le=6000)
+    entry_id: UUID | None = Field(
+        default=None, description="The entry it comes from; left out, a one-line entry is made"
+    )
+
+
+class TaskOut(BaseModel):
+    id: UUID
+    entry_id: UUID
+    title: str
+    duration_minutes: int
+    unplanned_minutes: int = Field(description="Time that didn't fit in the days planned so far")
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, task: Task) -> TaskOut:
+        return cls(
+            id=task.id,
+            entry_id=task.entry_id,
+            title=task.title,
+            duration_minutes=task.duration_minutes,
+            unplanned_minutes=task.unplanned_minutes,
+            created_at=task.created_at,
+            change_number=task.change_number,
+            deleted_at=task.deleted_at,
+        )
+
+
+class BlockOut(BaseModel):
+    id: UUID
+    task_id: UUID
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, block: Block) -> BlockOut:
+        return cls(
+            id=block.id,
+            task_id=block.task_id,
+            title=block.title,
+            starts_at=block.starts_at,
+            ends_at=block.ends_at,
+            change_number=block.change_number,
+            deleted_at=block.deleted_at,
+        )
+
+
+class DayPlanOut(BaseModel):
+    day: date
+    timezone: str = Field(description="The owner's time zone, which decides when the day starts")
+    version: int = Field(description="Goes up by one each time the day is planned again")
+    reason: PlanReason | None
+    change_number: int | None
+    blocks: list[BlockOut]
+
+    @classmethod
+    def of(cls, day: date, timezone: str, plan: DayPlan | None) -> DayPlanOut:
+        return cls(
+            day=day,
+            timezone=timezone,
+            version=plan.version if plan else 0,
+            reason=plan.reason if plan else None,
+            change_number=plan.change_number if plan else None,
+            blocks=[BlockOut.of(block) for block in plan.blocks] if plan else [],
         )

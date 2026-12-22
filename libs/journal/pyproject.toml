@@ -1,0 +1,17 @@
+[project]
+name = "assistant-journal"
+version = "0.1.0"
+description = "The journal domain: entries, storage and migrations"
+requires-python = ">=3.14"
+dependencies = [
+    "assistant-database",
+    "alembic>=1.20",
+    "sqlalchemy[asyncio]>=2.1",
+]
+
+[tool.uv.sources]
+assistant-database = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"
