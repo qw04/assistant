@@ -171,7 +171,8 @@ async def test_restoring_settles_a_missed_block(client: httpx.AsyncClient, clock
     clock.now = datetime(2027, 1, 9, 10, tzinfo=UTC)
     missed = {"outcome": "didnt_start"}
     await client.put(f"/blocks/{plan['blocks'][0]['id']}/check-in", json=missed)
-    restored = (await restore(client, 1, base=2)).json()
+    assert (await restore(client, 1, base=2)).status_code == 409  # made without seeing that
+    restored = (await restore(client, 1, base=3)).json()
     assert restored["out_of_date"] is False
     assert restored["blocks"][0]["check_in"]["outcome"] == "didnt_start"
 

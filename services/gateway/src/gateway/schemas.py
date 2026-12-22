@@ -278,11 +278,7 @@ class CheckInIn(BaseModel):
 
     @model_validator(mode="after")
     def _has_minutes_if_it_started(self) -> Self:
-        if self.outcome is Outcome.DIDNT_START:
-            if self.actual_minutes is not None:
-                raise ValueError("leave out actual_minutes if it didn't start")
-        elif self.actual_minutes is None:
-            raise ValueError("say how long it took in actual_minutes")
+        self.to_answer()  # refuses the combinations that make no sense
         return self
 
     def to_answer(self) -> Answer:
@@ -519,7 +515,10 @@ type OutOfDateReason = Annotated[
 class DayPlanOut(BaseModel):
     day: date
     timezone: str = Field(description="The owner's time zone, which decides when the day starts")
-    version: int = Field(description="Goes up by one each time the day is planned again")
+    version: int = Field(
+        description="Goes up by one each time the day is planned again, loses a closed task's "
+        "blocks, or a check-in changes whether the plan holds"
+    )
     reason: PlanReason | None
     change_number: int | None
     blocks: list[BlockOut]
@@ -549,8 +548,8 @@ class DayPlanOut(BaseModel):
     ) -> DayPlanOut:
         reasons: list[OutOfDateReason] = [CommitmentClashOut.of(*clash) for clash in clashes]
         if plan:
-            reasons += [MissedBlockOut.of(block) for block in plan.missed()]
-            reasons += [OverrunOut.of(overrun) for overrun in plan.overruns()]
+            reasons += [MissedBlockOut.of(block) for block in plan.unsettled_misses()]
+            reasons += [OverrunOut.of(overrun) for overrun in plan.unsettled_overruns()]
         return cls(
             day=day,
             timezone=timezone,

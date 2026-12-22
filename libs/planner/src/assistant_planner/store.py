@@ -1,7 +1,7 @@
 """Adding and changing tasks, and submitting and reading day plans."""
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -17,7 +17,7 @@ from sqlalchemy.orm import aliased
 from assistant_database.changes import next_change
 from assistant_planner import lifecycle
 from assistant_planner.attention import AttentionReason, reasons_for
-from assistant_planner.check_ins import CheckIn, Outcome
+from assistant_planner.check_ins import Answer, CheckIn, Outcome
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
 from assistant_planner.commitment_store import commitments_during
 from assistant_planner.commitments import Occurrence, overlapping
@@ -39,13 +39,19 @@ class PlanReason(StrEnum):
     TASK_ADDED = "task_added"  # only in plans made before tasks waited for a submitted plan
     SUBMITTED = "submitted"
     RESTORED = "restored"
+    CHECKED_IN = "checked_in"  # same blocks, but a check-in changed whether the plan holds
     TASK_COMPLETED = "task_completed"
     TASK_CANCELLED = "task_cancelled"
     TASK_DELETED = "task_deleted"
 
 
-# Reasons for a version that only lost a closed task's blocks. Nobody planned the day again.
-_TASK_CLOSED = (PlanReason.TASK_COMPLETED, PlanReason.TASK_CANCELLED, PlanReason.TASK_DELETED)
+# Reasons for a version that came from something else than planning the day again.
+_NOT_PLANNED = (
+    PlanReason.CHECKED_IN,
+    PlanReason.TASK_COMPLETED,
+    PlanReason.TASK_CANCELLED,
+    PlanReason.TASK_DELETED,
+)
 
 
 @dataclass(frozen=True)
@@ -187,7 +193,7 @@ class DayPlan:
     """The current version of one day.
 
     `planned_change` is the change that last planned the day, which closing a
-    task doesn't. A check-in recorded since can mean that the plan no longer holds.
+    task or checking in doesn't. A check-in recorded since can mean that the plan no longer holds.
     """
 
     day: date
@@ -197,11 +203,11 @@ class DayPlan:
     planned_change: int
     blocks: Sequence[Block]
 
-    def missed(self) -> Sequence[Block]:
+    def unsettled_misses(self) -> Sequence[Block]:
         """Each block that didn't start and that the day wasn't planned again for."""
         return [block for block in self._checked_in_since_planned() if block.missed]
 
-    def overruns(self) -> Sequence[Overrun]:
+    def unsettled_overruns(self) -> Sequence[Overrun]:
         """One for each block that another ran into, if the day wasn't planned again since."""
         return [
             Overrun(block, minutes, into)
@@ -210,6 +216,13 @@ class DayPlan:
             for into in self.blocks
             if block.starts_at < into.starts_at < block.starts_at + timedelta(minutes=minutes)
         ]
+
+    def broken_by_check_ins(self) -> Collection[tuple[UUID, UUID | None]]:
+        """What those two say, without the details: each block, and which one it ran into."""
+        return {
+            *((block.id, None) for block in self.unsettled_misses()),
+            *((overrun.block.id, overrun.into.id) for overrun in self.unsettled_overruns()),
+        }
 
     def _checked_in_since_planned(self) -> Sequence[Block]:
         return [
@@ -253,7 +266,11 @@ class BlockNotFoundError(Exception):
 
 
 class BlockNotPlannedError(Exception):
-    """The block has left the day plan, so there is nothing to pin."""
+    """The block has left the day plan, so it can't be pinned or checked in."""
+
+
+class BlockNotStartedError(Exception):
+    pass
 
 
 class StalePlanError(Exception):
@@ -432,12 +449,12 @@ class PlannerStore:
                 session,
                 user_id,
                 day,
-                base_version,
-                proposed,
-                zone,
-                now,
-                PlanReason.SUBMITTED,
-                change,
+                base_version=base_version,
+                proposed=proposed,
+                zone=zone,
+                now=now,
+                reason=PlanReason.SUBMITTED,
+                change=change,
             )
 
     async def restore_day_plan(
@@ -476,12 +493,12 @@ class PlannerStore:
                 session,
                 user_id,
                 day,
-                base_version,
-                proposed,
-                zone,
-                now,
-                PlanReason.RESTORED,
-                change,
+                base_version=base_version,
+                proposed=proposed,
+                zone=zone,
+                now=now,
+                reason=PlanReason.RESTORED,
+                change=change,
             )
 
     async def day_plan_versions(self, user_id: str, day: date) -> Sequence[DayPlanVersion]:
@@ -526,6 +543,64 @@ class PlannerStore:
                 row.change_number = change
             return Block.from_row(row, title, check_in)
 
+    async def check_in(
+        self, user_id: str, block_id: UUID, answer: Answer, now: datetime
+    ) -> CheckIn:
+        """Record what happened to a block, or correct what was recorded before.
+
+        Every different answer is kept, and the latest one counts. Repeating it
+        changes nothing. No block moves. If the answer changes whether the plan
+        holds, the day gets a new version with the same blocks, so that a plan made
+        without having seen it is refused.
+        """
+        async with self._sessions.begin() as session:
+            change = await next_change(session, ChangeCounterRow, user_id)
+            found = (
+                await session.execute(
+                    select(BlockRow, DayPlanRow.day)
+                    .join(DayPlanBlockRow, DayPlanBlockRow.block_id == BlockRow.id)
+                    .join(DayPlanRow, DayPlanRow.id == DayPlanBlockRow.day_plan_id)
+                    .where(BlockRow.id == block_id, BlockRow.user_id == user_id)
+                    .limit(1)  # several versions can hold it, all of the same day
+                )
+            ).one_or_none()
+            if found is None:
+                raise BlockNotFoundError(block_id)
+            row, day = found
+            before = await self._day_plan(session, user_id, day)
+            block = next((b for b in before.blocks if b.id == block_id), None) if before else None
+            if before is None or block is None:
+                raise BlockNotPlannedError(block_id)
+            if block.starts_at >= now:  # a plan made at this very moment could still drop it
+                raise BlockNotStartedError(block_id)
+            last = block.check_in
+            if last and Answer(last.outcome, last.actual_minutes) == answer:
+                return last
+
+            recorded = CheckInRow(
+                block_id=block_id,
+                outcome=answer.outcome,
+                actual_minutes=answer.actual_minutes,
+                recorded_at=now,
+                change_number=change,
+            )
+            session.add(recorded)
+            row.change_number = change
+            await session.flush()
+            after = await self._day_plan(session, user_id, day)
+            if after and after.broken_by_check_ins() != before.broken_by_check_ins():
+                await self._add_version(
+                    session,
+                    user_id,
+                    day,
+                    after.version + 1,
+                    PlanReason.CHECKED_IN,
+                    [b.id for b in after.blocks],
+                    [],
+                    change,
+                )
+            return check_in_from(recorded)
+
     async def last_change(self, user_id: str) -> int:
         """The owner's latest change number. While it stays the same, so do the plans."""
         async with self._sessions() as session:
@@ -565,6 +640,7 @@ class PlannerStore:
         session: AsyncSession,
         user_id: str,
         day: date,
+        *,
         base_version: int,
         proposed: Sequence[PlannedBlock],
         zone: ZoneInfo,
@@ -603,7 +679,7 @@ class PlannerStore:
         problems = check(proposed, started, pinned, tasks, commitments, hours, self.rules, now)
         if problems:
             raise PlanRefusedError(problems, proposed)
-        if unchanged and not (saved and (saved.missed() or saved.overruns())):
+        if unchanged and not (saved and saved.broken_by_check_ins()):
             return saved
 
         kept = [block.id for planned, block in current.items() if planned in proposed]
@@ -699,7 +775,7 @@ class PlannerStore:
             select(func.max(DayPlanRow.change_number)).where(
                 DayPlanRow.user_id == user_id,
                 DayPlanRow.day == day,
-                DayPlanRow.reason.not_in(_TASK_CLOSED),
+                DayPlanRow.reason.not_in(_NOT_PLANNED),
             )
         )
         return DayPlan(

@@ -19,6 +19,13 @@ class Answer:
     outcome: Outcome
     actual_minutes: int | None
 
+    def __post_init__(self) -> None:
+        if self.outcome is Outcome.DIDNT_START:
+            if self.actual_minutes is not None:
+                raise ValueError("leave out actual_minutes if it didn't start")
+        elif self.actual_minutes is None:
+            raise ValueError("say how long it took in actual_minutes")
+
 
 @dataclass(frozen=True)
 class CheckIn(Answer):

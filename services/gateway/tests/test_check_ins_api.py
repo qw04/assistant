@@ -181,14 +181,14 @@ async def test_a_missed_block_marks_the_day_and_gives_its_task_no_time(
         }
     ]
     assert [b["id"] for b in plan["blocks"]] == [block["id"]]  # nothing moved
-    assert plan["version"] == 1
+    assert (plan["version"], plan["reason"]) == (2, "checked_in")
     inputs = await read(client, f"{SATURDAY}/inputs")
     assert [t["unplanned_minutes"] for t in inputs["waiting_tasks"]] == [60]
     [item] = await read(client, "/attention")
     assert item["reasons"] == ["no_time", "misses_deadline"]
 
-    again = await submit(client, 1, (task, "09:00", "10:00"), (task, "14:00", "15:00"))
-    assert (again["out_of_date"], again["version"]) == (False, 2)
+    again = await submit(client, 2, (task, "09:00", "10:00"), (task, "14:00", "15:00"))
+    assert (again["out_of_date"], again["version"]) == (False, 3)
     assert await read(client, "/attention") == []
 
 
@@ -262,14 +262,73 @@ async def test_only_a_new_plan_settles_a_missed_block(
     # Closing a task writes a version too, but nobody looked at the day.
     await client.post(f"/tasks/{desk['id']}/cancel")
     marked = await read(client, SATURDAY)
-    assert (marked["version"], marked["out_of_date"]) == (2, True)
+    assert (marked["version"], marked["out_of_date"]) == (3, True)
 
     # Sending the plan as it stands says that it still holds.
-    kept = await submit(client, 2, (scales, "09:00", "10:00"))
-    assert (kept["version"], kept["out_of_date"]) == (3, False)
+    kept = await submit(client, 3, (scales, "09:00", "10:00"))
+    assert (kept["version"], kept["out_of_date"]) == (4, False)
     assert kept["blocks"] == marked["blocks"]
-    assert await submit(client, 2, (scales, "09:00", "10:00")) == kept  # a retry
-    assert await submit(client, 3, (scales, "09:00", "10:00")) == kept
+    assert await submit(client, 3, (scales, "09:00", "10:00")) == kept  # a retry
+    assert await submit(client, 4, (scales, "09:00", "10:00")) == kept
+
+
+async def test_a_plan_made_without_seeing_a_missed_block_does_not_settle_it(
+    client: httpx.AsyncClient, clock: Any
+) -> None:
+    scales, desk = await add(client, "Scales"), await add(client, "Desk")
+    seen = await submit(client, 0, (scales, "09:00", "10:00"), (desk, "14:00", "15:00"))
+    clock.now = at(10)
+    await check_in(client, seen["blocks"][0], "didnt_start")
+
+    moved = {
+        "day": "2027-01-09",
+        "base_version": seen["version"],
+        "blocks": [
+            {k: seen["blocks"][0][k] for k in ("task_id", "starts_at", "ends_at")},
+            {
+                "task_id": desk["id"],
+                "starts_at": "2027-01-09T16:00:00Z",
+                "ends_at": "2027-01-09T17:00:00Z",
+            },
+        ],
+    }
+    assert (await client.put(SATURDAY, json=moved)).status_code == 409
+    # A late retry of the plan as it was finds it saved, and still out of date.
+    late = await submit(client, 1, (scales, "09:00", "10:00"), (desk, "14:00", "15:00"))
+    assert late["out_of_date"] is True
+
+
+async def test_a_check_in_makes_a_version_only_if_it_changes_whether_the_plan_holds(
+    client: httpx.AsyncClient, clock: Any
+) -> None:
+    scales, desk = await add(client, "Scales"), await add(client, "Desk")
+    plan = await submit(client, 0, (scales, "09:00", "10:00"), (desk, "10:10", "11:10"))
+    clock.now = at(12)
+    versions = []
+    for outcome, minutes in [
+        ("done", 60),
+        ("done", 65),
+        ("done", 90),  # into Desk
+        ("done", 85),  # still into Desk
+        ("didnt_start", None),
+        ("done", 60),
+    ]:
+        await check_in(client, plan["blocks"][0], outcome, minutes)
+        versions.append((await read(client, SATURDAY))["version"])
+    assert versions == [1, 1, 2, 2, 3, 4]
+
+
+async def test_a_correction_after_planning_again_is_checked_afresh(
+    client: httpx.AsyncClient, clock: Any
+) -> None:
+    scales, desk = await add(client, "Scales"), await add(client, "Desk")
+    blocks = ((scales, "09:00", "10:00"), (desk, "10:10", "11:10"))
+    plan = await submit(client, 0, *blocks)
+    clock.now = at(12)
+    await check_in(client, plan["blocks"][0], "done", 90)
+    assert (await submit(client, 2, *blocks))["out_of_date"] is False
+    await check_in(client, plan["blocks"][0], "done", 85)
+    assert (await read(client, SATURDAY))["out_of_date"] is True
 
 
 async def test_a_block_can_be_checked_in_early_but_not_before_it_starts(

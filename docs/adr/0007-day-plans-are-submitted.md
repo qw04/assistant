@@ -16,7 +16,7 @@ The checks do not trust the caller, plugged in or not: blocks keep to planning h
 ## Consequences
 
 - A task waits without a time until a submitted plan includes it.
-- One kind of version is not submitted: completing, cancelling or deleting a task takes its blocks that haven't started out of each day. That only removes blocks, so it can't break a rule.
-- The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing, but it is refused if it now breaks a rule, such as overlapping a commitment added since. If a missed block or an overrun made the day out of date, sending it again makes a version, which says that the plan still holds.
+- Two kinds of version are not submitted. One comes from a check-in, below. In the other, completing, cancelling or deleting a task takes its blocks that haven't started out of each day. That only removes blocks, so it can't break a rule.
+- The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing, but it is refused if it now breaks a rule, such as overlapping a commitment added since. If a missed block or an overrun made the day out of date, sending it again makes a version, which says that the plan still holds. A check-in that changes whether the plan holds also makes a version, with the same blocks, so that a plan made without having seen it is refused.
 - Restoring an earlier version is a submission like any other: its blocks that haven't started, together with the current ones that have, get the same checks and make a new version.
 - Still open: the model, its provider, where it runs, what it is told, and when planning happens. Nothing calls the slot on a timer.
