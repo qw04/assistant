@@ -1,7 +1,7 @@
-"""Adding tasks, and submitting and reading day plans."""
+"""Adding and changing tasks, and submitting and reading day plans."""
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -13,7 +13,9 @@ from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
+from assistant_planner import lifecycle
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
+from assistant_planner.lifecycle import TaskState, TaskStatus
 from assistant_planner.models import (
     BlockRow,
     ChangeCounterRow,
@@ -29,6 +31,9 @@ class PlanReason(StrEnum):
 
     TASK_ADDED = "task_added"  # only in plans made before tasks waited for a submitted plan
     SUBMITTED = "submitted"
+    TASK_COMPLETED = "task_completed"
+    TASK_CANCELLED = "task_cancelled"
+    TASK_DELETED = "task_deleted"
 
 
 @dataclass(frozen=True)
@@ -47,28 +52,39 @@ class Task:
     entry_id: UUID
     title: str
     duration_minutes: int
+    status: TaskStatus
     unplanned_minutes: int
+    extra_minutes: int
+    edited_at: datetime | None
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
 
     @classmethod
     def from_row(cls, row: TaskRow, planned_minutes: int) -> Task:
+        is_open = _state(row) is TaskStatus.OPEN
         return cls(
             id=row.id,
             entry_id=row.entry_id,
             title=row.title,
             duration_minutes=row.duration_minutes,
-            unplanned_minutes=max(0, row.duration_minutes - planned_minutes),
+            status=row.status,
+            unplanned_minutes=max(0, row.duration_minutes - planned_minutes) if is_open else 0,
+            extra_minutes=max(0, planned_minutes - row.duration_minutes) if is_open else 0,
+            edited_at=row.edited_at,
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
         )
 
     def matches(self, new: NewTask) -> bool:
-        return (self.id, self.entry_id, self.title, self.duration_minutes) == (
-            new.id,
-            new.entry_id,
+        """Whether adding `new` would be a repeat of adding this task.
+
+        Its entry never changes. Its title and duration can only tell until it is edited.
+        """
+        if (self.id, self.entry_id) != (new.id, new.entry_id):
+            return False
+        return self.edited_at is not None or (self.title, self.duration_minutes) == (
             new.title,
             new.duration_minutes,
         )
@@ -110,6 +126,10 @@ class DayPlan:
 
 class TaskIdConflictError(Exception):
     """The id already belongs to a different task."""
+
+
+class TaskNotFoundError(Exception):
+    pass
 
 
 class StalePlanError(Exception):
@@ -163,10 +183,74 @@ class PlannerStore:
             return await self._task(session, user_id, task_id)
 
     async def list_tasks(self, user_id: str) -> Sequence[Task]:
-        """Every task, oldest first."""
+        """Every task that isn't deleted, oldest first."""
         async with self._sessions() as session:
-            rows = await session.execute(_tasks(user_id).order_by(TaskRow.created_at, TaskRow.id))
+            rows = await session.execute(
+                _tasks(user_id)
+                .where(TaskRow.deleted_at.is_(None))
+                .order_by(TaskRow.created_at, TaskRow.id)
+            )
             return [Task.from_row(row, planned) for row, planned in rows]
+
+    async def edit_task(
+        self,
+        user_id: str,
+        task_id: UUID,
+        title: str | None,
+        duration_minutes: int | None,
+        now: datetime,
+    ) -> Task:
+        """Change what is given; None leaves it as it is.
+
+        Blocks stay where they are, so no day gets a new version. Its blocks
+        show the new title.
+        """
+
+        def apply(row: TaskRow) -> bool:
+            row.status = lifecycle.edit(_state(row))
+            before = (row.title, row.duration_minutes)
+            if title is not None:
+                row.title = title
+            if duration_minutes is not None:
+                row.duration_minutes = duration_minutes
+            if (row.title, row.duration_minutes) == before:
+                return False
+            row.edited_at = now
+            return True
+
+        async with self._sessions.begin() as session:
+            change = await next_change(session, ChangeCounterRow, user_id)
+            await self._change_task(session, user_id, task_id, change, apply)
+            return await self._changed_task(session, user_id, task_id)
+
+    async def complete_task(self, user_id: str, task_id: UUID, now: datetime) -> Task:
+        return await self._close_task(
+            user_id,
+            task_id,
+            now,
+            PlanReason.TASK_COMPLETED,
+            lambda row: _set_status(row, lifecycle.complete),
+        )
+
+    async def cancel_task(self, user_id: str, task_id: UUID, now: datetime) -> Task:
+        return await self._close_task(
+            user_id,
+            task_id,
+            now,
+            PlanReason.TASK_CANCELLED,
+            lambda row: _set_status(row, lifecycle.cancel),
+        )
+
+    async def delete_task(self, user_id: str, task_id: UUID, now: datetime) -> Task:
+        """Mark a task as deleted, whatever its status."""
+
+        def apply(row: TaskRow) -> bool:
+            if row.deleted_at is not None:
+                return False
+            row.deleted_at = now
+            return True
+
+        return await self._close_task(user_id, task_id, now, PlanReason.TASK_DELETED, apply)
 
     async def day_plan(self, user_id: str, day: date) -> DayPlan | None:
         """The current plan for a day, or None if nothing was ever planned."""
@@ -218,6 +302,7 @@ class PlannerStore:
                 row.id: TaskNeeds(
                     minutes=row.duration_minutes,
                     unplanned_minutes=max(0, row.duration_minutes - planned + here[row.id]),
+                    state=_state(row),
                 )
                 for row, planned in await session.execute(_tasks(user_id))
             }
@@ -230,12 +315,10 @@ class PlannerStore:
             kept = [row.id for block, row in current.items() if block in proposed]
             dropped = [row.id for block, row in current.items() if block not in proposed]
             added = [block for block in proposed if block not in current]
-            await self._add_version(session, user_id, day, version + 1, kept, added, change)
-            await session.execute(
-                update(BlockRow)
-                .where(BlockRow.id.in_(dropped))
-                .values(deleted_at=now, change_number=change)
+            await self._add_version(
+                session, user_id, day, version + 1, PlanReason.SUBMITTED, kept, added, change
             )
+            await _drop_blocks(session, dropped, now, change)
             return await self._day_plan(session, user_id, day)
 
     async def last_change(self, user_id: str) -> int:
@@ -273,6 +356,83 @@ class PlannerStore:
             )
             return [Block.from_row(block, title) for block, title in rows]
 
+    async def _close_task(
+        self,
+        user_id: str,
+        task_id: UUID,
+        now: datetime,
+        reason: PlanReason,
+        apply: Callable[[TaskRow], bool],
+    ) -> Task:
+        """Run `apply` on the task and, if it says it changed it, free its later blocks."""
+        async with self._sessions.begin() as session:
+            change = await next_change(session, ChangeCounterRow, user_id)
+            if await self._change_task(session, user_id, task_id, change, apply):
+                await self._free_blocks(session, user_id, task_id, now, reason, change)
+            return await self._changed_task(session, user_id, task_id)
+
+    async def _change_task(
+        self,
+        session: AsyncSession,
+        user_id: str,
+        task_id: UUID,
+        change: int,
+        apply: Callable[[TaskRow], bool],
+    ) -> bool:
+        """Run `apply` on the task, and number the change if it says it made one."""
+        row = await session.scalar(
+            select(TaskRow).where(TaskRow.id == task_id, TaskRow.user_id == user_id)
+        )
+        if row is None:
+            raise TaskNotFoundError(task_id)
+        changed = apply(row)
+        if changed:
+            row.change_number = change
+        await session.flush()
+        return changed
+
+    async def _changed_task(self, session: AsyncSession, user_id: str, task_id: UUID) -> Task:
+        rows = await session.execute(_tasks(user_id).where(TaskRow.id == task_id))
+        return Task.from_row(*rows.one())
+
+    async def _free_blocks(
+        self,
+        session: AsyncSession,
+        user_id: str,
+        task_id: UUID,
+        now: datetime,
+        reason: PlanReason,
+        change: int,
+    ) -> None:
+        """Take the task's blocks that haven't started out of each day they are in."""
+        freed = list(
+            await session.scalars(
+                select(BlockRow.id).where(
+                    BlockRow.task_id == task_id,
+                    BlockRow.starts_at >= now,
+                    BlockRow.deleted_at.is_(None),
+                )
+            )
+        )
+        holding = select(DayPlanBlockRow.day_plan_id).where(DayPlanBlockRow.block_id.in_(freed))
+        # The latest version to hold a block that isn't deleted is the day's current one.
+        plans = await session.scalars(
+            select(DayPlanRow)
+            .where(DayPlanRow.id.in_(holding))
+            .ext(distinct_on(DayPlanRow.day))
+            .order_by(DayPlanRow.day, DayPlanRow.version.desc())
+        )
+        for plan in plans.all():
+            kept = await session.scalars(
+                select(DayPlanBlockRow.block_id).where(
+                    DayPlanBlockRow.day_plan_id == plan.id, DayPlanBlockRow.block_id.not_in(freed)
+                )
+            )
+            await self._add_version(
+                session, user_id, plan.day, plan.version + 1, reason, kept.all(), [], change
+            )
+        await _drop_blocks(session, freed, now, change)
+
     async def _day_plan(self, session: AsyncSession, user_id: str, day: date) -> DayPlan | None:
         plan = await self._current_version(session, user_id, day)
         if plan is None:
@@ -298,6 +458,7 @@ class PlannerStore:
         user_id: str,
         day: date,
         version: int,
+        reason: PlanReason,
         kept: Sequence[UUID],
         added: Sequence[PlannedBlock],
         change: int,
@@ -308,7 +469,7 @@ class PlannerStore:
             user_id=user_id,
             day=day,
             version=version,
-            reason=PlanReason.SUBMITTED,
+            reason=reason,
             change_number=change,
         )
         blocks = [
@@ -341,6 +502,27 @@ class PlannerStore:
         rows = await session.execute(_tasks(user_id).where(TaskRow.id == task_id))
         found = rows.one_or_none()
         return None if found is None else Task.from_row(*found)
+
+
+def _state(row: TaskRow) -> TaskState:
+    return lifecycle.state_of(row.status, row.deleted_at is not None)
+
+
+def _set_status(row: TaskRow, rule: Callable[[TaskState], TaskStatus]) -> bool:
+    before = row.status
+    row.status = rule(_state(row))
+    return row.status is not before
+
+
+async def _drop_blocks(
+    session: AsyncSession, block_ids: Sequence[UUID], now: datetime, change: int
+) -> None:
+    """Mark blocks that left the current plan, which also gets their reminders cancelled."""
+    await session.execute(
+        update(BlockRow)
+        .where(BlockRow.id.in_(block_ids))
+        .values(deleted_at=now, change_number=change)
+    )
 
 
 def _current_block_ids(user_id: str) -> Select[UUID]:
