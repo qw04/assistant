@@ -245,7 +245,7 @@ class CommitmentIn(BaseModel):
     ends_at: CommitmentInstant
     repeats: Repeat | None = Field(
         default=None,
-        description="Left out, it happens once. Repeats follow the clock in your time zone",
+        description="Left out, it happens once. Repeats keep to the clock you use when adding it",
     )
 
     @model_validator(mode="after")

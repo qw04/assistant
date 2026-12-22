@@ -148,20 +148,35 @@ async def test_a_weekly_commitment_keeps_its_time_when_the_clocks_change(
     assert await times(client, "2027-11-06") == [("2027-11-06T09:00:00Z", "2027-11-06T10:00:00Z")]
 
 
-async def test_everything_follows_the_time_zone_the_owner_chose(
+async def test_a_weekly_commitment_stays_right_when_the_owner_changes_time_zone(
     client: httpx.AsyncClient, engine: AsyncEngine, settings: Settings, clock: Any
 ) -> None:
+    body = LECTURE | {"id": str(uuid4()), "repeats": "weekly"}
+    lecture = (await client.post("/commitments", json=body)).json()  # 09:00 in London
+
     in_india = settings.model_copy(update={"owner_timezone": "Asia/Kolkata"})
     app = create_app(in_india, engine=engine, planner_clock=clock)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=client.headers
     ) as indian:
-        await commit(indian, repeats="weekly")  # 14:30 in India, whose clocks never change
         plan = (await indian.get("/day-plans/2027-04-03")).json()
         assert plan["timezone"] == "Asia/Kolkata"
-        assert plan["commitments"][0]["starts_at"] == "2027-04-03T09:00:00Z"
-    # The same commitment once the owner chooses London: it keeps to London's clock.
-    assert await times(client, "2027-04-03") == [("2027-04-03T08:00:00Z", "2027-04-03T09:00:00Z")]
+        # London's clocks have gone forward, so 09:00 there is an hour earlier in India.
+        assert await times(indian, "2027-04-03") == [
+            ("2027-04-03T08:00:00Z", "2027-04-03T09:00:00Z")
+        ]
+        retry = await indian.post("/commitments", json=body)
+        assert (retry.status_code, retry.json()) == (200, lecture)
+
+        # One added while in India keeps to India's clock, which never changes.
+        await commit(
+            indian,
+            repeats="weekly",
+            title="Yoga",
+            starts_at="2027-01-09T02:30:00Z",
+            ends_at="2027-01-09T03:30:00Z",
+        )
+    assert ("2027-04-03T02:30:00Z", "2027-04-03T03:30:00Z") in await times(client, "2027-04-03")
 
 
 async def test_a_repeated_hour_when_the_clocks_go_back_is_not_mixed_up(
