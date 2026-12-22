@@ -1,6 +1,6 @@
 # Assistant
 
-A personal assistant that captures things you want to act on, turns them into reminders, and brings them back at the right time or in the right context.
+A personal assistant that keeps a journal of things you want to act on, plans when you will do them, and reminds you at the right time.
 
 ## Language
 
@@ -10,7 +10,7 @@ _Avoid_: Account, customer
 
 **Reminder**:
 Something the **Owner** wants to be told about at a **Due time**, with a title and optional notes.
-_Avoid_: Task, alert, notification, todo
+_Avoid_: Alert, notification, todo. A **Task** takes time; a reminder only happens at a moment.
 
 **Due time**:
 The moment a **Reminder** should be brought to the **Owner**, stored as an instant and shown in the reminder's time zone.
@@ -24,9 +24,37 @@ _Avoid_: Trigger, send
 Moving an open **Reminder** to a later **Due time**, which lets it **Fire** again.
 _Avoid_: Postpone, reschedule
 
-**Capture**:
-Something the **Owner** saved to act on later: a photo, screenshot, link, reel or journal entry. A capture can become a **Reminder**.
-_Avoid_: Upload, item, post
+**Entry**:
+Something the **Owner** wrote or saved in the journal, with text and optional images. Every **Task** comes from one entry; adding a task directly creates a one-line entry for it.
+_Avoid_: Capture, note, post, item
+
+**Task**:
+Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule.
+_Avoid_: Todo, job, action item
+
+**Activity**:
+The kind of thing a **Task** is, such as "piano practice". Tasks with the same activity share what has been learned about how long they take.
+_Avoid_: Type, category
+
+**Commitment**:
+A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar.
+_Avoid_: Event, meeting, appointment
+
+**Planner**:
+The part of the assistant that decides when each **Task** happens. It sets **Due times**; it does not **Fire** reminders.
+_Avoid_: Scheduler (that is the service that fires due reminders)
+
+**Block**:
+A stretch of time in a **Day plan** given to one **Task**. A pinned block is never moved by the **Planner**.
+_Avoid_: Slot, session
+
+**Day plan**:
+The **Blocks** chosen for one day. Every replan makes a new version, so an earlier one can be restored.
+_Avoid_: Schedule, agenda
+
+**Check-in**:
+The **Owner**'s answer when a **Block** ends: done, need more time, or didn't start. It drives replanning and what is learned about an **Activity**.
+_Avoid_: Prompt, review
 
 **Context**:
 A situation the **Owner** can be in, such as "piano" or "gym", in which related **Reminders** are brought back.
