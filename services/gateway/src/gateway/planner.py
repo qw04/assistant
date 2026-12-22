@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from assistant_journal.store import EntryIdConflictError, NewEntry
 from assistant_planner.checking import PlannedBlock
 from assistant_planner.lifecycle import InvalidTaskStepError
-from assistant_planner.rules import Span, planning_hours
+from assistant_planner.rules import Span, planning_hours, whole_day
 from assistant_planner.store import (
     BlockNotFoundError,
     BlockNotPlannedError,
@@ -24,8 +24,8 @@ from assistant_planner.store import (
     TaskIdConflictError,
     TaskNotFoundError,
 )
-from assistant_reminders.store import ReminderStore
 from gateway.auth import Owner
+from gateway.commitments import Commitments
 from gateway.journal import Journal
 from gateway.reminders import Store as Reminders
 from gateway.schemas import (
@@ -54,8 +54,9 @@ def _planner(request: Request) -> PlannerStore:
 
 
 Planner = Annotated[PlannerStore, Depends(_planner)]
-# The first and last days have no midnight on one side in some time zones.
-Day = Annotated[date, Path(gt=date.min, lt=date.max)]
+# The first day has no midnight on one side in some time zones, and the last weeks have no
+# week after them, which working out weekly commitments needs.
+Day = Annotated[date, Path(gt=date.min, lt=date(9999, 12, 1))]
 
 # The slot for whatever plans days later. It gets a day's inputs and returns a plan as
 # data in the shape of DayPlanIn, which is checked here rather than trusted.
@@ -239,37 +240,53 @@ def _refused(problems: Sequence[Mapping[str, Any]]) -> HTTPException:
 
 
 async def _day_plan_out(
-    day: date, owner: str, plan: DayPlan | None, reminders: ReminderStore, timezone: str
+    day: date,
+    owner: str,
+    plan: DayPlan | None,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
 ) -> DayPlanOut:
-    midnight, next_midnight = (
-        datetime.combine(d, time.min, ZoneInfo(timezone)).astimezone(UTC)
-        for d in (day, day + timedelta(days=1))
-    )
-    quick = await reminders.quick_reminders(owner, midnight, next_midnight)
-    return DayPlanOut.of(day, timezone, plan, quick)
+    """The day as it stands now: its plan, what is fixed in it, and where they clash."""
+    settings: Settings = request.app.state.settings
+    whole = whole_day(day, ZoneInfo(settings.owner_timezone))
+    fixed = await commitments.during(owner, whole)
+    quick = await reminders.quick_reminders(owner, whole.start, whole.end)
+    clashes = plan.clashes(fixed, _now(request)) if plan else []
+    return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, clashes, quick)
 
 
 @router.get("/day-plans/{day}")
 async def get_day_plan(
-    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+    day: Day,
+    owner: Owner,
+    planner: Planner,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
 ) -> DayPlanOut:
     """The current plan for a day. A day with nothing planned has version 0 and no blocks."""
-    settings: Settings = request.app.state.settings
     plan = await planner.day_plan(owner, day)
-    return await _day_plan_out(day, owner, plan, reminders, settings.owner_timezone)
+    return await _day_plan_out(day, owner, plan, commitments, reminders, request)
 
 
 @router.get("/day-plans/{day}/inputs")
 async def get_planning_inputs(
-    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+    day: Day,
+    owner: Owner,
+    planner: Planner,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
 ) -> PlanningInputsOut:
     """Everything needed to plan a day.
 
-    That is its current plan, the tasks in it, those waiting and the rules.
+    That is its current plan, the tasks in it, its commitments, the tasks waiting
+    and the rules.
     """
     settings: Settings = request.app.state.settings
     hours = planning_hours(day, planner.rules, ZoneInfo(settings.owner_timezone))
-    current = await get_day_plan(day, owner, planner, reminders, request)
+    current = await get_day_plan(day, owner, planner, commitments, reminders, request)
     planned = {block.task_id for block in current.blocks}
     tasks = await planner.list_tasks(owner)
     return PlanningInputsOut(
@@ -286,15 +303,17 @@ async def submit_day_plan(
     body: DayPlanIn,
     owner: Owner,
     planner: Planner,
+    commitments: Commitments,
     reminders: Reminders,
     request: Request,
 ) -> DayPlanOut:
     """Replace the whole plan for a day with the blocks you send.
 
     Blocks must keep to the rules in `/day-plans/{day}/inputs`, be for your
-    open tasks that have a duration and not start in the past. A block that has
-    started or is pinned must be sent back unchanged. Each block gets a reminder
-    at its start, and the reminders of blocks you leave out are cancelled.
+    open tasks that have a duration, not start in the past and not overlap a
+    commitment. A block that has started or is pinned must be sent back unchanged;
+    if a commitment now overlaps a pinned one, unpin it first. Each block gets a
+    reminder at its start, and the reminders of blocks you leave out are cancelled.
     Sending the same plan again changes nothing.
     """
     if body.day != day:
@@ -321,7 +340,7 @@ async def submit_day_plan(
             for p in exc.problems
         ]
         raise _refused(problems) from None
-    return await _day_plan_out(day, owner, plan, reminders, settings.owner_timezone)
+    return await _day_plan_out(day, owner, plan, commitments, reminders, request)
 
 
 @router.post(
@@ -333,7 +352,12 @@ async def submit_day_plan(
     },
 )
 async def plan_day(
-    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+    day: Day,
+    owner: Owner,
+    planner: Planner,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
 ) -> DayPlanOut:
     """Have the plugged-in day planner plan a day, and submit what it returns.
 
@@ -345,7 +369,7 @@ async def plan_day(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "nothing is set up to plan days yet"
         )
-    inputs = await get_planning_inputs(day, owner, planner, reminders, request)
+    inputs = await get_planning_inputs(day, owner, planner, commitments, reminders, request)
     try:
         answer = await make_plan(inputs)
     except Exception:
@@ -357,4 +381,4 @@ async def plan_day(
         raise _refused(
             [{"type": e["type"], "loc": ["body", *e["loc"]], "msg": e["msg"]} for e in exc.errors()]
         ) from None
-    return await submit_day_plan(day, submitted, owner, planner, reminders, request)
+    return await submit_day_plan(day, submitted, owner, planner, commitments, reminders, request)

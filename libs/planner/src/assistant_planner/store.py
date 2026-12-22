@@ -17,6 +17,8 @@ from assistant_database.changes import next_change
 from assistant_planner import lifecycle
 from assistant_planner.attention import AttentionReason, reasons_for
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
+from assistant_planner.commitment_store import commitments_during
+from assistant_planner.commitments import Occurrence, overlapping
 from assistant_planner.lifecycle import Importance, TaskState, TaskStatus
 from assistant_planner.models import (
     BlockRow,
@@ -25,7 +27,7 @@ from assistant_planner.models import (
     DayPlanRow,
     TaskRow,
 )
-from assistant_planner.rules import PlanningRules, Span, planning_hours
+from assistant_planner.rules import PlanningRules, Span, planning_hours, whole_day
 
 
 class PlanReason(StrEnum):
@@ -153,6 +155,17 @@ class DayPlan:
     reason: PlanReason
     change_number: int
     blocks: Sequence[Block]
+
+    def clashes(
+        self, commitments: Sequence[Occurrence], now: datetime
+    ) -> Sequence[tuple[Block, Occurrence]]:
+        """Each block that a commitment overlaps, unless the block is already over."""
+        return [
+            (block, commitment)
+            for block in self.blocks
+            if block.ends_at > now
+            for commitment in overlapping(Span(block.starts_at, block.ends_at), commitments)
+        ]
 
 
 class TaskIdConflictError(Exception):
@@ -326,7 +339,9 @@ class PlannerStore:
 
         `base_version` is the version the caller worked from, so a plan made
         from an old view can't undo a newer one. Submitting the current plan
-        again changes nothing. A block that keeps its task and time keeps its id.
+        again changes nothing, but it is refused if it now breaks a rule. A retry,
+        which still has the older `base_version`, gets the saved plan back. A
+        block that keeps its task and time keeps its id.
         """
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
@@ -344,9 +359,10 @@ class PlannerStore:
             current = {
                 PlannedBlock(row.task_id, Span(row.starts_at, row.ends_at)): row for row in rows
             }
-            if len(proposed) == len(current) and set(proposed) == current.keys():
-                return await self._day_plan(session, user_id, day)
+            unchanged = len(proposed) == len(current) and set(proposed) == current.keys()
             if base_version != version:
+                if unchanged:
+                    return await self._day_plan(session, user_id, day)
                 raise StalePlanError(version)
 
             here: Counter[UUID] = Counter()  # this day's own blocks are being replaced
@@ -365,9 +381,12 @@ class PlannerStore:
             started = [block for block in current if block.span.start < now]
             pinned = [block for block, row in current.items() if row.pinned]
             hours = planning_hours(day, self.rules, zone)
-            problems = check(proposed, started, pinned, tasks, hours, self.rules, now)
+            commitments = await commitments_during(session, user_id, whole_day(day, zone))
+            problems = check(proposed, started, pinned, tasks, commitments, hours, self.rules, now)
             if problems:
                 raise PlanRefusedError(problems)
+            if unchanged:
+                return await self._day_plan(session, user_id, day)
 
             kept = [row.id for block, row in current.items() if block in proposed]
             dropped = [row.id for block, row in current.items() if block not in proposed]

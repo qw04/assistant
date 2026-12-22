@@ -320,3 +320,26 @@ async def test_closed_and_deleted_tasks_need_no_attention(client: httpx.AsyncCli
 async def test_attention_and_pins_need_the_api_token(anon: httpx.AsyncClient) -> None:
     assert (await anon.get("/attention")).status_code == 401
     assert (await anon.post(f"/blocks/{uuid4()}/pin")).status_code == 401
+
+
+async def test_a_commitment_over_a_pinned_block_blocks_new_plans_until_it_is_unpinned(
+    client: httpx.AsyncClient,
+) -> None:
+    task = await add(client, "Practise scales", duration_minutes=60)
+    [block] = (await submit(client, SATURDAY, 0, (task, "09:00", "10:00"))).json()["blocks"]
+    await pin(client, block)
+    lecture = {
+        "title": "Lecture",
+        "starts_at": "2027-01-09T09:30:00Z",
+        "ends_at": "2027-01-09T10:30:00Z",
+    }
+    assert (await client.post("/commitments", json=lecture)).status_code == 201
+    assert (await read(client, SATURDAY))["out_of_date"] is True
+
+    kept = await submit(client, SATURDAY, 1, (task, "09:00", "10:00"))
+    assert [p["msg"] for p in kept.json()["detail"]] == [
+        'must not overlap "Lecture", 2027-01-09T09:30:00+00:00 to 2027-01-09T10:30:00+00:00'
+    ]
+    assert (await submit(client, SATURDAY, 1, (task, "14:00", "15:00"))).status_code == 422
+    await pin(client, block, "unpin")
+    assert (await submit(client, SATURDAY, 1, (task, "14:00", "15:00"))).status_code == 200

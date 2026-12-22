@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from assistant_planner.commitments import Occurrence, overlapping
 from assistant_planner.lifecycle import TaskState, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 
@@ -50,6 +51,7 @@ def check(
     started: Sequence[PlannedBlock],
     pinned: Sequence[PlannedBlock],
     tasks: Mapping[UUID, TaskNeeds],
+    commitments: Sequence[Occurrence],
     hours: Span,
     rules: PlanningRules,
     now: datetime,
@@ -58,8 +60,10 @@ def check(
 
     `started` are the day's blocks that have begun, and `pinned` those the owner
     pinned. They must all be there, unchanged, so apart from the breaks between
-    blocks no other rule is checked for them. `tasks` holds every
-    task the owner ever had.
+    blocks no other rule is checked for them. The exception is a pinned block that
+    a commitment now overlaps: the plan is refused until the owner unpins it.
+    `tasks` holds every task the owner ever had, and `commitments` the day's fixed
+    events.
     """
     fixed = dict.fromkeys(pinned, "pinned") | dict.fromkeys(started, "that started")
     problems = [
@@ -72,6 +76,15 @@ def check(
             problems += [
                 Problem(index, message)
                 for message in _block_problems(block, tasks.get(block.task_id), hours, rules, now)
+            ]
+        if block not in started:
+            problems += [
+                Problem(
+                    index,
+                    f'must not overlap "{c.title}", '
+                    f"{c.span.start.isoformat()} to {c.span.end.isoformat()}",
+                )
+                for c in overlapping(block.span, commitments)
             ]
     return problems + _spacing_problems(proposed, rules)
 

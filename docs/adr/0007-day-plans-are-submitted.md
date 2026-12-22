@@ -6,7 +6,7 @@ The owner wants a language model to plan the day later, but which model, where i
 - `PUT /day-plans/{day}` takes the whole plan, checks it and saves it as the next version. A model can use it as a tool call; so can any other client.
 - `POST /day-plans/{day}/plan` calls the code plugged into the slot (`day_planner` in `gateway.app.create_app`) with those inputs, and submits the plan it returns: data in the same format as the `PUT`, checked the same way. If that code fails, or its plan is refused, the current plan stays. The slot is empty, so for now this answers 503.
 
-The checks do not trust the caller, plugged in or not: blocks keep to planning hours, breaks and block lengths, don't start in the past and belong to open tasks that have a duration, and a block that has started or that the owner pinned can't change. Every problem is reported at once and nothing is saved, so the caller can correct the plan and try again. A task may get more time than its duration, because a missed or overrun task needs another block.
+The checks do not trust the caller, plugged in or not: blocks keep to planning hours, breaks and block lengths, don't start in the past, don't overlap a commitment and belong to open tasks that have a duration, and a block that has started or that the owner pinned can't change. Every problem is reported at once and nothing is saved, so the caller can correct the plan and try again. A task may get more time than its duration, because a missed or overrun task needs another block.
 
 ## Considered Options
 
@@ -17,5 +17,5 @@ The checks do not trust the caller, plugged in or not: blocks keep to planning h
 
 - A task waits without a time until a submitted plan includes it.
 - One kind of version is not submitted: completing, cancelling or deleting a task takes its blocks that haven't started out of each day. That only removes blocks, so it can't break a rule.
-- The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing.
+- The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing, but it is refused if it now breaks a rule, such as overlapping a commitment added since.
 - Still open: the model, its provider, where it runs, what it is told, and when planning happens. Nothing calls the slot on a timer.

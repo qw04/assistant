@@ -34,7 +34,9 @@ curl -X PUT localhost:8000/day-plans/2027-01-09 \
   -d '{"day": "2027-01-09", "base_version": 0, "blocks": [{"task_id": "<id>", "starts_at": "2027-01-09T10:00:00Z", "ends_at": "2027-01-09T11:00:00Z"}]}'
 ```
 
-`GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the tasks in it, those waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
+`POST /commitments` adds something fixed, such as a lecture, once or every week. A plan that overlaps one is refused, and one added over a planned block makes that day's plan say it is out of date and which block clashes.
+
+`GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the tasks in it, the day's commitments, the tasks waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
 
 Change a task with `PATCH /tasks/{id}`, finish it with `POST /tasks/{id}/complete`, give up on it with `POST /tasks/{id}/cancel`, or remove it with `DELETE /tasks/{id}`. Finishing, cancelling or deleting takes its blocks that haven't started out of the day plans. Editing leaves blocks where they are.
 
@@ -54,12 +56,12 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks and day plans |
+| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, commitments and day plans |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries (text only for now) |
-| `libs/planner` | The planner domain: tasks, day plans and what a plan must respect |
+| `libs/planner` | The planner domain: tasks, commitments, day plans and what a plan must respect |
 | `libs/ical` | Reads .ics calendar content into events; not connected to the planner yet |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |
