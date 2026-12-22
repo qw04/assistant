@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from assistant_database.engine import make_sessions
 from assistant_database.testing import migrated_engine, truncate
 from assistant_planner.models import Base as Planner
+from assistant_planner.repeating_store import RepeatingTaskStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.models import Base as Reminders
 from assistant_reminders.store import ReminderStore
@@ -28,6 +29,11 @@ async def sessions(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
 @pytest.fixture
 def plans(sessions: async_sessionmaker[AsyncSession]) -> PlannerStore:
     return PlannerStore(sessions)
+
+
+@pytest.fixture
+def repeating(sessions: async_sessionmaker[AsyncSession]) -> RepeatingTaskStore:
+    return RepeatingTaskStore(sessions)
 
 
 @pytest.fixture

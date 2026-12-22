@@ -1,6 +1,6 @@
 """Tables in the `planner` schema. Only this package reads or writes them."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -16,6 +16,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
 )
@@ -27,6 +28,7 @@ from assistant_database.columns import text_enum
 from assistant_planner.check_ins import Outcome
 from assistant_planner.commitments import CalendarSource, Repeat
 from assistant_planner.lifecycle import Importance, TaskStatus
+from assistant_planner.repeating import TaskRepeat
 
 
 class Base(DeclarativeBase):
@@ -37,9 +39,39 @@ class ChangeCounterRow(ChangeCounter, Base):
     pass
 
 
+class RepeatingTaskRow(Tracked, Base):
+    __tablename__ = "repeating_tasks"
+    __table_args__ = (
+        CheckConstraint("duration_minutes > 0", name="ck_repeating_tasks_duration_positive"),
+        Index("ix_repeating_tasks_user_change_number", "user_id", "change_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    # Shared by every task it adds.
+    entry_id: Mapped[UUID]
+    title: Mapped[str] = mapped_column(String(200))
+    activity: Mapped[str | None] = mapped_column(String(100))
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    importance: Mapped[Importance | None] = mapped_column(
+        text_enum(Importance, "repeating_task_importance")
+    )
+    repeats: Mapped[TaskRepeat] = mapped_column(text_enum(TaskRepeat, "repeating_task_repeats"))
+    first_day: Mapped[date] = mapped_column(Date)
+    deadline_time: Mapped[time | None] = mapped_column(Time)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class TaskRow(Tracked, Base):
     __tablename__ = "tasks"
     __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(repeating_task_id, occurs_on, next_on) = 0"
+            " OR (num_nonnulls(repeating_task_id, occurs_on) = 2"
+            " AND (next_on IS NULL OR next_on > occurs_on))",
+            name="ck_tasks_repeating",
+        ),
+        UniqueConstraint("repeating_task_id", "occurs_on", name="uq_tasks_repeating_task_day"),
         CheckConstraint("duration_minutes > 0", name="ck_tasks_duration_positive"),
         Index("ix_tasks_user_change_number", "user_id", "change_number"),
     )
@@ -57,6 +89,11 @@ class TaskRow(Tracked, Base):
     status: Mapped[TaskStatus] = mapped_column(
         text_enum(TaskStatus, "task_status"), default=TaskStatus.OPEN
     )
+    # Only for a task that a repeating one added: the day it is for, and the day of the one
+    # after it, when it lapses if it still needs time. Stopping the repeating task clears that.
+    repeating_task_id: Mapped[UUID | None] = mapped_column(ForeignKey(RepeatingTaskRow.id))
+    occurs_on: Mapped[date | None] = mapped_column(Date)
+    next_on: Mapped[date | None] = mapped_column(Date)
     # Set by the first edit: a retried create can then no longer be compared with the row.
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

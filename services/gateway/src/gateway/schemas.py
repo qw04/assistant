@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -27,6 +27,7 @@ from assistant_planner.commitments import (
     Repeat,
 )
 from assistant_planner.lifecycle import Importance, TaskStatus
+from assistant_planner.repeating import RepeatingTask, TaskRepeat
 from assistant_planner.rules import PlanningRules, Span
 from assistant_planner.store import (
     Block,
@@ -229,6 +230,11 @@ class TaskOut(BaseModel):
     deadline: datetime | None
     importance: Importance | None
     activity: str | None
+    repeating_task_id: UUID | None = Field(description="The repeating task that added it, if any")
+    occurs_on: date | None = Field(description="The day it is for, if a repeating task added it")
+    next_on: date | None = Field(
+        description="The day the next one is for: if this one still needs time then, it lapses"
+    )
     status: TaskStatus
     unplanned_minutes: int | None = Field(
         description="Time that is in no day plan yet; 0 once the task is closed or deleted, "
@@ -252,12 +258,81 @@ class TaskOut(BaseModel):
             deadline=task.deadline,
             importance=task.importance,
             activity=task.activity,
+            repeating_task_id=task.repeating_task_id,
+            occurs_on=task.occurs_on,
+            next_on=task.next_on,
             status=task.status,
             unplanned_minutes=task.unplanned_minutes,
             extra_minutes=task.extra_minutes,
             created_at=task.created_at,
             change_number=task.change_number,
             deleted_at=task.deleted_at,
+        )
+
+
+def _clock_time(value: time) -> time:
+    if value.tzinfo is not None:
+        raise ValueError("must have no time zone: it is read on your own clock")
+    if value.second or value.microsecond:
+        raise ValueError("must be a whole minute")
+    return value
+
+
+class RepeatingTaskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+    title: TaskTitle
+    repeats: TaskRepeat
+    first_day: date = Field(
+        lt=date(9999, 12, 1),
+        description="The first day to have one; a weekly task keeps to its weekday. "
+        "Days already past get none",
+    )
+    duration_minutes: TaskMinutes | None = Field(
+        default=None, description="Leave out if you don't know yet; none can be planned until set"
+    )
+    deadline_time: Annotated[time, AfterValidator(_clock_time)] | None = Field(
+        default=None, description="Each one's deadline, on your clock on its own day"
+    )
+    importance: Importance | None = None
+    activity: ActivityName | None = Field(
+        default=None, description='The kind of thing it is, such as "piano practice"'
+    )
+    entry_id: UUID | None = Field(
+        default=None, description="The entry it comes from; left out, a one-line entry is made"
+    )
+
+
+class RepeatingTaskOut(BaseModel):
+    id: UUID
+    entry_id: UUID
+    title: str
+    repeats: TaskRepeat
+    first_day: date
+    duration_minutes: int | None
+    deadline_time: time | None
+    importance: Importance | None
+    activity: str | None
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, repeating: RepeatingTask) -> RepeatingTaskOut:
+        return cls(
+            id=repeating.id,
+            entry_id=repeating.entry_id,
+            title=repeating.title,
+            repeats=repeating.repeats,
+            first_day=repeating.first_day,
+            duration_minutes=repeating.duration_minutes,
+            deadline_time=repeating.deadline_time,
+            importance=repeating.importance,
+            activity=repeating.activity,
+            created_at=repeating.created_at,
+            change_number=repeating.change_number,
+            deleted_at=repeating.deleted_at,
         )
 
 

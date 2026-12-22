@@ -33,8 +33,16 @@ Something the **Owner** wrote or saved in the journal, with text and optional im
 _Avoid_: Capture, note, post, item
 
 **Task**:
-Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled; only an open task can be edited or planned. A completed or cancelled task is closed. A deleted task is only marked, and is no longer listed.
+Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline and an importance, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled, or has **Lapsed**; only an open task can be edited or planned. One that isn't open is closed. A deleted task is only marked, and is no longer listed.
 _Avoid_: Todo, job, action item
+
+**Repeating task**:
+Something the **Owner** wants to do every day or every week, such as daily practice. It has no time itself: each **Occurrence** is a **Task** of its own, so changing or skipping one leaves the others alone.
+_Avoid_: Habit, routine, recurring task
+
+**Lapsed**:
+Said of a **Task** that a **Repeating task** added and that still needed time when the next one's day came. It is closed, so missed ones don't pile up, but it can still be completed.
+_Avoid_: Missed (that is a **Block**), expired, overdue
 
 **Activity**:
 The kind of thing a **Task** is, such as "piano practice". The real times of tasks with the same activity are read together.
@@ -45,8 +53,8 @@ A fixed event the **Planner** must work around and never moves, added by the **O
 _Avoid_: Event, meeting, appointment
 
 **Occurrence**:
-One time a **Commitment** happens. A weekly commitment has one each week.
-_Avoid_: Instance, repeat
+One time a **Commitment** or a **Repeating task** happens. A weekly one has one each week.
+_Avoid_: Instance, repeat, copy
 
 **Imported calendar**:
 A calendar kept elsewhere that the **Owner** brought in, from a file or a link. Its timed events are **Commitments** that can only be changed in the original, and happen when it says. A link is read again every hour.
