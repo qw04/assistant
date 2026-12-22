@@ -5,8 +5,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_database.engine import make_sessions
 from assistant_events import ReminderDue
-from assistant_reminders.db import make_sessions
 from assistant_reminders.store import ReminderStore
 
 SOON = (datetime.now(UTC) + timedelta(hours=1)).isoformat()

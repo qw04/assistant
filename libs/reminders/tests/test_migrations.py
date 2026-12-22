@@ -1,45 +1,26 @@
 from uuid import UUID
 
-from alembic import command
-from alembic.autogenerate import compare_metadata
-from alembic.runtime.migration import MigrationContext
-from sqlalchemy import Connection, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant_reminders.db import make_sessions
-from assistant_reminders.migrate import alembic_config, upgrade
-from assistant_reminders.models import SCHEMA, Base
+from assistant_database.engine import make_sessions
+from assistant_database.migrations import upgrade
+from assistant_database.testing import schema_differences
+from assistant_reminders.models import Base
 from assistant_reminders.store import ReminderStore
-
-
-def _diff(connection: Connection) -> list[object]:
-    ctx = MigrationContext.configure(
-        connection,
-        opts={
-            "include_schemas": True,
-            "include_name": lambda name, type_, _p: type_ != "schema" or name == SCHEMA,
-            "version_table_schema": SCHEMA,
-        },
-    )
-    return list(compare_metadata(ctx, Base.metadata))
 
 
 async def test_migrations_match_the_models(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
-        assert await conn.run_sync(_diff) == []
-
-
-def _migrate_to_0001(connection: Connection) -> None:
-    cfg = alembic_config()
-    cfg.attributes["connection"] = connection
-    command.upgrade(cfg, "0001")
+        assert await conn.run_sync(schema_differences, Base.metadata) == []
 
 
 async def test_reminders_from_before_history_keep_what_is_known(engine: AsyncEngine) -> None:
     completed, refired, waiting = UUID(int=1), UUID(int=2), UUID(int=3)
     async with engine.begin() as conn:
         await conn.execute(text("DROP SCHEMA reminders CASCADE"))
-        await conn.run_sync(_migrate_to_0001)
+    await upgrade(engine, "assistant_reminders", "0001")
+    async with engine.begin() as conn:
         await conn.execute(
             text("""
                 INSERT INTO reminders.reminders
@@ -55,7 +36,7 @@ async def test_reminders_from_before_history_keep_what_is_known(engine: AsyncEng
             """),
             {"completed": completed, "refired": refired, "waiting": waiting},
         )
-    await upgrade(engine)
+    await upgrade(engine, "assistant_reminders")
 
     store = ReminderStore(make_sessions(engine))
     assert [

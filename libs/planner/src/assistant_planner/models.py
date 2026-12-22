@@ -1,0 +1,88 @@
+"""Tables in the `planner` schema. Only this package reads or writes them."""
+
+from datetime import date, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from assistant_database.changes import ChangeCounter, Tracked
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(schema="planner")
+
+
+class ChangeCounterRow(ChangeCounter, Base):
+    pass
+
+
+class TaskRow(Tracked, Base):
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint("duration_minutes > 0", name="ck_tasks_duration_positive"),
+        Index("ix_tasks_user_change_number", "user_id", "change_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    # An entry in the journal's schema, so not a foreign key (ADR 0002).
+    entry_id: Mapped[UUID]
+    title: Mapped[str] = mapped_column(String(200))
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BlockRow(Tracked, Base):
+    """A block never changes its time: a moved block is a new block (ADR 0005)."""
+
+    __tablename__ = "blocks"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="ck_blocks_ends_after_start"),
+        Index("ix_blocks_task", "task_id"),
+        Index("ix_blocks_user_change_number", "user_id", "change_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[UUID] = mapped_column(ForeignKey(TaskRow.id))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DayPlanRow(Base):
+    """One version of one day. Versions are only ever added; the highest is current."""
+
+    __tablename__ = "day_plans"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", "version", name="uq_day_plans_user_day_version"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(String(64))
+    day: Mapped[date] = mapped_column(Date)
+    version: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(64))
+    change_number: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DayPlanBlockRow(Base):
+    """Which blocks a version holds. A block that stays put is shared by several versions."""
+
+    __tablename__ = "day_plan_blocks"
+
+    day_plan_id: Mapped[UUID] = mapped_column(ForeignKey(DayPlanRow.id), primary_key=True)
+    block_id: Mapped[UUID] = mapped_column(ForeignKey(BlockRow.id), primary_key=True)

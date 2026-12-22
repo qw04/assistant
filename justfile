@@ -35,7 +35,7 @@ fix:
 
 # Apply migrations to DATABASE_URL
 migrate:
-    uv run python -m assistant_reminders.migrate
+    uv run python -m gateway.migrate
 
 # Scan for committed secrets and vulnerable dependencies
 scan:

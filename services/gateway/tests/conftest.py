@@ -1,20 +1,38 @@
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from assistant_reminders.testing import database_url_for_tests, migrated_engine, truncate
+from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
+from assistant_journal.models import Base as Journal
+from assistant_planner.models import Base as Planner
+from assistant_reminders.models import Base as Reminders
 from gateway.app import create_app
 from gateway.settings import Settings
 
 TOKEN = "test-token"
+LIBRARIES = {
+    "assistant_reminders": Reminders.metadata,
+    "assistant_journal": Journal.metadata,
+    "assistant_planner": Planner.metadata,
+}
+
+
+class Clock:
+    """The time the gateway plans from. Tests set `now` to move it."""
+
+    now = datetime(2027, 1, 9, 6, 0, tzinfo=UTC)  # a Saturday, before planning hours
+
+    def __call__(self) -> datetime:
+        return self.now
 
 
 @pytest.fixture(scope="session")
 async def engine() -> AsyncIterator[AsyncEngine]:
-    async with migrated_engine() as engine:
+    async with migrated_engine(LIBRARIES) as engine:
         yield engine
 
 
@@ -24,9 +42,16 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-async def anon(engine: AsyncEngine, settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
-    await truncate(engine)
-    app = create_app(settings, engine=engine)
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+async def anon(
+    engine: AsyncEngine, settings: Settings, clock: Clock
+) -> AsyncIterator[httpx.AsyncClient]:
+    await truncate(engine, *LIBRARIES.values())
+    app = create_app(settings, engine=engine, planner_clock=clock)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client

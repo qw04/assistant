@@ -4,10 +4,10 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_database.testing import database_url_for_tests
 from assistant_events import ReminderDue
 from assistant_reminders.lifecycle import ReminderStatus
 from assistant_reminders.store import NewReminder, ReminderStore
-from assistant_reminders.testing import database_url_for_tests
 from scheduler.app import create_app
 from scheduler.loop import Scheduler
 from scheduler.settings import Settings
