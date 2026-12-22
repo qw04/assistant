@@ -198,13 +198,13 @@ class DayPlanIn(BaseModel):
     )
 
 
-def _near_today(value: datetime) -> datetime:
+def _in_supported_years(value: datetime) -> datetime:
     if not 1970 <= value.year < 2200:  # room to shift it between time zones and add weeks
         raise ValueError("is too far from today")
     return value
 
 
-CommitmentInstant = Annotated[UtcInstant, AfterValidator(_near_today)]
+CommitmentInstant = Annotated[UtcInstant, AfterValidator(_in_supported_years)]
 
 
 class CommitmentIn(BaseModel):
@@ -299,7 +299,7 @@ class DayPlanOut(BaseModel):
         description="Whether the plan no longer holds. Nothing moves until a new plan is submitted"
     )
     out_of_date_reasons: list[CommitmentClashOut] = Field(
-        description="Each block, not started yet, that a commitment overlaps"
+        description="Each block, not over yet, that a commitment overlaps"
     )
     commitments: list[OccurrenceOut] = Field(
         description="What is fixed this day. Blocks must not overlap these"

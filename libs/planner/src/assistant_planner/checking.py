@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from assistant_planner.commitments import Occurrence
+from assistant_planner.commitments import Occurrence, overlapping
 from assistant_planner.rules import PlanningRules, Span
 
 
@@ -73,8 +73,7 @@ def check(
                     f'must not overlap "{c.title}", '
                     f"{c.span.start.isoformat()} to {c.span.end.isoformat()}",
                 )
-                for c in commitments
-                if block.span.overlaps(c.span)
+                for c in overlapping(block.span, commitments)
             ]
     return problems + _spacing_problems(proposed, rules)
 

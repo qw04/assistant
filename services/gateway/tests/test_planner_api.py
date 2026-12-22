@@ -220,6 +220,7 @@ async def test_submitting_the_same_plan_again_changes_nothing(client: httpx.Asyn
     again = await submit(client, 0, moved)
     assert again.status_code == 200
     assert again.json() == first.json()
+    assert (await submit(client, 1, moved)).json() == first.json()
 
 
 async def test_a_plan_made_from_an_old_version_is_refused(client: httpx.AsyncClient) -> None:

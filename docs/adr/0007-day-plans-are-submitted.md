@@ -16,5 +16,5 @@ The checks do not trust the caller, plugged in or not: blocks keep to planning h
 ## Consequences
 
 - A task waits without a time until a submitted plan includes it.
-- The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing.
+- The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing, but it is refused if it now breaks a rule, such as overlapping a commitment added since.
 - Still open: the model, its provider, where it runs, what it is told, and when planning happens. Nothing calls the slot on a timer.

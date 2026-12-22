@@ -103,17 +103,32 @@ async def test_a_new_commitment_over_a_block_marks_the_day_out_of_date(
     assert (await submit(client, 1, moved, desk)).json()["out_of_date"] is False
 
 
-async def test_a_block_that_has_started_does_not_hold_up_the_day(
-    client: httpx.AsyncClient, clock: Any
+async def test_an_out_of_date_plan_is_refused_if_submitted_again(
+    client: httpx.AsyncClient,
 ) -> None:
     scales = await block(client, "Practise scales", "09:30", "10:30")
     await submit(client, 0, scales)
     await commit(client)
+    assert (await submit(client, 1, scales)).status_code == 422
+    # A retry of the first request still finds what it saved.
+    retry = await submit(client, 0, scales)
+    assert (retry.status_code, retry.json()["version"]) == (200, 1)
+    assert retry.json()["out_of_date"] is True
+
+
+async def test_a_clash_with_a_started_block_shows_until_the_block_is_over(
+    client: httpx.AsyncClient, clock: Any
+) -> None:
+    scales = await block(client, "Practise scales", "09:30", "10:30")
+    await submit(client, 0, scales)
     clock.now = datetime(2027, 1, 9, 9, 45, tzinfo=UTC)
-    # It can't be changed any more, so it is not a reason to plan again or to refuse a plan.
-    assert (await client.get(SATURDAY)).json()["out_of_date"] is False
+    await commit(client, starts_at="2027-01-09T10:00:00Z", ends_at="2027-01-09T11:00:00Z")
+    assert (await client.get(SATURDAY)).json()["out_of_date"] is True
+    # A started block can't be changed, so it doesn't stop the rest being planned.
     desk = await block(client, "Tidy desk", "11:00", "12:00")
     assert (await submit(client, 1, scales, desk)).status_code == 200
+    clock.now = datetime(2027, 1, 9, 10, 30, tzinfo=UTC)
+    assert (await client.get(SATURDAY)).json()["out_of_date"] is False
 
 
 async def test_a_weekly_commitment_keeps_its_time_when_the_clocks_change(
@@ -149,6 +164,8 @@ async def test_a_repeated_hour_when_the_clocks_go_back_is_not_mixed_up(
     await commit(client, repeats="weekly", **second)
     assert await times(client, "2027-10-31") == [(second["starts_at"], second["ends_at"])]
     assert await times(client, "2027-11-07") == [("2027-11-07T01:30:00Z", "2027-11-07T02:00:00Z")]
+    # The clocks skip 01:30 that day, so it is an hour later.
+    assert await times(client, "2028-03-26") == [("2028-03-26T01:30:00Z", "2028-03-26T02:00:00Z")]
 
 
 async def test_a_time_the_clocks_skip_happens_an_hour_later(client: httpx.AsyncClient) -> None:

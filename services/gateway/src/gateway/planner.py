@@ -137,13 +137,13 @@ async def _day_plan_out(
     request: Request,
 ) -> DayPlanOut:
     """The day as it stands now: its plan, what is fixed in it, and where they clash."""
-    timezone = request.app.state.settings.owner_timezone
+    settings: Settings = request.app.state.settings
     clock: Callable[[], datetime] = request.app.state.planner_clock
-    hours = whole_day(day, ZoneInfo(timezone))
-    fixed = await commitments.during(owner, hours)
-    quick = await reminders.quick_reminders(owner, hours.start, hours.end)
+    whole = whole_day(day, ZoneInfo(settings.owner_timezone))
+    fixed = await commitments.during(owner, whole)
+    quick = await reminders.quick_reminders(owner, whole.start, whole.end)
     clashes = plan.clashes(fixed, clock()) if plan else []
-    return DayPlanOut.of(day, timezone, plan, fixed, clashes, quick)
+    return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, clashes, quick)
 
 
 @router.get("/day-plans/{day}")
@@ -197,7 +197,7 @@ async def submit_day_plan(
     tasks, not start in the past and not overlap a commitment. A block that has
     started must be sent back unchanged. Each block gets a reminder at its
     start, and the reminders of blocks you leave out are cancelled. Sending the
-    current plan again changes nothing, even if it is out of date.
+    same plan again changes nothing.
     """
     if body.day != day:
         raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])

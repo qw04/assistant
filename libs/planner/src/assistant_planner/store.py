@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from assistant_database.changes import next_change
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
 from assistant_planner.commitment_store import commitments_during
-from assistant_planner.commitments import Occurrence
+from assistant_planner.commitments import Occurrence, overlapping
 from assistant_planner.models import (
     BlockRow,
     ChangeCounterRow,
@@ -112,16 +112,12 @@ class DayPlan:
     def clashes(
         self, commitments: Sequence[Occurrence], now: datetime
     ) -> Sequence[tuple[Block, Occurrence]]:
-        """Each block that a commitment now overlaps.
-
-        A block that has started is left out: it can't be changed any more.
-        """
+        """Each block that a commitment overlaps, unless the block is already over."""
         return [
             (block, commitment)
             for block in self.blocks
-            if block.starts_at >= now
-            for commitment in commitments
-            if Span(block.starts_at, block.ends_at).overlaps(commitment.span)
+            if block.ends_at > now
+            for commitment in overlapping(Span(block.starts_at, block.ends_at), commitments)
         ]
 
 
@@ -205,7 +201,9 @@ class PlannerStore:
 
         `base_version` is the version the caller worked from, so a plan made
         from an old view can't undo a newer one. Submitting the current plan
-        again changes nothing. A block that keeps its task and time keeps its id.
+        again changes nothing, but it is refused if it now breaks a rule. A retry,
+        which still has the older `base_version`, gets the saved plan back. A
+        block that keeps its task and time keeps its id.
         """
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
@@ -223,9 +221,10 @@ class PlannerStore:
             current = {
                 PlannedBlock(row.task_id, Span(row.starts_at, row.ends_at)): row for row in rows
             }
-            if len(proposed) == len(current) and set(proposed) == current.keys():
-                return await self._day_plan(session, user_id, day)
+            unchanged = len(proposed) == len(current) and set(proposed) == current.keys()
             if base_version != version:
+                if unchanged:
+                    return await self._day_plan(session, user_id, day)
                 raise StalePlanError(version)
 
             here: Counter[UUID] = Counter()  # this day's own blocks are being replaced
@@ -244,6 +243,8 @@ class PlannerStore:
             problems = check(proposed, started, tasks, commitments, hours, self.rules, now)
             if problems:
                 raise PlanRefusedError(problems)
+            if unchanged:
+                return await self._day_plan(session, user_id, day)
 
             kept = [row.id for block, row in current.items() if block in proposed]
             dropped = [row.id for block, row in current.items() if block not in proposed]

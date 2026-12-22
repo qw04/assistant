@@ -1,6 +1,6 @@
 """Fixed commitments, and when they happen."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -36,6 +36,15 @@ class Commitment(NewCommitment):
     change_number: int
     deleted_at: datetime | None
 
+    def matches(self, new: NewCommitment) -> bool:
+        return (self.id, self.title, self.span, self.timezone, self.repeats) == (
+            new.id,
+            new.title,
+            new.span,
+            new.timezone,
+            new.repeats,
+        )
+
 
 @dataclass(frozen=True)
 class Occurrence:
@@ -46,25 +55,34 @@ class Occurrence:
     span: Span
 
 
-def occurrences(commitment: Commitment, within: Span) -> Iterator[Occurrence]:
-    """Each time the commitment happens that overlaps `within`, in order.
+def overlapping(span: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:
+    return [commitment for commitment in commitments if commitment.span.overlaps(span)]
 
-    Weeks are counted on the clock of the commitment's own time zone, so 09:00
-    stays 09:00 when the clocks change. Each one lasts as long as the first.
+
+def occurrences(commitment: Commitment, within: Span) -> list[Occurrence]:
+    """Each time the commitment happens that overlaps `within`, in order."""
+    spans = _spans(commitment, within)
+    return overlapping(within, (Occurrence(commitment.id, commitment.title, s) for s in spans))
+
+
+def _spans(commitment: Commitment, within: Span) -> list[Span]:
+    match commitment.repeats:  # no fallback, so mypy asks for a case when a repeat is added
+        case None:
+            return [commitment.span]
+        case Repeat.WEEKLY:
+            return _weekly(commitment.span, ZoneInfo(commitment.timezone), within)
+
+
+def _weekly(first: Span, zone: ZoneInfo, within: Span) -> list[Span]:
+    """`first` and its repeats around `within`, each lasting as long as the first.
+
+    Weeks are counted on the zone's clock, so 09:00 stays 09:00 when the clocks
+    change. They can shift a start a little, so this looks a week further each way.
     """
-    first = commitment.span
-    length = first.end - first.start
-    weeks = range(1)
-    if commitment.repeats is Repeat.WEEKLY:
-        # The clocks can move a week's start a little, so look one week further each way.
-        earliest = (within.start - first.end) // WEEK
-        latest = (within.end - first.start) // WEEK + 1
-        weeks = range(max(0, earliest), latest + 1)
-    local = first.start.astimezone(ZoneInfo(commitment.timezone))
-    for week in weeks:
-        # Adding to a local time keeps the time on the clock. `fold` says which of two
-        # equal times was meant when the clocks go back, and adding forgets it.
-        start = (local + week * WEEK).replace(fold=local.fold).astimezone(UTC)
-        span = Span(start, start + length)
-        if span.overlaps(within):
-            yield Occurrence(commitment.id, commitment.title, span)
+    earliest = max(0, (within.start - first.end) // WEEK)
+    latest = (within.end - first.start) // WEEK + 1
+    local = first.start.astimezone(zone)
+    starts = [(local + week * WEEK).astimezone(UTC) for week in range(earliest, latest + 1)]
+    if earliest == 0 and starts:
+        starts[0] = first.start  # as given, even in an hour that the clocks repeat
+    return [Span(start, start + (first.end - first.start)) for start in starts]

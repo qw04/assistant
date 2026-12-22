@@ -44,6 +44,10 @@ _Avoid_: Type, category
 A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar.
 _Avoid_: Event, meeting, appointment
 
+**Occurrence**:
+One time a **Commitment** happens. A weekly commitment has one each week.
+_Avoid_: Instance, repeat
+
 **Out of date**:
 A **Day plan** that no longer holds, such as when a new **Commitment** overlaps one of its **Blocks**. Nothing moves until a new plan is submitted.
 _Avoid_: Stale, invalid, dirty

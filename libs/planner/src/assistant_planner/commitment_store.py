@@ -36,24 +36,25 @@ class CommitmentStore:
         async with self._sessions.begin() as session:
             # Also takes the owner's lock, so no plan is being checked meanwhile.
             change = await next_change(session, ChangeCounterRow, user_id)
-            values = {
-                "user_id": user_id,
-                "title": new.title,
-                "starts_at": new.span.start,
-                "ends_at": new.span.end,
-                "timezone": new.timezone,
-                "repeats": new.repeats,
-            }
             added = await session.scalar(
                 insert(CommitmentRow)
-                .values(id=new.id, change_number=change, **values)
+                .values(
+                    id=new.id,
+                    user_id=user_id,
+                    title=new.title,
+                    starts_at=new.span.start,
+                    ends_at=new.span.end,
+                    timezone=new.timezone,
+                    repeats=new.repeats,
+                    change_number=change,
+                )
                 .on_conflict_do_nothing(index_elements=["id"])
                 .returning(CommitmentRow.id)
             )
-            row = await session.get_one(CommitmentRow, new.id)
-            if any(getattr(row, name) != value for name, value in values.items()):
+            row = await _find(session, user_id, new.id)
+            if row is None or not (commitment := _commitment(row)).matches(new):
                 raise CommitmentIdConflictError(new.id)
-            return _commitment(row), added is not None
+            return commitment, added is not None
 
     async def get(self, user_id: str, commitment_id: UUID) -> Commitment | None:
         """The commitment, even if it was removed: then `deleted_at` is set."""
