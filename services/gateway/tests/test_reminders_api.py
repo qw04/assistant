@@ -3,6 +3,11 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from assistant_database.engine import make_sessions
+from assistant_events import ReminderDue
+from assistant_reminders.store import ReminderStore
 
 SOON = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
 
@@ -95,3 +100,69 @@ async def test_list_filters_by_status(client: httpx.AsyncClient) -> None:
     await client.post(f"/reminders/{a}/complete")
     listed = await client.get("/reminders", params={"status": "scheduled"})
     assert [r["title"] for r in listed.json()] == ["b"]
+
+
+async def ignore(_event: ReminderDue) -> None:
+    """Stands in for the scheduler's publisher."""
+
+
+async def test_snoozing_a_fired_reminder_keeps_the_record_of_when_it_fired(
+    client: httpx.AsyncClient, engine: AsyncEngine
+) -> None:
+    rid = (await client.post("/reminders", json=body())).json()["id"]
+    fired_at = datetime.fromisoformat(SOON) + timedelta(seconds=3)
+    store = ReminderStore(make_sessions(engine))
+    assert await store.fire_due(now=fired_at, limit=10, publish=ignore, trace_id="t") == 1
+    later = datetime.fromisoformat(SOON) + timedelta(days=1)
+    await client.post(f"/reminders/{rid}/snooze", json={"until": later.isoformat()})
+    await client.post(f"/reminders/{rid}/complete")
+
+    response = await client.get(f"/reminders/{rid}/history")
+    assert response.status_code == 200
+    history = response.json()
+    assert [r["action"] for r in history] == ["created", "fired", "snoozed", "completed"]
+    assert datetime.fromisoformat(history[1]["occurred_at"]) == fired_at
+    due_times = [datetime.fromisoformat(r["due_at"]) for r in history]
+    assert due_times == [datetime.fromisoformat(SOON)] * 2 + [later] * 2
+
+
+async def actions_in_history(client: httpx.AsyncClient, reminder_id: str) -> list[str]:
+    response = await client.get(f"/reminders/{reminder_id}/history")
+    return [record["action"] for record in response.json()]
+
+
+@pytest.mark.parametrize(
+    ("finish", "recorded"), [("complete", "completed"), ("cancel", "cancelled")]
+)
+async def test_retried_requests_add_no_second_record(
+    client: httpx.AsyncClient, finish: str, recorded: str
+) -> None:
+    headers = {"Idempotency-Key": "abc-123"}
+    later = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    for _ in range(2):
+        rid = (await client.post("/reminders", json=body(), headers=headers)).json()["id"]
+    for _ in range(2):
+        await client.post(f"/reminders/{rid}/snooze", json={"until": later})
+    for _ in range(2):
+        assert (await client.post(f"/reminders/{rid}/{finish}")).status_code == 200
+    assert await actions_in_history(client, rid) == ["created", "snoozed", recorded]
+
+
+async def test_a_refused_action_is_not_recorded(client: httpx.AsyncClient) -> None:
+    rid = (await client.post("/reminders", json=body())).json()["id"]
+    await client.post(f"/reminders/{rid}/complete")
+    assert (await client.post(f"/reminders/{rid}/cancel")).status_code == 409
+    assert await actions_in_history(client, rid) == ["created", "completed"]
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+async def test_history_cannot_be_edited(client: httpx.AsyncClient, method: str) -> None:
+    rid = (await client.post("/reminders", json=body())).json()["id"]
+    response = await client.request(method, f"/reminders/{rid}/history", json=[])
+    assert response.status_code == 405
+    assert await actions_in_history(client, rid) == ["created"]
+
+
+async def test_history_of_an_unknown_reminder_is_404(client: httpx.AsyncClient) -> None:
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert (await client.get(f"/reminders/{missing}/history")).status_code == 404

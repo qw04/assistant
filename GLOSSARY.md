@@ -63,3 +63,7 @@ _Avoid_: Mode, location, tag
 **Digest**:
 A scheduled summary of chosen topics sent to the **Owner**.
 _Avoid_: Newsletter, briefing, feed
+
+**History**:
+The permanent list of what happened to a **Reminder**: created, **Fired**, **Snoozed**, completed or cancelled, and when. Records are only ever added.
+_Avoid_: Log, audit trail, activity (an **Activity** is a kind of **Task**)

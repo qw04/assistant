@@ -20,13 +20,13 @@ def alembic_config(library: str) -> Config:
     return cfg
 
 
-async def upgrade(engine: AsyncEngine, library: str) -> None:
-    """Bring the library's schema to its newest version. Repeating it changes nothing."""
+async def upgrade(engine: AsyncEngine, library: str, revision: str = "head") -> None:
+    """Bring the library's schema up to `revision`. Repeating it changes nothing."""
 
     def run(connection: Connection) -> None:
         cfg = alembic_config(library)
         cfg.attributes["connection"] = connection
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, revision)
 
     async with engine.begin() as connection:
         await connection.run_sync(run)
