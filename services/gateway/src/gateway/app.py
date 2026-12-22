@@ -12,12 +12,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.engine import make_engine, make_sessions
+from assistant_ical.fetching import fetch_calendar
 from assistant_journal.store import JournalStore
 from assistant_observability import configure_logging
+from assistant_planner.calendars import CalendarStore, FetchCalendar
 from assistant_planner.commitment_store import CommitmentStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
-from gateway import commitments, journal, planner, reminders
+from gateway import calendars, commitments, journal, planner, reminders
 from gateway.settings import Settings
 
 log = structlog.get_logger()
@@ -32,6 +34,7 @@ def create_app(
     engine: AsyncEngine | None = None,
     planner_clock: Callable[[], datetime] = _utc_now,
     day_planner: planner.DayPlanner | None = None,
+    fetch_calendar: FetchCalendar = fetch_calendar,
 ) -> FastAPI:
     settings = settings or Settings.model_validate({})  # fields come from the environment
     configure_logging(settings.log_level)
@@ -53,9 +56,10 @@ def create_app(
     app.state.journal = JournalStore(sessions)
     app.state.planner = PlannerStore(sessions)
     app.state.commitments = CommitmentStore(sessions)
+    app.state.calendars = CalendarStore(sessions, fetch_calendar)
     app.state.planner_clock = planner_clock
     app.state.day_planner = day_planner
-    for module in (reminders, journal, planner, commitments):
+    for module in (reminders, journal, planner, commitments, calendars):
         app.include_router(module.router)
 
     @app.middleware("http")

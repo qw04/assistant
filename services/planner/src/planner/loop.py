@@ -1,10 +1,12 @@
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import structlog
 
+from assistant_planner.calendars import CalendarStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import BlockReminder, ReminderStore
 
@@ -66,10 +68,56 @@ class ReminderSync:
 
     async def run(self, stop: asyncio.Event) -> None:
         """Tick every interval until `stop` is set. A failed tick is logged and retried."""
-        while not stop.is_set():
+        await _run_every(self._interval, self.tick, stop)
+
+
+class CalendarRefresh:
+    """Reads imported calendars again once an hour has passed since the last time.
+
+    Whether a calendar is due is kept with it, so a restart doesn't read them all
+    again, and any number of copies can run.
+    """
+
+    def __init__(
+        self,
+        calendars: CalendarStore,
+        owner: str,
+        timezone: str,
+        clock: Callable[[], datetime] = _utc_now,
+        interval_seconds: float = 60.0,
+    ) -> None:
+        self._calendars = calendars
+        self._owner = owner
+        self._zone = ZoneInfo(timezone)
+        self._clock = clock
+        self._interval = interval_seconds
+
+    async def tick(self) -> None:
+        """Read each calendar that is due. One that fails doesn't hold up the others."""
+        for due in await self._calendars.due(self._owner, self._clock()):
             try:
-                await self.tick()
-            except Exception:
-                log.exception("planner.tick_failed")
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=self._interval)
+                failure = await self._calendars.read_again(due, self._zone, self._clock())
+            except Exception as error:
+                # Only its type: the message could hold the link, which is secret.
+                log.error(
+                    "planner.calendar_crashed", calendar_id=str(due.id), error=type(error).__name__
+                )
+            else:
+                if failure is not None:
+                    log.warning("planner.calendar_failed", calendar_id=str(due.id), reason=failure)
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Tick every interval until `stop` is set. A failed tick is logged and retried."""
+        await _run_every(self._interval, self.tick, stop)
+
+
+async def _run_every(
+    seconds: float, tick: Callable[[], Awaitable[None]], stop: asyncio.Event
+) -> None:
+    while not stop.is_set():
+        try:
+            await tick()
+        except Exception:
+            log.exception("planner.tick_failed")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=seconds)

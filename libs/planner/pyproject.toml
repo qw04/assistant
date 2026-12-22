@@ -5,12 +5,14 @@ description = "The planner domain: tasks, day plans and the rules that place blo
 requires-python = ">=3.14"
 dependencies = [
     "assistant-database",
+    "assistant-ical",
     "alembic>=1.20",
     "sqlalchemy[asyncio]>=2.1",
 ]
 
 [tool.uv.sources]
 assistant-database = { workspace = true }
+assistant-ical = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.11,<0.15"]

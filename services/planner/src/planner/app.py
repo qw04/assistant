@@ -1,6 +1,6 @@
 """Run with: uvicorn planner.app:create_app --factory
 
-The HTTP side only serves health checks; the work is the background loop.
+The HTTP side only serves health checks; the work is in the background loops.
 """
 
 import asyncio
@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.engine import make_engine, make_sessions
 from assistant_observability import configure_logging
+from assistant_planner.calendars import CalendarStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
-from planner.loop import ReminderSync
+from planner.loop import CalendarRefresh, ReminderSync
 from planner.settings import Settings
 
 log = structlog.get_logger()
@@ -39,15 +40,19 @@ def create_app(
         interval_seconds=settings.poll_interval_seconds,
     )
 
+    calendars = CalendarRefresh(
+        CalendarStore(sessions), owner=settings.owner_user_id, timezone=settings.owner_timezone
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         stop = asyncio.Event()
-        task = asyncio.create_task(sync.run(stop)) if start_loop else None
+        # Apart, so a slow calendar never holds up reminders.
+        loops = [asyncio.create_task(r.run(stop)) for r in (sync, calendars)] if start_loop else []
         log.info("planner.started", interval_seconds=settings.poll_interval_seconds)
         yield
         stop.set()
-        if task is not None:
-            await task
+        await asyncio.gather(*loops)
         if owns_engine:
             await db.dispose()
 

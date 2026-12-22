@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -53,11 +53,26 @@ class Commitment(NewCommitment):
 
 @dataclass(frozen=True)
 class Occurrence:
-    """One time a commitment happens."""
+    """One time a commitment happens.
+
+    An imported one has its `calendar_id`, and each date has its own `commitment_id`.
+    """
 
     commitment_id: UUID
     title: str
     span: Span
+    calendar_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class AllDayEvent:
+    """Whole days from an imported calendar, `last_day` included. It blocks no time."""
+
+    id: UUID
+    calendar_id: UUID
+    title: str
+    first_day: date
+    last_day: date
 
 
 def overlapping(span: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:
