@@ -56,7 +56,7 @@ async def test_a_one_off_commitment_shows_in_its_day_only(client: httpx.AsyncCli
     assert (await client.get(f"/commitments/{made['id']}")).json() == made
 
     plan = (await client.get(SATURDAY)).json()
-    assert plan["commitments"] == [LECTURE | {"commitment_id": made["id"]}]
+    assert plan["commitments"] == [LECTURE | {"commitment_id": made["id"], "calendar_id": None}]
     assert (plan["version"], plan["out_of_date"]) == (0, False)
     assert await times(client, "2027-01-08") == []
     assert await times(client, "2027-01-16") == []

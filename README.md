@@ -2,7 +2,7 @@
 
 A personal assistant that organises your schedule and reminds you of things, controlled by chat and voice. This repository is the backend: Python services on FastAPI, Postgres, deployed to AWS.
 
-Right now it has two working paths. Create a reminder over HTTP, and the scheduler fires it at its due time. Add tasks, submit a plan for the day, and each block in it gets a reminder at its start. Nothing chooses the times yet: a plan has to be submitted (ADR 0007). Everything that happens to a reminder is kept and can be read at `GET /reminders/{id}/history`.
+Right now it has three working paths. Create a reminder over HTTP, and the scheduler fires it at its due time. Add tasks, submit a plan for the day, and each block in it gets a reminder at its start. Import a calendar, and plans have to work around its events. Nothing chooses the times yet: a plan has to be submitted (ADR 0007). Everything that happens to a reminder is kept and can be read at `GET /reminders/{id}/history`.
 
 ## Run it
 
@@ -36,6 +36,18 @@ curl -X PUT localhost:8000/day-plans/2027-01-09 \
 
 `POST /commitments` adds something fixed, such as a lecture, once or every week. A plan that overlaps one is refused, and one added over a planned block makes that day's plan say it is out of date and which block clashes.
 
+Import a calendar from an .ics file, or from a calendar's own link (https:// or webcal://), which is read again every hour:
+
+```sh
+curl -X POST "localhost:8000/calendars/file?name=Mine" \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: text/calendar" --data-binary @calendar.ics
+curl -X POST localhost:8000/calendars/link \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "Work", "link": "https://example.com/private/basic.ics"}'
+```
+
+Its events count as commitments for the year ahead, and all-day ones are shown without blocking time. The original calendar is never changed. For a newer export of the same file, use `PUT /calendars/{id}/file`. `GET /calendars` says when each was last read and why one has stopped working. A private link works like a password, so it is never logged or shown again (ADR 0008).
+
 `GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the tasks in it, the day's commitments, the tasks waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
 
 Change a task with `PATCH /tasks/{id}`, finish it with `POST /tasks/{id}/complete`, give up on it with `POST /tasks/{id}/cancel`, or remove it with `DELETE /tasks/{id}`. Finishing, cancelling or deleting takes its blocks that haven't started out of the day plans. Editing leaves blocks where they are.
@@ -56,13 +68,13 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, commitments and day plans |
-| `services/planner` | Keeps the reminders of blocks in line with the day plans |
+| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, commitments, calendars and day plans |
+| `services/planner` | Keeps the reminders of blocks in line with the day plans, and reads imported calendars again every hour |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries (text only for now) |
-| `libs/planner` | The planner domain: tasks, commitments, day plans and what a plan must respect |
-| `libs/ical` | Reads .ics calendar content into events; not connected to the planner yet |
+| `libs/planner` | The planner domain: tasks, commitments, imported calendars, day plans and what a plan must respect |
+| `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |
 | `libs/observability` | Logging set-up shared by services |

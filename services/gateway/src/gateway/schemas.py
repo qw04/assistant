@@ -3,11 +3,27 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    model_validator,
+)
 
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
-from assistant_planner.commitments import WEEK, Commitment, Occurrence, Repeat
+from assistant_planner.calendars import Calendar
+from assistant_planner.commitments import (
+    WEEK,
+    AllDayEvent,
+    CalendarSource,
+    Commitment,
+    Occurrence,
+    Repeat,
+)
 from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 from assistant_planner.store import Block, DayPlan, NeedsAttention, PlanReason, Task, TaskEdit
@@ -334,6 +350,10 @@ class OccurrenceOut(BaseModel):
     """One time a commitment happens."""
 
     commitment_id: UUID
+    calendar_id: UUID | None = Field(
+        description="The imported calendar it comes from; null for one you added yourself. "
+        "An imported one can only be changed in its own calendar"
+    )
     title: str
     starts_at: datetime
     ends_at: datetime
@@ -342,9 +362,28 @@ class OccurrenceOut(BaseModel):
     def of(cls, occurrence: Occurrence) -> OccurrenceOut:
         return cls(
             commitment_id=occurrence.commitment_id,
+            calendar_id=occurrence.calendar_id,
             title=occurrence.title,
             starts_at=occurrence.span.start,
             ends_at=occurrence.span.end,
+        )
+
+
+class AllDayEventOut(BaseModel):
+    id: UUID
+    calendar_id: UUID
+    title: str
+    first_day: date
+    last_day: date = Field(description="Its last day; the same as first_day if it lasts one day")
+
+    @classmethod
+    def of(cls, event: AllDayEvent) -> AllDayEventOut:
+        return cls(
+            id=event.id,
+            calendar_id=event.calendar_id,
+            title=event.title,
+            first_day=event.first_day,
+            last_day=event.last_day,
         )
 
 
@@ -379,6 +418,9 @@ class DayPlanOut(BaseModel):
     commitments: list[OccurrenceOut] = Field(
         description="What is fixed this day. Blocks must not overlap these"
     )
+    all_day_events: list[AllDayEventOut] = Field(
+        description="Whole-day events from imported calendars. They block no time"
+    )
     reminders: list[ReminderOut] = Field(
         description="Quick reminders due this day. They take no time, so blocks may cover them"
     )
@@ -390,6 +432,7 @@ class DayPlanOut(BaseModel):
         timezone: str,
         plan: DayPlan | None,
         commitments: Sequence[Occurrence],
+        all_day_events: Sequence[AllDayEvent],
         clashes: Sequence[tuple[Block, Occurrence]],
         reminders: Sequence[Reminder],
     ) -> DayPlanOut:
@@ -403,6 +446,7 @@ class DayPlanOut(BaseModel):
             out_of_date=bool(clashes),
             out_of_date_reasons=[CommitmentClashOut.of(*clash) for clash in clashes],
             commitments=[OccurrenceOut.of(commitment) for commitment in commitments],
+            all_day_events=[AllDayEventOut.of(event) for event in all_day_events],
             reminders=[ReminderOut.of(reminder) for reminder in reminders],
         )
 
@@ -441,3 +485,67 @@ class PlanningInputsOut(BaseModel):
         "so it is only in /attention"
     )
     rules: PlanningRulesOut
+
+
+def _storable_secret(value: SecretStr) -> SecretStr:
+    _storable(value.get_secret_value())
+    return value
+
+
+CalendarName = Annotated[Storable, Field(min_length=1, max_length=200)]
+
+
+class CalendarLinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+    name: CalendarName
+    link: Annotated[SecretStr, Field(max_length=2000), AfterValidator(_storable_secret)] = Field(
+        description="An https:// or webcal:// address of a calendar. It is never shown again"
+    )
+
+
+class UnreadableEventOut(BaseModel):
+    title: str
+    reason: str
+
+
+class CalendarOut(BaseModel):
+    """An imported calendar. Its link is left out, because it works like a password."""
+
+    id: UUID
+    name: str
+    source: CalendarSource
+    checked_at: datetime = Field(description="When it was last read or tried; about every hour")
+    read_at: datetime = Field(description="When it was last read successfully")
+    read_until: date = Field(
+        description="The last day its events are known for. It moves along as time passes"
+    )
+    failure: str | None = Field(
+        description="Why the last try failed; null if it worked. Events stay as they were"
+    )
+    unreadable_events: list[UnreadableEventOut] = Field(
+        description="Events that couldn't be understood. If one could before, it stays as it was"
+    )
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, calendar: Calendar) -> CalendarOut:
+        return cls(
+            id=calendar.id,
+            name=calendar.name,
+            source=calendar.source,
+            checked_at=calendar.checked_at,
+            read_at=calendar.read_at,
+            read_until=calendar.read_until,
+            failure=calendar.failure,
+            unreadable_events=[
+                UnreadableEventOut(title=event.title, reason=event.reason)
+                for event in calendar.unreadable
+            ],
+            created_at=calendar.created_at,
+            change_number=calendar.change_number,
+            deleted_at=calendar.deleted_at,
+        )

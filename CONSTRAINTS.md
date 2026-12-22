@@ -20,7 +20,7 @@ The quality bar for this repository. CI enforces every row; a pull request that 
 | Format | No diff | `uv run ruff format --check .` | every edit, CI |
 | Types | Zero errors, strict mode | `uv run mypy libs services` | every edit, CI |
 | Tests | All pass against real Postgres, migrations applied from zero | `uv run pytest` | task end, CI |
-| Coverage | Total at least `fail_under` in `pyproject.toml` (98.3%, measured 2026-12-22) | `uv run pytest --cov` | task end, CI |
+| Coverage | Total at least `fail_under` in `pyproject.toml` (98.5%, measured 2026-12-22) | `uv run pytest --cov` | task end, CI |
 | Secrets | No findings in the repository or its history | `gitleaks git . --redact` | CI |
 | Dependencies | No known vulnerabilities | `osv-scanner scan source -r .` | CI |
 | Images | Every changed service's image builds | `docker build -f services/<name>/Dockerfile .` | CI |

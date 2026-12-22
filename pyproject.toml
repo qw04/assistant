@@ -46,8 +46,9 @@ addopts = "--import-mode=importlib"
 [tool.coverage.run]
 source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/ical/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/planner/src", "services/scheduler/src"]
 omit = ["*/migrations/*"]
+patch = ["subprocess"]  # imported calendars are read in a process of their own
 
 [tool.coverage.report]
-# Measured 98.35% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
-fail_under = 98.3
+# Measured 98.61% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+fail_under = 98.5
 show_missing = true

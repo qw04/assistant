@@ -109,12 +109,14 @@ name = "assistant-ical"
 version = "0.1.0"
 source = { editable = "libs/ical" }
 dependencies = [
+    { name = "httpx" },
     { name = "icalendar" },
     { name = "recurring-ical-events" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.29" },
     { name = "icalendar", specifier = ">=7.3" },
     { name = "recurring-ical-events", specifier = ">=3.10" },
 ]
@@ -154,6 +156,7 @@ source = { editable = "libs/planner" }
 dependencies = [
     { name = "alembic" },
     { name = "assistant-database" },
+    { name = "assistant-ical" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
@@ -161,6 +164,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20" },
     { name = "assistant-database", editable = "libs/database" },
+    { name = "assistant-ical", editable = "libs/ical" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1" },
 ]
 
@@ -421,6 +425,7 @@ version = "0.1.0"
 source = { editable = "services/gateway" }
 dependencies = [
     { name = "assistant-database" },
+    { name = "assistant-ical" },
     { name = "assistant-journal" },
     { name = "assistant-observability" },
     { name = "assistant-planner" },
@@ -434,6 +439,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "assistant-database", editable = "libs/database" },
+    { name = "assistant-ical", editable = "libs/ical" },
     { name = "assistant-journal", editable = "libs/journal" },
     { name = "assistant-observability", editable = "libs/observability" },
     { name = "assistant-planner", editable = "libs/planner" },
