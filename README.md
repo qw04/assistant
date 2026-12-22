@@ -38,6 +38,8 @@ curl -X PUT localhost:8000/day-plans/2027-01-09 \
 
 Change a task with `PATCH /tasks/{id}`, finish it with `POST /tasks/{id}/complete`, give up on it with `POST /tasks/{id}/cancel`, or remove it with `DELETE /tasks/{id}`. Finishing, cancelling or deleting takes its blocks that haven't started out of the day plans. Editing leaves blocks where they are.
 
+A task needs only a title: `duration_minutes`, `deadline` and `importance` (`low`, `normal` or `high`) can come later, but it can't be planned without a duration. `GET /attention` lists the open tasks the day plans don't cover and why. `POST /blocks/{id}/pin` makes every submitted plan keep that block as it is; `/unpin` undoes it.
+
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 
 ## Develop

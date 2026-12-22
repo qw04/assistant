@@ -33,7 +33,7 @@ Something the **Owner** wrote or saved in the journal, with text and optional im
 _Avoid_: Capture, note, post, item
 
 **Task**:
-Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule. It is open until it is completed or cancelled; only an open task can be edited or planned. A completed or cancelled task is closed. A deleted task is only marked, and is no longer listed.
+Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled; only an open task can be edited or planned. A completed or cancelled task is closed. A deleted task is only marked, and is no longer listed.
 _Avoid_: Todo, job, action item
 
 **Activity**:
@@ -51,6 +51,14 @@ _Avoid_: Scheduler (that is the service that fires due reminders)
 **Block**:
 A stretch of time in a **Day plan** given to one **Task**. Each block has one **Reminder**, due when it starts. A moved block is a new block.
 _Avoid_: Slot, session
+
+**Pinned**:
+Said of a **Block** the **Owner** wants kept where it is: a submitted **Day plan** that moves or drops it is refused. Closing or deleting its **Task** still takes it out.
+_Avoid_: Locked, fixed (a **Commitment** is fixed)
+
+**Needs attention**:
+Said of an open **Task** the **Day plans** don't cover: no time, too little time, no duration, or too little time before its deadline. It is a fact about the plans, not advice.
+_Avoid_: At risk, overdue
 
 **Day plan**:
 The **Blocks** chosen for one day, submitted as a whole. Closing or deleting a **Task** also takes its unstarted blocks out. Every change makes a new version, so an earlier one can be restored.

@@ -165,6 +165,7 @@ async def test_a_closed_task_cannot_be_edited(
         {"title": " "},
         {"title": "x" * 201},
         {"title": "Not storable \x00"},
+        {"duration_minutes": None},
         {"duration_minutes": 0},
         {"duration_minutes": 6001},
         {"status": "completed"},

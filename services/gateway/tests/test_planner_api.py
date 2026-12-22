@@ -161,7 +161,6 @@ async def test_records_carry_a_change_number_and_a_deleted_marker(
     "bad",
     [
         {"title": "", "duration_minutes": 30},
-        {"title": "No duration"},
         {"title": "Not storable \x00", "duration_minutes": 30},
         {"title": "Zero", "duration_minutes": 0},
         {"title": "Too long", "duration_minutes": 6001},

@@ -14,6 +14,8 @@ from assistant_planner.checking import PlannedBlock
 from assistant_planner.lifecycle import InvalidTaskStepError
 from assistant_planner.rules import Span, planning_hours
 from assistant_planner.store import (
+    BlockNotFoundError,
+    BlockNotPlannedError,
     DayPlan,
     NewTask,
     PlannerStore,
@@ -27,8 +29,10 @@ from gateway.auth import Owner
 from gateway.journal import Journal
 from gateway.reminders import Store as Reminders
 from gateway.schemas import (
+    BlockOut,
     DayPlanIn,
     DayPlanOut,
+    NeedsAttentionOut,
     PlanningInputsOut,
     PlanningRulesOut,
     TaskEditIn,
@@ -59,6 +63,9 @@ type DayPlanner = Callable[[PlanningInputsOut], Awaitable[object]]
 
 _CLOSED: dict[int | str, dict[str, Any]] = {
     409: {"description": "The task is already closed or deleted, so this step makes no sense"},
+}
+_DROPPED: dict[int | str, dict[str, Any]] = {
+    409: {"description": "The block is no longer in a day plan"},
 }
 _REFUSALS: dict[int | str, dict[str, Any]] = {
     409: {"description": "The day was planned again since base_version; read it and retry"},
@@ -104,6 +111,8 @@ async def create_task(
                 entry_id=entry_id,
                 title=body.title,
                 duration_minutes=body.duration_minutes,
+                deadline=body.deadline,
+                importance=body.importance,
             ),
         )
     except EntryIdConflictError, TaskIdConflictError:
@@ -133,16 +142,14 @@ async def get_task(task_id: UUID, owner: Owner, planner: Planner) -> TaskOut:
 async def edit_task(
     task_id: UUID, body: TaskEditIn, owner: Owner, planner: Planner, request: Request
 ) -> TaskOut:
-    """Change a task's title or duration.
+    """Change a task's title, duration, deadline or importance.
 
     Its blocks stay where they are: `unplanned_minutes` and `extra_minutes` say
     how far the day plans are from the new duration.
     """
     with _task_errors():
         return TaskOut.of(
-            await planner.edit_task(
-                owner, task_id, body.title, body.duration_minutes, now=_now(request)
-            )
+            await planner.edit_task(owner, task_id, body.to_edit(), now=_now(request))
         )
 
 
@@ -168,6 +175,46 @@ async def delete_task(task_id: UUID, owner: Owner, planner: Planner, request: Re
     """
     with _task_errors():
         return TaskOut.of(await planner.delete_task(owner, task_id, now=_now(request)))
+
+
+@router.get("/attention")
+async def list_what_needs_attention(
+    owner: Owner, planner: Planner, request: Request
+) -> list[NeedsAttentionOut]:
+    """The open tasks that the day plans don't cover, and why, in the order they were added.
+
+    A block counts as planned time even once it is over.
+    """
+    return [
+        NeedsAttentionOut.of(item)
+        for item in await planner.needs_attention(owner, now=_now(request))
+    ]
+
+
+@router.post("/blocks/{block_id}/pin", responses=_DROPPED)
+async def pin_block(block_id: UUID, owner: Owner, planner: Planner) -> BlockOut:
+    """Keep a block where it is: a submitted plan that moves or drops it is refused.
+
+    Completing, cancelling or deleting its task still frees it.
+    """
+    return await _pin(owner, planner, block_id, pinned=True)
+
+
+@router.post("/blocks/{block_id}/unpin", responses=_DROPPED)
+async def unpin_block(block_id: UUID, owner: Owner, planner: Planner) -> BlockOut:
+    """Let submitted plans move or drop a block again."""
+    return await _pin(owner, planner, block_id, pinned=False)
+
+
+async def _pin(owner: str, planner: PlannerStore, block_id: UUID, pinned: bool) -> BlockOut:
+    try:
+        return BlockOut.of(await planner.pin_block(owner, block_id, pinned))
+    except BlockNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "block not found") from None
+    except BlockNotPlannedError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "the block is no longer in a day plan"
+        ) from None
 
 
 @contextmanager
@@ -241,9 +288,9 @@ async def submit_day_plan(
 
     Blocks must keep to the rules in `/day-plans/{day}/inputs`, be for your
     open tasks and not start in the past. A block that has started must be sent back
-    unchanged. Each block gets a reminder at its start, and the reminders of
-    blocks you leave out are cancelled. Sending the same plan again changes
-    nothing.
+    unchanged, and so must a pinned one. Each block gets a reminder at its start,
+    and the reminders of blocks you leave out are cancelled. Sending the same plan
+    again changes nothing.
     """
     if body.day != day:
         raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
