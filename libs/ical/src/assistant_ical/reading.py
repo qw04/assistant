@@ -4,20 +4,33 @@
 calendar. Parsing and repeat rules come from icalendar and
 recurring-ical-events. This module decides what they leave open: which zone a
 time is in, what counts as cancelled, and what to do with a broken event.
+
+A calendar event here is what the file says. It becomes a Commitment
+(GLOSSARY.md) only when the planner takes it in.
 """
 
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from hashlib import sha256
+from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import recurring_ical_events
 from icalendar import Calendar, Component
+from icalendar.timezone import tzp
 
 _DAY = timedelta(days=1)
+
+# icalendar remembers the zones a file defines and reuses them for later files, even
+# when a later one gives the same name another meaning. So forget them before each file.
+_zones_in_use = Lock()
+
+# Exporters may write these afresh each time, for an event that hasn't changed.
+_EXPORT_DETAILS = ("DTSTAMP", "CREATED", "LAST-MODIFIED", "SEQUENCE")
+
 _TIME_PROPERTIES = ("DTSTART", "DTEND", "RECURRENCE-ID", "EXDATE", "RDATE")
 
 # Working out a repeat rule means stepping through it from its first date.
@@ -118,7 +131,9 @@ def read_calendar(
 
 def _parse(content: bytes) -> Calendar:
     try:
-        calendar = Calendar.from_ical(content)
+        with _zones_in_use:
+            tzp.use_default()
+            calendar = Calendar.from_ical(content)
     except _BROKEN_VALUE as error:
         raise UnreadableCalendar("this isn't a calendar file, or it is damaged") from error
     if not isinstance(calendar, Calendar):
@@ -132,9 +147,18 @@ def _by_uid(calendar: Calendar) -> dict[str, list[Component]]:
     """A repeating event and its changed dates are separate components with one UID."""
     series: defaultdict[str, list[Component]] = defaultdict(list)
     for component in calendar.walk("VEVENT"):
-        uid = component.get("UID") or f"no-uid-{sha256(component.to_ical()).hexdigest()}"
-        series[str(uid)].append(component)
+        if not component.get("UID"):
+            component["UID"] = _made_up_uid(component)
+        series[str(component["UID"])].append(component)
     return series
+
+
+def _made_up_uid(component: Component) -> str:
+    """The same for the same event each time, so reading it again adds nothing."""
+    lasting = component.copy()
+    for name in _EXPORT_DETAILS:
+        lasting.pop(name, None)
+    return f"no-uid-{sha256(lasting.to_ical()).hexdigest()}"
 
 
 def _read_series(
@@ -149,9 +173,12 @@ def _read_series(
     end = datetime.combine(last_day + _DAY, time(), zone)
     try:
         for component in components:
-            _check(component, last_day)
+            _refuse_unsupported(component, last_day)
+            _include_last_day_of_rules(component)
         repeats = any(_repeats(component) for component in components)
-        occurrences = recurring_ical_events.of(_only(calendar, components)).between(start, end)
+        occurrences = recurring_ical_events.of(_calendar_with_only(calendar, components)).between(
+            start, end
+        )
         return [
             CalendarEvent(
                 uid,
@@ -166,7 +193,7 @@ def _read_series(
         raise _UnreadableSeries("its times or repeat rule can't be understood") from error
 
 
-def _only(calendar: Calendar, components: Sequence[Component]) -> Calendar:
+def _calendar_with_only(calendar: Calendar, components: Sequence[Component]) -> Calendar:
     """The calendar with only these events, so a broken one can't spoil the others."""
     alone = calendar.copy()
     for component in components:
@@ -174,7 +201,7 @@ def _only(calendar: Calendar, components: Sequence[Component]) -> Calendar:
     return alone
 
 
-def _check(component: Component, last_day: date) -> None:
+def _refuse_unsupported(component: Component, last_day: date) -> None:
     """Refuse what the libraries would accept but get wrong, or take too long over."""
     if any(_zone_is_unknown(value) for value in _time_values(component)):
         # The library would read it as a time without a zone, which could be hours out.
@@ -189,6 +216,24 @@ def _check(component: Component, last_day: date) -> None:
     for rule in _as_list(component.get("RRULE")):
         if _STEPS_PER_YEAR[rule["FREQ"][0]] * years > _MAX_STEPS:
             raise _UnreadableSeries("it repeats too many times")
+
+
+def _include_last_day_of_rules(component: Component) -> None:
+    """Make "until 28 January" on a timed event include that day; the library stops before it."""
+    start = _day_or_time(component, "DTSTART")
+    if not isinstance(start, datetime):
+        return
+    for rule in _as_list(component.get("RRULE")):
+        if "UNTIL" in rule:
+            rule["UNTIL"] = [
+                until if isinstance(until, datetime) else _end_of_day(until, start.tzinfo)
+                for until in rule["UNTIL"]
+            ]
+
+
+def _end_of_day(day: date, zone: tzinfo | None) -> datetime:
+    end = datetime.combine(day, time(23, 59, 59), zone)
+    return end if zone is None else end.astimezone(UTC)
 
 
 def _repeats(component: Component) -> bool:

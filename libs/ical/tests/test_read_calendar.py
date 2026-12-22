@@ -147,6 +147,13 @@ class TestRepeats:
             Timed(utc(2, 1, 14), utc(2, 1, 15)),
         ]
 
+    @pytest.mark.parametrize("start", ["TZID=Europe/London:", "TZID=Asia/Tokyo:", ""])
+    def test_a_rule_ending_on_a_day_includes_that_day(self, start: str) -> None:
+        dtstart = f"DTSTART;{start}20270126T090000" if start else "DTSTART:20270126T090000"
+        content = calendar(f"UID:a\n{dtstart}\nRRULE:FREQ=DAILY;UNTIL=20270128")
+
+        assert len(times(read(content))) == 3
+
     def test_a_cancelled_series_gives_nothing(self) -> None:
         content = calendar("UID:a\nSTATUS:CANCELLED\nDTSTART:20270126T090000Z\nRRULE:FREQ=DAILY")
 
@@ -195,12 +202,31 @@ class TestTimeZones:
 
     @pytest.mark.parametrize("header", ["", "X-WR-TIMEZONE:Europe/London\n"])
     def test_an_unknown_zone_is_reported_not_guessed(self, header: str) -> None:
-        content = calendar("UID:a\nSUMMARY:Lunch\nDTSTART;TZID=Mars/Base:20270626T120000")
-        content = content.replace(b"PRODID:test\r\n", b"PRODID:test\r\n" + header.encode())
+        content = calendar(
+            "UID:a\nSUMMARY:Lunch\nDTSTART;TZID=Mars/Base:20270626T120000", header=header
+        )
 
         assert read(content).unreadable == (
             UnreadableEvent("a", "Lunch", "its time zone isn't known"),
         )
+
+    def test_a_zone_defined_in_one_file_does_not_affect_another(self) -> None:
+        def zone(offset: str) -> str:
+            return (
+                "BEGIN:VTIMEZONE\nTZID:Customized Time Zone\nBEGIN:STANDARD\n"
+                f"DTSTART:19700101T000000\nTZOFFSETFROM:{offset}\nTZOFFSETTO:{offset}\n"
+                "END:STANDARD\nEND:VTIMEZONE\n"
+            )
+
+        event = "UID:a\nDTSTART;TZID=Customized Time Zone:20270626T120000"
+
+        tokyo = read(calendar(event, header=zone("+0900")))
+        new_york = read(calendar(event, header=zone("-0500")))
+        undefined = read(calendar(event))
+
+        assert times(tokyo) == [Timed(utc(6, 26, 3), utc(6, 26, 3))]
+        assert times(new_york) == [Timed(utc(6, 26, 17), utc(6, 26, 17))]
+        assert [event.reason for event in undefined.unreadable] == ["its time zone isn't known"]
 
     def test_a_time_the_clocks_skip_keeps_its_length(self) -> None:
         content = calendar(
@@ -261,14 +287,18 @@ class TestTitlesAndIds:
         assert [event.title for event in reading.events] == [""]
 
     def test_events_without_an_id_get_a_steady_one(self) -> None:
-        content = calendar(
-            "SUMMARY:One\nDTSTART:20270626T090000Z", "SUMMARY:Two\nDTSTART:20270626T090000Z"
-        )
+        def exported(stamp: str) -> bytes:
+            one, two = (
+                f"SUMMARY:{title}\nDTSTAMP:{stamp}\nDTSTART:20270626T090000Z"
+                for title in ("One", "Two")
+            )
+            return calendar(one, two, two)
 
-        reading = read(content)
+        reading = read(exported("20270101T000000Z"))
 
+        assert sorted(event.title for event in reading.events) == ["One", "Two"]
         assert len({event.uid for event in reading.events}) == 2
-        assert read(content) == reading
+        assert read(exported("20270102T000000Z")) == reading
 
 
 class TestBrokenContent:
