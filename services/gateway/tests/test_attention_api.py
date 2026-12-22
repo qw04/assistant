@@ -64,6 +64,23 @@ async def test_a_deadline_and_importance_are_kept(client: httpx.AsyncClient) -> 
         assert (await client.post("/tasks", json=body | changed)).status_code == 409
 
 
+async def test_whoever_plans_a_day_sees_the_details_of_tasks_already_in_it(
+    client: httpx.AsyncClient,
+) -> None:
+    essay = await add(
+        client,
+        "Write essay",
+        duration_minutes=60,
+        deadline="2027-01-09T12:00:00Z",
+        importance="high",
+    )
+    await add(client, "Tidy desk", duration_minutes=60)
+    await submit(client, SATURDAY, 0, (essay, "09:00", "10:00"))
+    saturday, sunday = [await read(client, f"{day}/inputs") for day in (SATURDAY, SUNDAY)]
+    assert saturday["planned_tasks"] == [await read(client, f"/tasks/{essay['id']}")]
+    assert sunday["planned_tasks"] == []
+
+
 async def test_a_task_can_get_its_details_later_and_lose_all_but_its_duration(
     client: httpx.AsyncClient,
 ) -> None:
@@ -83,7 +100,15 @@ async def test_a_task_can_get_its_details_later_and_lose_all_but_its_duration(
     assert (await client.patch(path, json={"duration_minutes": None})).status_code == 422
 
 
-@pytest.mark.parametrize("bad", [{"importance": "urgent"}, {"deadline": "2027-01-10T17:00:00"}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"importance": "urgent"},
+        {"deadline": "2027-01-10T17:00:00"},
+        {"deadline": "0001-01-01T00:00:00Z"},  # Postgres would keep these two as infinity
+        {"deadline": "9999-12-31T23:59:59.999999Z"},
+    ],
+)
 async def test_an_unclear_importance_or_deadline_is_rejected(
     client: httpx.AsyncClient, bad: dict[str, Any]
 ) -> None:
@@ -218,7 +243,7 @@ async def test_the_list_shows_what_the_plan_does_not_cover(client: httpx.AsyncCl
         ("No time", ["no_time"]),
         ("Too little time", ["too_little_time"]),
         ("No duration", ["no_duration"]),
-        ("Late", ["deadline_missed"]),
+        ("Late", ["misses_deadline"]),
     ]
     items = await read(client, "/attention")
     assert items[2]["task"] == unknown
@@ -233,9 +258,9 @@ async def test_nothing_needs_attention_at_first(client: httpx.AsyncClient) -> No
     ("deadline", "reasons"),
     [
         ("2027-01-09T16:00:00Z", []),  # just in time
-        ("2027-01-09T15:59:59Z", ["deadline_missed"]),
-        ("2027-01-09T12:00:00Z", ["deadline_missed"]),  # half of it is in time
-        ("2027-01-09T05:00:00Z", ["deadline_missed"]),  # already past
+        ("2027-01-09T15:59:59Z", ["misses_deadline"]),
+        ("2027-01-09T12:00:00Z", ["misses_deadline"]),  # half of it is in time
+        ("2027-01-09T05:00:00Z", ["misses_deadline"]),  # already past
     ],
 )
 async def test_a_deadline_is_missed_when_too_little_is_planned_before_it(
@@ -263,8 +288,8 @@ async def test_an_open_task_past_its_deadline_is_shown_even_if_it_had_its_time(
 
     clock.now = datetime(2027, 1, 9, 12, 0, 1, tzinfo=UTC)
     assert await attention(client) == [
-        ("Write essay", ["deadline_missed"]),
-        ("Tax return", ["no_duration", "deadline_missed"]),
+        ("Write essay", ["misses_deadline"]),
+        ("Tax return", ["no_duration", "misses_deadline"]),
     ]
 
 
@@ -272,7 +297,7 @@ async def test_an_unplanned_task_with_a_deadline_has_both_reasons(
     client: httpx.AsyncClient,
 ) -> None:
     await add(client, "Write essay", duration_minutes=60, deadline="2027-01-20T12:00:00Z")
-    assert await attention(client) == [("Write essay", ["no_time", "deadline_missed"])]
+    assert await attention(client) == [("Write essay", ["no_time", "misses_deadline"])]
 
 
 async def test_dropping_a_block_puts_its_task_back_on_the_list(client: httpx.AsyncClient) -> None:

@@ -12,10 +12,11 @@ class AttentionReason(StrEnum):
     NO_DURATION = "no_duration"
     NO_TIME = "no_time"
     TOO_LITTLE_TIME = "too_little_time"
-    DEADLINE_MISSED = "deadline_missed"
+    MISSES_DEADLINE = "misses_deadline"
 
 
 def reasons_for(
+    *,
     duration_minutes: int | None,
     deadline: datetime | None,
     planned: timedelta,
@@ -40,5 +41,5 @@ def reasons_for(
     if deadline is not None and (
         deadline < now or (needed is not None and planned_by_deadline < needed)
     ):
-        reasons.append(AttentionReason.DEADLINE_MISSED)
+        reasons.append(AttentionReason.MISSES_DEADLINE)
     return reasons

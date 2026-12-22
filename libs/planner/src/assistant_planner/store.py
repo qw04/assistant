@@ -247,11 +247,11 @@ class PlannerStore:
                 for row, planned, by_deadline in rows
                 if (
                     reasons := reasons_for(
-                        row.duration_minutes,
-                        row.deadline,
-                        timedelta(minutes=planned),
-                        by_deadline,
-                        now,
+                        duration_minutes=row.duration_minutes,
+                        deadline=row.deadline,
+                        planned=timedelta(minutes=planned),
+                        planned_by_deadline=by_deadline,
+                        now=now,
                     )
                 )
             ]

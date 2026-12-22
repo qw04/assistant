@@ -181,9 +181,9 @@ async def delete_task(task_id: UUID, owner: Owner, planner: Planner, request: Re
 async def list_what_needs_attention(
     owner: Owner, planner: Planner, request: Request
 ) -> list[NeedsAttentionOut]:
-    """The open tasks that the day plans don't cover, and why, in the order they were added.
+    """The open tasks that the day plans don't cover or whose deadline has passed, and why.
 
-    A block counts as planned time even once it is over.
+    They are in the order they were added. A block counts as planned time even once it is over.
     """
     return [
         NeedsAttentionOut.of(item)
@@ -263,14 +263,19 @@ async def get_day_plan(
 async def get_planning_inputs(
     day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
 ) -> PlanningInputsOut:
-    """Everything needed to plan a day: its current plan, the tasks waiting and the rules."""
+    """Everything needed to plan a day.
+
+    That is its current plan, the tasks in it, those waiting and the rules.
+    """
     settings: Settings = request.app.state.settings
     hours = planning_hours(day, planner.rules, ZoneInfo(settings.owner_timezone))
+    current = await get_day_plan(day, owner, planner, reminders, request)
+    planned = {block.task_id for block in current.blocks}
+    tasks = await planner.list_tasks(owner)
     return PlanningInputsOut(
-        current=await get_day_plan(day, owner, planner, reminders, request),
-        waiting_tasks=[
-            TaskOut.of(task) for task in await planner.list_tasks(owner) if task.unplanned_minutes
-        ],
+        current=current,
+        planned_tasks=[TaskOut.of(task) for task in tasks if task.id in planned],
+        waiting_tasks=[TaskOut.of(task) for task in tasks if task.unplanned_minutes],
         rules=PlanningRulesOut.of(hours, planner.rules),
     )
 
@@ -287,10 +292,10 @@ async def submit_day_plan(
     """Replace the whole plan for a day with the blocks you send.
 
     Blocks must keep to the rules in `/day-plans/{day}/inputs`, be for your
-    open tasks and not start in the past. A block that has started must be sent back
-    unchanged, and so must a pinned one. Each block gets a reminder at its start,
-    and the reminders of blocks you leave out are cancelled. Sending the same plan
-    again changes nothing.
+    open tasks that have a duration and not start in the past. A block that has
+    started or is pinned must be sent back unchanged. Each block gets a reminder
+    at its start, and the reminders of blocks you leave out are cancelled.
+    Sending the same plan again changes nothing.
     """
     if body.day != day:
         raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])

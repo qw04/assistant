@@ -29,9 +29,13 @@ def _storable(value: str) -> str:
 
 def _in_utc(value: datetime) -> datetime:
     try:
-        return value.astimezone(UTC)
+        instant = value.astimezone(UTC)
     except OverflowError:
         raise ValueError("is too far from today") from None
+    # The database driver stores these two as infinity and reads them back without a time zone.
+    if instant in (datetime.min.replace(tzinfo=UTC), datetime.max.replace(tzinfo=UTC)):
+        raise ValueError("is too far from today")
+    return instant
 
 
 UtcInstant = Annotated[AwareDatetime, AfterValidator(_in_utc)]
@@ -217,7 +221,7 @@ class NeedsAttentionOut(BaseModel):
     reasons: list[AttentionReason] = Field(
         description="no_duration: it can't be planned until it has one. no_time or "
         "too_little_time: the day plans give it none or only part of its duration. "
-        "deadline_missed: the deadline has passed, or less than its duration is planned before it"
+        "misses_deadline: the deadline has passed, or less than its duration is planned before it"
     )
 
     @classmethod
@@ -327,6 +331,9 @@ class PlanningInputsOut(BaseModel):
     """Everything needed to plan one day."""
 
     current: DayPlanOut
+    planned_tasks: list[TaskOut] = Field(
+        description="The tasks of the blocks in `current`, except deleted ones"
+    )
     waiting_tasks: list[TaskOut] = Field(
         description="Tasks with time in no day plan yet. One with no duration can't be planned, "
         "so it is only in /attention"

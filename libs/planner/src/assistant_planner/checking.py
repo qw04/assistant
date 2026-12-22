@@ -57,8 +57,8 @@ def check(
     """Everything wrong with `proposed` as the whole plan for one day.
 
     `started` are the day's blocks that have begun, and `pinned` those the owner
-    pinned. They must all be there, unchanged. They may break the other rules, or
-    a changed duration could leave no plan that is accepted. `tasks` holds every
+    pinned. They must all be there, unchanged, so apart from the breaks between
+    blocks no other rule is checked for them. `tasks` holds every
     task the owner ever had.
     """
     fixed = dict.fromkeys(pinned, "pinned") | dict.fromkeys(started, "that started")
