@@ -62,13 +62,13 @@ def _https_url(link: str) -> httpx.URL:
     """`webcal://` is how calendar apps write a link to subscribe to."""
     try:
         url = httpx.URL(link)
-    except httpx.InvalidURL:
-        url = httpx.URL()
-    if url.scheme == "webcal":
-        url = url.copy_with(scheme="https")
-    if url.scheme != "https" or not url.host:
-        raise CalendarLinkError("the link must be a web address that starts with https://")
-    return url
+        if url.scheme == "webcal":
+            url = url.copy_with(scheme="https")
+        if url.scheme == "https" and url.host:
+            return url
+    except httpx.InvalidURL, UnicodeError:  # the second is for a malformed international name
+        pass
+    raise CalendarLinkError("the link must be a web address that starts with https://")
 
 
 def _is_public(address: str) -> bool:
@@ -91,7 +91,11 @@ async def _get(client: httpx.AsyncClient, url: httpx.URL, address: str) -> bytes
     async with client.stream(
         "GET",
         url.copy_with(host=address),
-        headers={"Host": url.netloc.decode("ascii"), "Accept": "text/calendar"},
+        headers={
+            "Host": url.netloc.decode("ascii"),
+            "Accept": "text/calendar",
+            "Accept-Encoding": "identity",
+        },
         # The certificate must be the named site's, though the connection is to an address.
         extensions={"sni_hostname": url.raw_host.decode("ascii")},
         follow_redirects=False,
@@ -100,8 +104,11 @@ async def _get(client: httpx.AsyncClient, url: httpx.URL, address: str) -> bytes
             raise CalendarLinkError("the link sends us to another address; use that one instead")
         if response.status_code != httpx.codes.OK:
             raise CalendarLinkError(f"the calendar answered with error {response.status_code}")
+        if response.headers.get("Content-Encoding", "identity") != "identity":
+            # A few compressed bytes can unpack to more than fits in memory.
+            raise CalendarLinkError("the calendar came compressed, which isn't supported")
         content = bytearray()
-        async for chunk in response.aiter_bytes():
+        async for chunk in response.aiter_raw():
             content += chunk
             if len(content) > MAX_CALENDAR_BYTES:
                 raise CalendarLinkError("the calendar is too big to import")

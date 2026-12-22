@@ -15,8 +15,15 @@ from pydantic import (
 
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
-from assistant_planner.calendars import Calendar, CalendarSource
-from assistant_planner.commitments import WEEK, AllDayEvent, Commitment, Occurrence, Repeat
+from assistant_planner.calendars import Calendar
+from assistant_planner.commitments import (
+    WEEK,
+    AllDayEvent,
+    CalendarSource,
+    Commitment,
+    Occurrence,
+    Repeat,
+)
 from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 from assistant_planner.store import Block, DayPlan, NeedsAttention, PlanReason, Task, TaskEdit
@@ -480,6 +487,11 @@ class PlanningInputsOut(BaseModel):
     rules: PlanningRulesOut
 
 
+def _storable_secret(value: SecretStr) -> SecretStr:
+    _storable(value.get_secret_value())
+    return value
+
+
 CalendarName = Annotated[Storable, Field(min_length=1, max_length=200)]
 
 
@@ -488,7 +500,7 @@ class CalendarLinkIn(BaseModel):
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
     name: CalendarName
-    link: Annotated[SecretStr, Field(max_length=2000)] = Field(
+    link: Annotated[SecretStr, Field(max_length=2000), AfterValidator(_storable_secret)] = Field(
         description="An https:// or webcal:// address of a calendar. It is never shown again"
     )
 

@@ -265,6 +265,10 @@ async def test_a_link_to_a_private_address_is_refused(
     assert "private network" in refused.json()["detail"][0]["msg"]
 
 
+async def test_a_link_that_cannot_be_stored_is_refused(client: httpx.AsyncClient) -> None:
+    assert (await add_link(client, LINK + "\x00")).status_code == 422
+
+
 async def test_an_event_that_cannot_be_understood_is_listed_and_kept_as_it_was(
     client: httpx.AsyncClient,
 ) -> None:

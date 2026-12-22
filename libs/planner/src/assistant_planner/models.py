@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
 from assistant_database.columns import text_enum
-from assistant_planner.commitments import Repeat
+from assistant_planner.commitments import CalendarSource, Repeat
 from assistant_planner.lifecycle import Importance, TaskStatus
 
 
@@ -128,7 +128,8 @@ class CalendarRow(Tracked, Base):
     __tablename__ = "calendars"
     __table_args__ = (
         CheckConstraint(
-            "num_nonnulls(link, content) = CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END",
+            "(link IS NOT NULL) = (source = 'link' AND deleted_at IS NULL)"
+            " AND (content IS NOT NULL) = (source = 'file' AND deleted_at IS NULL)",
             name="ck_calendars_one_source",
         ),
         Index("ix_calendars_user_change_number", "user_id", "change_number"),
@@ -137,7 +138,7 @@ class CalendarRow(Tracked, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(200))
-    source: Mapped[str] = mapped_column(String(16))
+    source: Mapped[CalendarSource] = mapped_column(text_enum(CalendarSource, "calendar_source"))
     link: Mapped[str | None] = mapped_column(Text, deferred=True)
     content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

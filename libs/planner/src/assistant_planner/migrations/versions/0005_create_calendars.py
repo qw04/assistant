@@ -23,7 +23,18 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("user_id", sa.String(64), nullable=False),
         sa.Column("name", sa.String(200), nullable=False),
-        sa.Column("source", sa.String(16), nullable=False),
+        sa.Column(
+            "source",
+            sa.Enum(
+                "file",
+                "link",
+                name="calendar_source",
+                native_enum=False,
+                create_constraint=True,
+                length=16,
+            ),
+            nullable=False,
+        ),
         sa.Column("link", sa.Text(), nullable=True),
         sa.Column("content", sa.LargeBinary(), nullable=True),
         sa.Column("checked_at", sa.DateTime(timezone=True), nullable=False),
@@ -35,7 +46,8 @@ def upgrade() -> None:
         sa.Column("change_number", sa.BigInteger(), nullable=False),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint(
-            "num_nonnulls(link, content) = CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END",
+            "(link IS NOT NULL) = (source = 'link' AND deleted_at IS NULL)"
+            " AND (content IS NOT NULL) = (source = 'file' AND deleted_at IS NULL)",
             name="ck_calendars_one_source",
         ),
         schema="planner",

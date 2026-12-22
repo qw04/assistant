@@ -16,6 +16,13 @@ class Repeat(StrEnum):
     WEEKLY = "weekly"
 
 
+class CalendarSource(StrEnum):
+    """Where an imported calendar comes from."""
+
+    FILE = "file"
+    LINK = "link"
+
+
 @dataclass(frozen=True)
 class NewCommitment:
     """`id` is chosen by the caller, so adding the same commitment again is safe.

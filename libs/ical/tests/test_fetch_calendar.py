@@ -1,6 +1,7 @@
 """Fetching a calendar link: what is refused, and that the link stays secret."""
 
 import asyncio
+import gzip
 import logging
 import socket
 import traceback
@@ -19,7 +20,7 @@ type Respond = Callable[[httpx.Request], httpx.Response]
 
 
 def ok(_: httpx.Request) -> httpx.Response:
-    return httpx.Response(200, content=b"BEGIN:VCALENDAR")
+    return httpx.Response(200, stream=httpx.ByteStream(b"BEGIN:VCALENDAR"))
 
 
 async def fetch(link: str = LINK, *addresses: str, respond: Respond = ok) -> bytes:
@@ -103,6 +104,7 @@ async def test_a_private_address_is_refused_with_the_real_name_lookup(link: str)
         "calendar.example.com/a.ics",
         "https://",
         "https://exa mple.com:port/",
+        "https://xn--/a.ics",
         "",
     ],
 )
@@ -131,6 +133,17 @@ async def test_a_calendar_that_is_too_big_is_given_up_on() -> None:
     with pytest.raises(CalendarLinkError, match="too big"):
         await fetch(respond=lambda _: httpx.Response(200, stream=Endless()))
     assert len(megabytes) == MAX_CALENDAR_BYTES // 1_000_000 + 1
+
+
+async def test_a_compressed_calendar_is_never_unpacked() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.headers["accept-encoding"] == "identity"
+        packed = gzip.compress(gzip.compress(bytes(50_000_000)))
+        headers = {"content-encoding": "gzip, gzip"}
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(packed))
+
+    with pytest.raises(CalendarLinkError, match="compressed"):
+        await fetch(respond=respond)
 
 
 async def test_a_site_that_never_finishes_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -9,7 +9,6 @@ import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from enum import StrEnum
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
@@ -21,6 +20,7 @@ from assistant_database.changes import next_change
 from assistant_ical.fetching import CalendarLinkError, fetch_calendar
 from assistant_ical.limits import read_calendar_within
 from assistant_ical.reading import AllDay, CalendarEvent, CalendarReading, UnreadableCalendar
+from assistant_planner.commitments import CalendarSource
 from assistant_planner.models import CalendarEventRow, CalendarRow, ChangeCounterRow
 from assistant_planner.rules import whole_day
 
@@ -32,18 +32,25 @@ MAX_TITLE = 200
 type FetchCalendar = Callable[[str], Awaitable[bytes]]
 
 
-class CalendarSource(StrEnum):
-    FILE = "file"
-    LINK = "link"
+@dataclass(frozen=True)
+class CalendarFile:
+    content: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class CalendarLink:
+    """Works like a password, so it is left out when this is printed."""
+
+    address: str = field(repr=False)
 
 
 @dataclass(frozen=True)
 class NewCalendar:
-    """`id` is chosen by the caller. `source` is the file's content or the link."""
+    """`id` is chosen by the caller."""
 
     id: UUID
     name: str
-    source: bytes | str = field(repr=False)
+    origin: CalendarFile | CalendarLink
 
 
 @dataclass(frozen=True)
@@ -77,7 +84,7 @@ class Calendar:
         return cls(
             id=row.id,
             name=row.name,
-            source=CalendarSource(row.source),
+            source=row.source,
             checked_at=row.checked_at,
             read_at=row.read_at,
             read_until=row.read_until,
@@ -96,7 +103,7 @@ class DueCalendar:
     id: UUID
     user_id: str
     change_number: int
-    source: bytes | str = field(repr=False)
+    origin: CalendarFile | CalendarLink
 
 
 class CalendarIdConflictError(Exception):
@@ -129,26 +136,27 @@ class CalendarStore:
         that can't be read isn't kept.
         """
         async with self._sessions() as session:
-            if (row := await _with_source(session, user_id, new.source)) is not None:
+            if (row := await _with_origin(session, user_id, new.origin)) is not None:
                 return Calendar.from_row(row), False
-        reading = await self._read(new.source, zone, now)
+        reading = await self._read(new.origin, zone, now)
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
-            if (row := await _with_source(session, user_id, new.source)) is not None:
+            if (row := await _with_origin(session, user_id, new.origin)) is not None:
                 return Calendar.from_row(row), False
             if await session.get(CalendarRow, new.id) is not None:
                 raise CalendarIdConflictError(new.id)
-            is_link = isinstance(new.source, str)
             row = CalendarRow(
                 id=new.id,
                 user_id=user_id,
                 name=new.name,
-                source=CalendarSource.LINK if is_link else CalendarSource.FILE,
-                link=new.source if is_link else None,
-                content=None if is_link else new.source,
                 created_at=now,
                 deleted_at=None,
             )
+            match new.origin:
+                case CalendarFile(content):
+                    row.source, row.link, row.content = CalendarSource.FILE, None, content
+                case CalendarLink(address):
+                    row.source, row.link, row.content = CalendarSource.LINK, address, None
             session.add(row)
             await _keep(session, row, reading, zone, now, change)
             return Calendar.from_row(row), True
@@ -159,7 +167,7 @@ class CalendarStore:
         """Bring a calendar into line with a newer file. If that can't be read, nothing changes."""
         async with self._sessions() as session:
             await _replaceable(session, user_id, calendar_id)
-        reading = await self._read(content, zone, now)
+        reading = await self._read(CalendarFile(content), zone, now)
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _replaceable(session, user_id, calendar_id)
@@ -222,37 +230,48 @@ class CalendarStore:
                 .order_by(CalendarRow.checked_at)
             )
             return [
-                DueCalendar(row.id, user_id, row.change_number, source)
+                DueCalendar(row.id, user_id, row.change_number, origin)
                 for row in rows
-                if (source := row.link or row.content) is not None
+                if (origin := _origin(row)) is not None
             ]
 
     async def read_again(self, due: DueCalendar, zone: ZoneInfo, now: datetime) -> str | None:
         """Bring a due calendar's events up to date. Returns why it couldn't, if it couldn't.
 
-        A failure keeps every event as it was. If the calendar was changed, deleted
+        A failure keeps every event as it was. An unexpected error is recorded as
+        one too, then raised. If the calendar was changed, deleted
         or read by another copy of the service meanwhile, this reading is dropped.
         """
-        failure = reading = None
+        failure = reading = crash = None
         try:
-            reading = await self._read(due.source, zone, now)
+            reading = await self._read(due.origin, zone, now)
         except (CalendarLinkError, UnreadableCalendar) as error:
             failure = str(error)
+        except Exception as error:
+            failure, crash = "something went wrong while reading it", error
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, due.user_id)
             row = await session.get_one(CalendarRow, due.id)
             if row.change_number != due.change_number:
-                return None
-            if reading is not None:
+                failure = None
+            elif reading is not None:
                 await _keep(session, row, reading, zone, now, change)
             else:
                 row.checked_at = now
                 row.failure = failure
                 row.change_number = change
+        if crash is not None:
+            raise crash
         return failure
 
-    async def _read(self, source: bytes | str, zone: ZoneInfo, now: datetime) -> CalendarReading:
-        content = await self._fetch(source) if isinstance(source, str) else source
+    async def _read(
+        self, origin: CalendarFile | CalendarLink, zone: ZoneInfo, now: datetime
+    ) -> CalendarReading:
+        match origin:
+            case CalendarFile(content):
+                pass
+            case CalendarLink(address):
+                content = await self._fetch(address)
         today = now.astimezone(zone).date()
         return await asyncio.to_thread(
             read_calendar_within, READING_LIMIT_SECONDS, content, zone, today, today + READ_AHEAD
@@ -265,10 +284,21 @@ async def _find(session: AsyncSession, user_id: str, calendar_id: UUID) -> Calen
     )
 
 
-async def _with_source(
-    session: AsyncSession, user_id: str, source: bytes | str
+def _origin(row: CalendarRow) -> CalendarFile | CalendarLink | None:
+    """None once the calendar is deleted."""
+    if row.link is not None:
+        return CalendarLink(row.link)
+    return None if row.content is None else CalendarFile(row.content)
+
+
+async def _with_origin(
+    session: AsyncSession, user_id: str, origin: CalendarFile | CalendarLink
 ) -> CalendarRow | None:
-    same = CalendarRow.link == source if isinstance(source, str) else CalendarRow.content == source
+    match origin:
+        case CalendarFile(content):
+            same = CalendarRow.content == content
+        case CalendarLink(address):
+            same = CalendarRow.link == address
     return await session.scalar(
         select(CalendarRow)
         .where(CalendarRow.user_id == user_id, CalendarRow.deleted_at.is_(None), same)

@@ -10,7 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from assistant_ical.fetching import MAX_CALENDAR_BYTES, CalendarLinkError
 from assistant_ical.reading import UnreadableCalendar
 from assistant_planner.calendars import (
+    CalendarFile,
     CalendarIdConflictError,
+    CalendarLink,
     CalendarNotFoundError,
     CalendarNotReplaceableError,
     CalendarStore,
@@ -69,7 +71,7 @@ async def import_link(
     It is read once before it is kept, so a link that doesn't work is refused, as
     is one that leads to a private network.
     """
-    new = NewCalendar(body.id or uuid4(), body.name, body.link.get_secret_value())
+    new = NewCalendar(body.id or uuid4(), body.name, CalendarLink(body.link.get_secret_value()))
     return await _import(new, owner, calendars, request, response)
 
 
@@ -92,7 +94,7 @@ async def import_file(
     Sending the same file again adds nothing. For a newer export of the same
     calendar, use `PUT /calendars/{calendar_id}/file`.
     """
-    new = NewCalendar(id or uuid4(), name, await _uploaded(request))
+    new = NewCalendar(id or uuid4(), name, CalendarFile(await _uploaded(request)))
     return await _import(new, owner, calendars, request, response)
 
 
@@ -159,8 +161,9 @@ async def _import(
     request: Request,
     response: Response,
 ) -> CalendarOut:
+    where = ("body", "link") if isinstance(new.origin, CalendarLink) else ("body",)
     try:
-        with _refusing_unreadable("body", *(["link"] if isinstance(new.source, str) else [])):
+        with _refusing_unreadable(*where):
             calendar, created = await calendars.add(owner, new, _zone(request), _now(request))
     except CalendarIdConflictError:
         raise HTTPException(

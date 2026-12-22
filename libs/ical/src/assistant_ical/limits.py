@@ -39,7 +39,7 @@ def read_calendar_within(
             raise UnreadableCalendar("it takes too long to read")
         answer: CalendarReading | UnreadableCalendar = answers.recv()
     except EOFError:  # it stopped without answering
-        raise UnreadableCalendar("it takes too much memory to read") from None
+        raise UnreadableCalendar("reading it went wrong, perhaps because it is too big") from None
     else:
         process.join(1)  # it has nothing left to do, so let it finish by itself
     finally:

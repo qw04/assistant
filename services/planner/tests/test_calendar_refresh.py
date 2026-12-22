@@ -10,7 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from assistant_database.testing import database_url_for_tests
 from assistant_ical.fetching import CalendarLinkError
-from assistant_planner.calendars import Calendar, CalendarStore, NewCalendar
+from assistant_planner.calendars import (
+    Calendar,
+    CalendarFile,
+    CalendarLink,
+    CalendarStore,
+    NewCalendar,
+)
 from assistant_planner.commitment_store import CommitmentStore
 from assistant_planner.rules import Span
 from planner.app import create_app
@@ -66,7 +72,8 @@ def calendars(sessions: async_sessionmaker[AsyncSession], site: Site) -> Calenda
 
 
 async def add(calendars: CalendarStore, source: bytes | str = LINK) -> UUID:
-    calendar, _ = await calendars.add(ME, NewCalendar(uuid4(), "Work", source), LONDON, NOW)
+    origin = CalendarLink(source) if isinstance(source, str) else CalendarFile(source)
+    calendar, _ = await calendars.add(ME, NewCalendar(uuid4(), "Work", origin), LONDON, NOW)
     return calendar.id
 
 
@@ -149,6 +156,12 @@ async def test_a_crash_on_one_calendar_does_not_stop_the_others_or_log_the_link(
     site.holds |= {LINK: RuntimeError(f"bug with {LINK}"), other: ics(15)}
     await refresh(calendars)
     assert await starts(sessions) == [sunday(10), sunday(15)]
+    crashed, fine = await calendars.list(ME)
+    if crashed.failure is None:
+        crashed, fine = fine, crashed
+    assert (crashed.failure, crashed.read_at) == ("something went wrong while reading it", NOW)
+    assert (fine.failure, fine.read_at) == (None, LATER)
+    assert await calendars.due(ME, LATER) == []  # it waits its hour like the others
     logged = "".join(capfd.readouterr())
     assert "planner.calendar_crashed" in logged
     assert "s3cret" not in logged
@@ -197,7 +210,7 @@ async def test_the_service_keeps_calendars_fresh(
 ) -> None:
     # The service reads the real clock.
     before = datetime.now(UTC) - timedelta(hours=2)
-    await calendars.add(ME, NewCalendar(uuid4(), "Work", ics(10)), LONDON, before)
+    await calendars.add(ME, NewCalendar(uuid4(), "Work", CalendarFile(ics(10))), LONDON, before)
     app = create_app(Settings(database_url=database_url_for_tests()), engine=engine)
     async with app.router.lifespan_context(app):
         for _ in range(500):

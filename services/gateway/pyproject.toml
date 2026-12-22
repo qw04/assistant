@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
     "assistant-database",
+    "assistant-ical",
     "assistant-journal",
     "assistant-observability",
     "assistant-planner",
@@ -16,6 +17,7 @@ dependencies = [
 
 [tool.uv.sources]
 assistant-database = { workspace = true }
+assistant-ical = { workspace = true }
 assistant-journal = { workspace = true }
 assistant-planner = { workspace = true }
 assistant-observability = { workspace = true }
