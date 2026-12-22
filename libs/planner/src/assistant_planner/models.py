@@ -47,6 +47,8 @@ class TaskRow(Tracked, Base):
     status: Mapped[TaskStatus] = mapped_column(
         text_enum(TaskStatus, "task_status"), default=TaskStatus.OPEN
     )
+    # Set by the first edit: a retried create can then no longer be compared with the row.
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

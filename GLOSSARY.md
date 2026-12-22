@@ -33,7 +33,7 @@ Something the **Owner** wrote or saved in the journal, with text and optional im
 _Avoid_: Capture, note, post, item
 
 **Task**:
-Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule. It is open until it is completed or cancelled; only an open task can be edited or planned.
+Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule. It is open until it is completed or cancelled; only an open task can be edited or planned. A completed or cancelled task is closed. A deleted task is only marked, and is no longer listed.
 _Avoid_: Todo, job, action item
 
 **Activity**:
@@ -53,7 +53,7 @@ A stretch of time in a **Day plan** given to one **Task**. Each block has one **
 _Avoid_: Slot, session
 
 **Day plan**:
-The **Blocks** chosen for one day, submitted as a whole. Every change makes a new version, so an earlier one can be restored.
+The **Blocks** chosen for one day, submitted as a whole. Closing or deleting a **Task** also takes its unstarted blocks out. Every change makes a new version, so an earlier one can be restored.
 _Avoid_: Schedule, agenda
 
 **Check-in**:

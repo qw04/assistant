@@ -10,6 +10,7 @@ to it afterwards.
 """
 
 from enum import StrEnum
+from typing import Literal
 
 
 class TaskStatus(StrEnum):
@@ -18,26 +19,32 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+type TaskState = TaskStatus | Literal["deleted"]
+
+
 class InvalidTaskStepError(Exception):
-    def __init__(self, step: str, state: str) -> None:
+    def __init__(self, step: str, state: TaskState) -> None:
         super().__init__(f"cannot {step} a task that is {state}")
 
 
-def edit(status: TaskStatus, deleted: bool) -> TaskStatus:
-    return _from_open("edit", status, deleted, TaskStatus.OPEN)
+def state_of(status: TaskStatus, deleted: bool) -> TaskState:
+    """What a task counts as: once deleted, its status no longer matters."""
+    return "deleted" if deleted else status
 
 
-def complete(status: TaskStatus, deleted: bool) -> TaskStatus:
-    return _from_open("complete", status, deleted, TaskStatus.COMPLETED)
+def edit(state: TaskState) -> TaskStatus:
+    return _from_open("edit", state, TaskStatus.OPEN)
 
 
-def cancel(status: TaskStatus, deleted: bool) -> TaskStatus:
-    return _from_open("cancel", status, deleted, TaskStatus.CANCELLED)
+def complete(state: TaskState) -> TaskStatus:
+    return _from_open("complete", state, TaskStatus.COMPLETED)
 
 
-def _from_open(step: str, status: TaskStatus, deleted: bool, to: TaskStatus) -> TaskStatus:
-    if deleted:
-        raise InvalidTaskStepError(step, "deleted")
-    if status not in (TaskStatus.OPEN, to):
-        raise InvalidTaskStepError(step, status)
+def cancel(state: TaskState) -> TaskStatus:
+    return _from_open("cancel", state, TaskStatus.CANCELLED)
+
+
+def _from_open(step: str, state: TaskState, to: TaskStatus) -> TaskStatus:
+    if state not in (TaskStatus.OPEN, to):
+        raise InvalidTaskStepError(step, state)
     return to

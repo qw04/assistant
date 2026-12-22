@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from assistant_database.changes import next_change
 from assistant_planner import lifecycle
 from assistant_planner.checking import PlannedBlock, Problem, TaskNeeds, check
-from assistant_planner.lifecycle import TaskStatus
+from assistant_planner.lifecycle import TaskState, TaskStatus
 from assistant_planner.models import (
     BlockRow,
     ChangeCounterRow,
@@ -55,13 +55,14 @@ class Task:
     status: TaskStatus
     unplanned_minutes: int
     extra_minutes: int
+    edited_at: datetime | None
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
 
     @classmethod
     def from_row(cls, row: TaskRow, planned_minutes: int) -> Task:
-        is_open = _closed_as(row) is None
+        is_open = _state(row) is TaskStatus.OPEN
         return cls(
             id=row.id,
             entry_id=row.entry_id,
@@ -70,15 +71,20 @@ class Task:
             status=row.status,
             unplanned_minutes=max(0, row.duration_minutes - planned_minutes) if is_open else 0,
             extra_minutes=max(0, planned_minutes - row.duration_minutes) if is_open else 0,
+            edited_at=row.edited_at,
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
         )
 
     def matches(self, new: NewTask) -> bool:
-        return (self.id, self.entry_id, self.title, self.duration_minutes) == (
-            new.id,
-            new.entry_id,
+        """Whether adding `new` would be a repeat of adding this task.
+
+        Its entry never changes. Its title and duration can only tell until it is edited.
+        """
+        if (self.id, self.entry_id) != (new.id, new.entry_id):
+            return False
+        return self.edited_at is not None or (self.title, self.duration_minutes) == (
             new.title,
             new.duration_minutes,
         )
@@ -187,16 +193,30 @@ class PlannerStore:
             return [Task.from_row(row, planned) for row, planned in rows]
 
     async def edit_task(
-        self, user_id: str, task_id: UUID, title: str | None, duration_minutes: int | None
+        self,
+        user_id: str,
+        task_id: UUID,
+        title: str | None,
+        duration_minutes: int | None,
+        now: datetime,
     ) -> Task:
-        """Change what is given; None leaves it as it is. Blocks stay where they are."""
+        """Change what is given; None leaves it as it is.
+
+        Blocks stay where they are, so no day gets a new version. Its blocks
+        show the new title.
+        """
 
         def apply(row: TaskRow) -> bool:
-            row.status = lifecycle.edit(row.status, row.deleted_at is not None)
+            row.status = lifecycle.edit(_state(row))
             before = (row.title, row.duration_minutes)
-            row.title = title or row.title
-            row.duration_minutes = duration_minutes or row.duration_minutes
-            return (row.title, row.duration_minutes) != before
+            if title is not None:
+                row.title = title
+            if duration_minutes is not None:
+                row.duration_minutes = duration_minutes
+            if (row.title, row.duration_minutes) == before:
+                return False
+            row.edited_at = now
+            return True
 
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
@@ -282,7 +302,7 @@ class PlannerStore:
                 row.id: TaskNeeds(
                     minutes=row.duration_minutes,
                     unplanned_minutes=max(0, row.duration_minutes - planned + here[row.id]),
-                    closed_as=_closed_as(row),
+                    state=_state(row),
                 )
                 for row, planned in await session.execute(_tasks(user_id))
             }
@@ -484,16 +504,13 @@ class PlannerStore:
         return None if found is None else Task.from_row(*found)
 
 
-def _closed_as(row: TaskRow) -> str | None:
-    """Why a task takes no more time in plans, or None if it is open."""
-    if row.deleted_at is not None:
-        return "deleted"
-    return None if row.status is TaskStatus.OPEN else row.status
+def _state(row: TaskRow) -> TaskState:
+    return lifecycle.state_of(row.status, row.deleted_at is not None)
 
 
-def _set_status(row: TaskRow, rule: Callable[[TaskStatus, bool], TaskStatus]) -> bool:
+def _set_status(row: TaskRow, rule: Callable[[TaskState], TaskStatus]) -> bool:
     before = row.status
-    row.status = rule(before, row.deleted_at is not None)
+    row.status = rule(_state(row))
     return row.status is not before
 
 

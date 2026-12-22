@@ -264,3 +264,17 @@ async def test_changing_an_unknown_task_is_404(client: httpx.AsyncClient) -> Non
     ]:
         assert response.status_code == 404
         assert response.json()["detail"] == "task not found"
+
+
+@pytest.mark.parametrize("edit", [{"title": "Practise arpeggios"}, {"duration_minutes": 90}])
+async def test_a_late_retry_of_adding_a_task_finds_it_after_an_edit(
+    client: httpx.AsyncClient, edit: dict[str, Any]
+) -> None:
+    body = {"id": str(uuid4()), "title": "Practise scales", "duration_minutes": 60}
+    await client.post("/tasks", json=body)
+    edited = (await client.patch(f"/tasks/{body['id']}", json=edit)).json()
+    again = await client.post("/tasks", json=body)
+    assert again.status_code == 200
+    assert again.json() == edited
+    other = await client.post("/tasks", json=body | {"title": "Something else"})
+    assert other.status_code == 409

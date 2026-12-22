@@ -130,7 +130,9 @@ async def get_task(task_id: UUID, owner: Owner, planner: Planner) -> TaskOut:
 
 
 @router.patch("/tasks/{task_id}", responses=_CLOSED)
-async def edit_task(task_id: UUID, body: TaskEditIn, owner: Owner, planner: Planner) -> TaskOut:
+async def edit_task(
+    task_id: UUID, body: TaskEditIn, owner: Owner, planner: Planner, request: Request
+) -> TaskOut:
     """Change a task's title or duration.
 
     Its blocks stay where they are: `unplanned_minutes` and `extra_minutes` say
@@ -138,7 +140,9 @@ async def edit_task(task_id: UUID, body: TaskEditIn, owner: Owner, planner: Plan
     """
     with _task_errors():
         return TaskOut.of(
-            await planner.edit_task(owner, task_id, body.title, body.duration_minutes)
+            await planner.edit_task(
+                owner, task_id, body.title, body.duration_minutes, now=_now(request)
+            )
         )
 
 
@@ -236,7 +240,7 @@ async def submit_day_plan(
     """Replace the whole plan for a day with the blocks you send.
 
     Blocks must keep to the rules in `/day-plans/{day}/inputs`, be for your
-    tasks and not start in the past. A block that has started must be sent back
+    open tasks and not start in the past. A block that has started must be sent back
     unchanged. Each block gets a reminder at its start, and the reminders of
     blocks you leave out are cancelled. Sending the same plan again changes
     nothing.

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from assistant_planner.lifecycle import TaskState, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 
 
@@ -26,7 +27,7 @@ class TaskNeeds:
 
     minutes: int
     unplanned_minutes: int
-    closed_as: str | None = None  # completed, cancelled or deleted; None while it is open
+    state: TaskState
 
     def shortest_block(self, rules: PlanningRules) -> int:
         """Usually the rules' shortest, but a small task or remainder fits a block of its own."""
@@ -78,8 +79,8 @@ def _block_problems(
     span = block.span
     if task is None:
         yield "task_id is not one of your tasks"
-    elif task.closed_as is not None:
-        yield f"must be for an open task, and this one is {task.closed_as}"
+    elif task.state is not TaskStatus.OPEN:
+        yield f"must be for an open task, and this one is {task.state}"
     if span.end <= span.start:
         yield "must end after it starts"
         return
