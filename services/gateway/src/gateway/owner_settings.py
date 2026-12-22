@@ -6,7 +6,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from assistant_planner.settings_store import SettingsRefusedError, SettingsStore
+from assistant_planner.rules import InvalidRulesError
+from assistant_planner.settings_store import SettingsStore
 from gateway.auth import Owner
 from gateway.schemas import SettingsEditIn, SettingsOut
 
@@ -53,7 +54,7 @@ async def change_settings(
             rules=body.rules(),
             now=clock(),
         )
-    except SettingsRefusedError as exc:
+    except InvalidRulesError as exc:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             [{"type": "settings", "loc": ["body"], "msg": str(exc)}],

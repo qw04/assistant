@@ -32,7 +32,7 @@ def accepted(
     now: datetime = MIDNIGHT,
     commitments: Sequence[Occurrence] = (),
 ) -> bool:
-    return check(blocks, [], [], TASKS, commitments, RULES, now) == []
+    return check(blocks, [], [], TASKS, commitments, [], RULES, now) == []
 
 
 @st.composite
@@ -109,13 +109,13 @@ def test_a_plan_is_refused_exactly_when_it_changes_a_pinned_block(
 ) -> None:
     pinned = data.draw(st.lists(st.sampled_from(day), unique=True))
     left = data.draw(st.lists(st.sampled_from(day), unique=True))
-    problems = check(left, [], pinned, TASKS, [], RULES, MIDNIGHT)
+    problems = check(left, [], pinned, TASKS, [], [], RULES, MIDNIGHT)
     assert len(problems) == len(set(pinned) - set(left))
 
 
 def test_a_pinned_block_may_break_a_rule_it_kept_when_it_was_planned() -> None:
     early = block(8 * 60, 20)  # planned under other settings
-    assert check([early], [], [early], TASKS, [], RULES, MIDNIGHT) == []
+    assert check([early], [], [early], TASKS, [], [], RULES, MIDNIGHT) == []
     assert not accepted([early])
 
 

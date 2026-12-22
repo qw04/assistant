@@ -7,12 +7,12 @@ A change of zone moves nothing that is already an instant. What is meant by the 
 | | After a change |
 |---|---|
 | **Planning hours** | The same time on the new clock |
-| Deadlines a **Repeating task** gave its open tasks | The same time on the new clock, unless the owner changed that deadline or it has passed |
+| Deadlines a **Repeating task** gave its open tasks | The same time on the new clock, unless the owner changed that deadline or it has passed on both clocks |
 | Weekly **Commitments** | Keep the clock of the zone they were added in |
 | Imported events without a zone of their own | Read again in the new zone, by the planner service within about a minute |
 | **Blocks**, **Reminders**, everything else | Stay at the same moment |
 
-A day whose plan no longer keeps to the rules is **Out of date**. That is worked out when the day is read, with the code that checks a submitted plan, so the mark always means that the same plan would be refused now.
+A day whose plan no longer keeps to the rules is **Out of date**. That is worked out when the day is read, with the code that checks a submitted plan, so a marked plan would be refused if it was submitted again. Only a rule changed since the day was planned can mark it.
 
 ## Considered Options
 
@@ -22,6 +22,7 @@ A day whose plan no longer keeps to the rules is **Out of date**. That is worked
 
 ## Consequences
 
-- A change of zone can leave a block outside the day whose plan holds it. That day is then out of date, and until it is planned again no other day's plan can use the block's time.
+- A change of zone can leave a block outside the day whose plan holds it. That day is then out of date, and until it is planned again no other day's plan can use the block's time. Those days show it under `blocks_of_other_days`.
+- Moving to a zone where it is already the next day lets today's repeating tasks lapse, as at any midnight. Changing back doesn't reopen them; the owner can complete them.
 - `reminder.due` is now version 2, without a time zone.
 - `OWNER_TIMEZONE` is ignored. Until the owner chooses, the zone is Europe/London.

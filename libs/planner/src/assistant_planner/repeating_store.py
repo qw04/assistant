@@ -189,7 +189,7 @@ async def move_deadlines(
     """Keep deadlines at the same time of day when the owner's time zone changes.
 
     This is for open tasks that still have the deadline their repeating task gave
-    them. One the owner changed stays, and so does one that has passed.
+    them. One the owner changed stays, and so does one that has passed on both clocks.
     """
     rows = await session.execute(
         select(TaskRow, RepeatingTaskRow)
@@ -198,13 +198,16 @@ async def move_deadlines(
             TaskRow.user_id == user_id,
             TaskRow.deleted_at.is_(None),
             TaskRow.status == TaskStatus.OPEN,
-            TaskRow.deadline > now,
+            TaskRow.deadline.is_not(None),
         )
     )
     for task, repeating_row in rows:
         repeating = _repeating_task(repeating_row)
-        if task.occurs_on and task.deadline == repeating.deadline(task.occurs_on, before):
-            task.deadline = repeating.deadline(task.occurs_on, after)
+        if task.occurs_on is None or task.deadline != repeating.deadline(task.occurs_on, before):
+            continue
+        moved = repeating.deadline(task.occurs_on, after)
+        if moved != task.deadline and any(at and at > now for at in (task.deadline, moved)):
+            task.deadline = moved
             task.change_number = change
 
 

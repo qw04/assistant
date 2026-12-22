@@ -22,11 +22,9 @@ class RulesEdit(TypedDict, total=False):
     max_block_minutes: int
 
 
-class SettingsRefusedError(Exception):
-    """The settings don't make sense together. Nothing was saved."""
-
-
 class SettingsStore:
+    """Raises InvalidRulesError, and saves nothing, if a change doesn't make sense."""
+
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
@@ -58,12 +56,6 @@ class SettingsStore:
                 timezone=timezone or before.timezone,
                 rules=replace(before.rules, hours={**before.rules.hours, **hours}, **rules),
             )
-            shortest, longest = after.rules.min_block_minutes, after.rules.max_block_minutes
-            if shortest > longest:
-                raise SettingsRefusedError(
-                    f"min_block_minutes ({shortest}) must not be more than "
-                    f"max_block_minutes ({longest})"
-                )
             if after == before:  # the change number isn't used up either
                 return before
             await session.merge(
@@ -72,8 +64,8 @@ class SettingsStore:
                     timezone=after.timezone,
                     planning_hours=saved_hours(after.rules.hours),
                     break_minutes=after.rules.break_minutes,
-                    min_block_minutes=shortest,
-                    max_block_minutes=longest,
+                    min_block_minutes=after.rules.min_block_minutes,
+                    max_block_minutes=after.rules.max_block_minutes,
                     change_number=change,
                 )
             )

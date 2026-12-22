@@ -257,15 +257,18 @@ async def _day_plan_out(
     fixed = await commitments.during(owner, whole)
     quick = await reminders.quick_reminders(owner, whole.start, whole.end)
     all_day = await commitments.all_day_events(owner, day)
+    others = await planner.blocks_of_other_days(owner, day)
     if plan is None:
-        return DayPlanOut.of(day, settings.timezone, None, fixed, all_day, [], [], quick)
+        return DayPlanOut.of(day, settings.timezone, None, fixed, all_day, [], [], quick, others)
     # A change of time zone can have left a block outside its day.
     near = whole.stretched_over(block.span for block in plan.blocks)
     clashing = fixed if near == whole else await commitments.during(owner, near)
     now = _now(request)
     clashes = plan.clashes(clashing, now)
-    broken = await planner.broken_rules(owner, plan, settings, now)
-    return DayPlanOut.of(day, settings.timezone, plan, fixed, all_day, clashes, broken, quick)
+    broken = await planner.broken_rules(owner, plan, now)
+    return DayPlanOut.of(
+        day, settings.timezone, plan, fixed, all_day, clashes, broken, quick, others
+    )
 
 
 @router.get("/day-plans/{day}")

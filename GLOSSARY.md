@@ -65,7 +65,7 @@ Whole days in an **Imported calendar**, such as a birthday. It is shown in the d
 _Avoid_: All-day commitment
 
 **Out of date**:
-A **Day plan** that no longer holds, because a new **Commitment** overlaps one of its **Blocks**, a block breaks the **Planning rules** as they are now, or a block was **Missed** or **Overran**. Nothing moves until a new plan is submitted.
+A **Day plan** that no longer holds, because a new **Commitment** overlaps one of its **Blocks**, a block breaks **Planning rules** changed since, or a block was **Missed** or **Overran**. Nothing moves until a new plan is submitted.
 _Avoid_: Stale, invalid, dirty
 
 **Planner**:

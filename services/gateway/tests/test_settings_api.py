@@ -102,6 +102,7 @@ async def test_only_what_is_sent_changes(client: httpx.AsyncClient) -> None:
     [
         ({"timezone": "Mars/Olympus_Mons"}, "unknown time zone 'Mars/Olympus_Mons'"),
         ({"timezone": "../etc/passwd"}, "unknown time zone"),
+        ({"timezone": "localtime"}, "unknown time zone"),
         ({"timezone": None}, "timezone can't be null"),
         ({"break_minutes": -1}, "greater than or equal to 0"),
         ({"break_minutes": None}, "break_minutes can't be null"),
@@ -249,6 +250,8 @@ async def test_blocks_that_started_or_are_pinned_are_left_out_of_the_new_rules(
     )
     assert await broken(client) == []
     # Nor do they stop the rest of the day from being planned.
+    twice = await submit(client, 1, *blocks, blocks[2])
+    assert messages(twice) == ["must start at least 60 minutes after a block"]
     more = await submit(client, 1, *blocks, (task, "14:00", "14:45"))
     assert more.status_code == 200, more.text
     early = await submit(client, 2, *blocks, (task, "13:59", "14:44"))
@@ -292,7 +295,7 @@ async def test_a_block_left_in_the_next_day_by_a_change_of_zone_still_takes_its_
     task = await add(client, minutes=120)
     assert (await submit(client, 0, (task, "19:00", "20:00"))).status_code == 200
     await change(client, timezone="Asia/Kolkata")  # now 00:30 to 01:30 on Sunday
-    body = {
+    body: dict[str, Any] = {
         "day": SUNDAY,
         "base_version": 0,
         "blocks": [
@@ -303,9 +306,19 @@ async def test_a_block_left_in_the_next_day_by_a_change_of_zone_still_takes_its_
             }
         ],
     }
-    assert messages(await client.put(f"/day-plans/{SUNDAY}", json=body)) == [
-        'must not overlap "Practise scales", 2027-01-10T00:30:00+05:30 to 2027-01-10T01:30:00+05:30'
+    path = f"/day-plans/{SUNDAY}"
+    too_close = [
+        'must be at least 10 minutes from "Practise scales" in the plan for 2027-01-09, '
+        "2027-01-10T00:30:00+05:30 to 2027-01-10T01:30:00+05:30"
     ]
+    assert messages(await client.put(path, json=body)) == too_close
+    [shown] = (await read(client, f"{path}/inputs"))["current"]["blocks_of_other_days"]
+    assert (shown["day"], shown["starts_at"]) == (SATURDAY, "2027-01-09T19:00:00Z")
+    [planned] = body["blocks"]
+    planned |= {"starts_at": "2027-01-09T20:09:00Z", "ends_at": "2027-01-09T21:09:00Z"}
+    assert messages(await client.put(path, json=body)) == too_close
+    planned |= {"starts_at": "2027-01-09T20:10:00Z", "ends_at": "2027-01-09T21:10:00Z"}
+    assert (await client.put(path, json=body)).status_code == 200
 
     # Pinned, it is still said to clash with something fixed at that time.
     [block] = (await read(client, f"/day-plans/{SATURDAY}"))["blocks"]
@@ -381,6 +394,48 @@ async def test_deadlines_that_passed_stay_as_they_were(
         SATURDAY: "2027-01-09T20:30:00Z",
         SUNDAY: "2027-01-10T15:00:00Z",
     }
+
+
+@pytest.mark.parametrize(
+    ("now", "zones", "deadline"),
+    [
+        # Passed in India, but still to come once back in London.
+        ("16:00", ["Asia/Kolkata", "Europe/London"], "2027-01-09T20:30:00Z"),
+        # Passed in London, but 16:00 in New York.
+        ("21:00", ["America/New_York"], "2027-01-10T01:30:00Z"),
+    ],
+)
+async def test_a_deadline_still_to_come_on_the_new_clock_counts_again(
+    client: httpx.AsyncClient, clock: Any, now: str, zones: list[str], deadline: str
+) -> None:
+    daily = {"title": "Practise scales", "repeats": "daily", "first_day": SATURDAY}
+    await client.post("/repeating-tasks", json=daily | {"deadline_time": "20:30"})
+    clock.now = datetime.fromisoformat(f"{SATURDAY}T{now}Z")
+    for zone in zones:
+        await change(client, timezone=zone)
+    assert (await deadlines(client))[SATURDAY] == deadline
+
+
+async def test_a_day_is_not_marked_for_a_rule_that_did_not_change(
+    client: httpx.AsyncClient,
+) -> None:
+    await change(client, break_minutes=5)
+    task = await add(client, minutes=15)
+    await submit(client, 0, (task, "09:00", "09:15"))
+    await client.patch(f"/tasks/{task}", json={"duration_minutes": 60})
+    assert await broken(client) == []
+
+
+async def test_the_block_that_can_move_is_the_one_said_to_break_the_rule(
+    client: httpx.AsyncClient,
+) -> None:
+    first, second = await add(client), await add(client, "Tidy desk")
+    plan = await submit(client, 0, (first, "09:00", "10:00"), (second, "10:10", "11:10"))
+    await client.post(f"/blocks/{plan.json()['blocks'][1]['id']}/pin")
+    await change(client, break_minutes=20)
+    assert await broken(client) == [
+        ("broken_rule", '"Practise scales" must end at least 20 minutes before the next block')
+    ]
 
 
 async def test_an_imported_time_without_a_zone_is_read_again_in_the_new_one(

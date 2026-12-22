@@ -21,12 +21,20 @@ class Weekday(StrEnum):
         return list(cls)[day.weekday()]
 
 
+class InvalidRulesError(ValueError):
+    """These planning rules don't make sense together."""
+
+
 @dataclass(frozen=True)
 class Hours:
     """Planning hours of a weekday, on the owner's clock."""
 
     start: time = time(9, 0)
     end: time = time(21, 0)
+
+    def __post_init__(self) -> None:
+        if self.end <= self.start:
+            raise InvalidRulesError("planning hours must end after they start")
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,13 @@ class PlanningRules:
     break_minutes: int = 10
     min_block_minutes: int = 25
     max_block_minutes: int = 90
+
+    def __post_init__(self) -> None:
+        if self.min_block_minutes > self.max_block_minutes:
+            raise InvalidRulesError(
+                f"min_block_minutes ({self.min_block_minutes}) must not be more than "
+                f"max_block_minutes ({self.max_block_minutes})"
+            )
 
 
 @dataclass(frozen=True)
@@ -77,7 +92,7 @@ class DayRules:
     """The owner's rules, as they apply to one day in their time zone."""
 
     day: date
-    rules: PlanningRules
+    limits: PlanningRules
     zone: ZoneInfo
 
     @property
@@ -86,7 +101,7 @@ class DayRules:
 
         They are read on the owner's clock, so 09:00 stays 09:00 when the clocks change.
         """
-        hours = self.rules.hours[Weekday.of(self.day)]
+        hours = self.limits.hours[Weekday.of(self.day)]
         if hours is None:
             return None
         return Span(

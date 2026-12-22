@@ -37,7 +37,8 @@ class PlannerSettings:
 
 @cache
 def _timezones() -> frozenset[str]:
-    return frozenset(available_timezones())
+    # Not real ones: the first is wherever the machine is set to, the second a placeholder.
+    return frozenset(available_timezones() - {"localtime", "Factory"})
 
 
 def is_timezone(name: str) -> bool:

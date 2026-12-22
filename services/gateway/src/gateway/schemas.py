@@ -18,6 +18,7 @@ from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
 from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
+from assistant_planner.checking import OtherDayBlock
 from assistant_planner.commitments import (
     WEEK,
     AllDayEvent,
@@ -569,6 +570,24 @@ class AllDayEventOut(BaseModel):
         )
 
 
+class OtherDayBlockOut(BaseModel):
+    block_id: UUID
+    day: date = Field(description="The day whose plan it is in. Plan that day again to move it")
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+    @classmethod
+    def of(cls, block: OtherDayBlock) -> OtherDayBlockOut:
+        return cls(
+            block_id=block.id,
+            day=block.day,
+            title=block.title,
+            starts_at=block.span.start,
+            ends_at=block.span.end,
+        )
+
+
 class CommitmentClashOut(BaseModel):
     reason: Literal["commitment_clash"] = "commitment_clash"
     message: str
@@ -640,7 +659,7 @@ class DayPlanOut(BaseModel):
     )
     out_of_date_reasons: list[OutOfDateReason] = Field(
         description="Each block, not over yet, that a commitment overlaps; each block, not "
-        "started or pinned, that breaks a rule as your settings are now; and each check-in "
+        "started or pinned, that breaks a rule you changed since; and each check-in "
         "since the day was last planned that says a block didn't start or ran into another"
     )
     commitments: list[OccurrenceOut] = Field(
@@ -651,6 +670,11 @@ class DayPlanOut(BaseModel):
     )
     reminders: list[ReminderOut] = Field(
         description="Quick reminders due this day. They take no time, so blocks may cover them"
+    )
+    blocks_of_other_days: list[OtherDayBlockOut] = Field(
+        description="Blocks in another day's plan that a change of time zone brought into this "
+        "day, or that end or start right next to it. This day's blocks must leave a break "
+        "around these"
     )
 
     @classmethod
@@ -664,6 +688,7 @@ class DayPlanOut(BaseModel):
         clashes: Sequence[tuple[Block, Occurrence]],
         broken_rules: Sequence[tuple[Block, str]],
         reminders: Sequence[Reminder],
+        other_days: Sequence[OtherDayBlock],
     ) -> DayPlanOut:
         reasons: list[OutOfDateReason] = [CommitmentClashOut.of(*clash) for clash in clashes]
         reasons += [BrokenRuleOut.of(*broken) for broken in broken_rules]
@@ -682,6 +707,7 @@ class DayPlanOut(BaseModel):
             commitments=[OccurrenceOut.of(commitment) for commitment in commitments],
             all_day_events=[AllDayEventOut.of(event) for event in all_day_events],
             reminders=[ReminderOut.of(reminder) for reminder in reminders],
+            blocks_of_other_days=[OtherDayBlockOut.of(block) for block in other_days],
         )
 
 
@@ -700,7 +726,7 @@ class PlanningRulesOut(BaseModel):
 
     @classmethod
     def of(cls, day_rules: DayRules) -> PlanningRulesOut:
-        hours, rules = day_rules.hours, day_rules.rules
+        hours, rules = day_rules.hours, day_rules.limits
         return cls(
             hours_start=hours and hours.start,
             hours_end=hours and hours.end,
