@@ -1,5 +1,5 @@
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
@@ -9,6 +9,9 @@ from gateway.schemas import EntryIn, EntryOut
 
 router = APIRouter(prefix="/entries", tags=["journal"])
 
+# Fixed namespace so retrying a task finds the one-line entry made the first time.
+_QUICK_ENTRY_NAMESPACE = UUID("0b0d5a3e-52c5-4d0e-9a53-3c1c6f6f3f0a")
+
 
 def _journal(request: Request) -> JournalStore:
     store: JournalStore = request.app.state.journal
@@ -16,6 +19,27 @@ def _journal(request: Request) -> JournalStore:
 
 
 Journal = Annotated[JournalStore, Depends(_journal)]
+
+
+async def entry_for(
+    journal: JournalStore, owner: str, given: UUID | None, task_id: UUID, title: str, is_new: bool
+) -> UUID:
+    """The entry a task comes from: the `given` one, or else a one-line entry with its title.
+
+    Call this before saving the task. The id of a one-line entry comes from the task's
+    id and title, so a retry after a crash between the two finishes the job without a
+    second entry. If the task isn't new, only that id is worked out.
+    """
+    if given is None:
+        entry_id = uuid5(_QUICK_ENTRY_NAMESPACE, f"{task_id}:{title}")
+        if is_new:
+            await journal.add(owner, NewEntry(id=entry_id, text=title))
+        return entry_id
+    if await journal.get(owner, given) is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "entry_id is not one of your entries"
+        )
+    return given
 
 
 @router.post(

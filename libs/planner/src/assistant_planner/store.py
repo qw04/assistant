@@ -54,6 +54,10 @@ _NOT_PLANNED = (
 )
 
 
+# A repeating task adds several at the same moment, so those go by day.
+_OLDEST_FIRST = (TaskRow.created_at, TaskRow.occurs_on, TaskRow.id)
+
+
 @dataclass(frozen=True)
 class NewTask:
     """`id` is chosen by the caller, so adding the same task again is safe."""
@@ -91,6 +95,9 @@ class Task:
     deadline: datetime | None
     importance: Importance | None
     activity: str | None
+    repeating_task_id: UUID | None
+    occurs_on: date | None
+    next_on: date | None
     status: TaskStatus
     unplanned_minutes: int | None
     extra_minutes: int | None
@@ -111,6 +118,9 @@ class Task:
             deadline=row.deadline,
             importance=row.importance,
             activity=row.activity,
+            repeating_task_id=row.repeating_task_id,
+            occurs_on=row.occurs_on,
+            next_on=row.next_on,
             status=row.status,
             unplanned_minutes=None if needed is None else max(0, needed - planned_minutes),
             extra_minutes=None if needed is None else max(0, planned_minutes - needed),
@@ -118,6 +128,17 @@ class Task:
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
+        )
+
+    def waits_on(self, day: date) -> bool:
+        """Whether it needs more time that `day` could give.
+
+        One added by a repeating task can use its own day and those before the next one's.
+        """
+        return (
+            bool(self.unplanned_minutes)
+            and (self.occurs_on is None or self.occurs_on <= day)
+            and (self.next_on is None or day < self.next_on)
         )
 
     def matches(self, new: NewTask) -> bool:
@@ -339,20 +360,31 @@ class PlannerStore:
         """Every task that isn't deleted, oldest first."""
         async with self._sessions() as session:
             rows = await session.execute(
-                _tasks(user_id)
+                tasks_with_minutes(user_id)
                 .where(TaskRow.deleted_at.is_(None))
-                .order_by(TaskRow.created_at, TaskRow.id)
+                .order_by(*_OLDEST_FIRST)
             )
             return [Task.from_row(row, planned) for row, planned in rows]
 
-    async def needs_attention(self, user_id: str, now: datetime) -> Sequence[NeedsAttention]:
-        """The open tasks that the day plans don't cover, and why, oldest first."""
+    async def needs_attention(
+        self, user_id: str, zone: ZoneInfo, now: datetime
+    ) -> Sequence[NeedsAttention]:
+        """The open tasks that the day plans don't cover, and why, oldest first.
+
+        One added by a repeating task is there from its own day until the next one's.
+        """
+        today = now.astimezone(zone).date()
         async with self._sessions() as session:
             rows = await session.execute(
-                _tasks(user_id)
+                tasks_with_minutes(user_id)
                 .add_columns(_planned_by_deadline(user_id))
-                .where(TaskRow.deleted_at.is_(None), TaskRow.status == TaskStatus.OPEN)
-                .order_by(TaskRow.created_at, TaskRow.id)
+                .where(
+                    TaskRow.deleted_at.is_(None),
+                    TaskRow.status == TaskStatus.OPEN,
+                    or_(TaskRow.occurs_on.is_(None), TaskRow.occurs_on <= today),
+                    or_(TaskRow.next_on.is_(None), TaskRow.next_on > today),
+                )
+                .order_by(*_OLDEST_FIRST)
             )
             return [
                 NeedsAttention(Task.from_row(row, planned), reasons)
@@ -589,7 +621,7 @@ class PlannerStore:
             await session.flush()
             after = await self._day_plan(session, user_id, day)
             if after and after.broken_by_check_ins() != before.broken_by_check_ins():
-                await self._add_version(
+                await _add_version(
                     session,
                     user_id,
                     day,
@@ -670,7 +702,7 @@ class PlannerStore:
                 else max(0, row.duration_minutes - planned + here[row.id]),
                 state=_state(row),
             )
-            for row, planned in await session.execute(_tasks(user_id))
+            for row, planned in await session.execute(tasks_with_minutes(user_id))
         }
         started = [planned for planned in current if planned.span.start < now]
         pinned = [planned for planned, block in current.items() if block.pinned]
@@ -685,7 +717,7 @@ class PlannerStore:
         kept = [block.id for planned, block in current.items() if planned in proposed]
         dropped = [block.id for planned, block in current.items() if planned not in proposed]
         added = [planned for planned in proposed if planned not in current]
-        await self._add_version(session, user_id, day, version + 1, reason, kept, added, change)
+        await _add_version(session, user_id, day, version + 1, reason, kept, added, change)
         await _drop_blocks(session, dropped, now, change)
         return await self._day_plan(session, user_id, day)
 
@@ -701,7 +733,7 @@ class PlannerStore:
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             if await self._change_task(session, user_id, task_id, change, apply):
-                await self._free_blocks(session, user_id, task_id, now, reason, change)
+                await free_blocks(session, user_id, [task_id], now, reason, change)
             return await self._changed_task(session, user_id, task_id)
 
     async def _change_task(
@@ -725,46 +757,8 @@ class PlannerStore:
         return changed
 
     async def _changed_task(self, session: AsyncSession, user_id: str, task_id: UUID) -> Task:
-        rows = await session.execute(_tasks(user_id).where(TaskRow.id == task_id))
+        rows = await session.execute(tasks_with_minutes(user_id).where(TaskRow.id == task_id))
         return Task.from_row(*rows.one())
-
-    async def _free_blocks(
-        self,
-        session: AsyncSession,
-        user_id: str,
-        task_id: UUID,
-        now: datetime,
-        reason: PlanReason,
-        change: int,
-    ) -> None:
-        """Take the task's blocks that haven't started out of each day they are in."""
-        freed = list(
-            await session.scalars(
-                select(BlockRow.id).where(
-                    BlockRow.task_id == task_id,
-                    BlockRow.starts_at >= now,
-                    BlockRow.deleted_at.is_(None),
-                )
-            )
-        )
-        holding = select(DayPlanBlockRow.day_plan_id).where(DayPlanBlockRow.block_id.in_(freed))
-        # The latest version to hold a block that isn't deleted is the day's current one.
-        plans = await session.scalars(
-            select(DayPlanRow)
-            .where(DayPlanRow.id.in_(holding))
-            .ext(distinct_on(DayPlanRow.day))
-            .order_by(DayPlanRow.day, DayPlanRow.version.desc())
-        )
-        for plan in plans.all():
-            kept = await session.scalars(
-                select(DayPlanBlockRow.block_id).where(
-                    DayPlanBlockRow.day_plan_id == plan.id, DayPlanBlockRow.block_id.not_in(freed)
-                )
-            )
-            await self._add_version(
-                session, user_id, plan.day, plan.version + 1, reason, kept.all(), [], change
-            )
-        await _drop_blocks(session, freed, now, change)
 
     async def _day_plan(self, session: AsyncSession, user_id: str, day: date) -> DayPlan | None:
         plan = await self._current_version(session, user_id, day)
@@ -803,42 +797,6 @@ class PlannerStore:
             blocks[plan_id].append(Block.from_row(row, title, check_in))
         return blocks
 
-    async def _add_version(
-        self,
-        session: AsyncSession,
-        user_id: str,
-        day: date,
-        version: int,
-        reason: PlanReason,
-        kept: Sequence[UUID],
-        added: Sequence[PlannedBlock],
-        change: int,
-    ) -> None:
-        """Write a version of the day that holds the `kept` blocks and new ones for `added`."""
-        plan = DayPlanRow(
-            id=uuid4(),
-            user_id=user_id,
-            day=day,
-            version=version,
-            reason=reason,
-            change_number=change,
-        )
-        blocks = [
-            BlockRow(
-                id=uuid4(),
-                user_id=user_id,
-                task_id=block.task_id,
-                starts_at=block.span.start,
-                ends_at=block.span.end,
-                change_number=change,
-            )
-            for block in added
-        ]
-        session.add_all([plan, *blocks])
-        await session.flush()
-        block_ids = [*kept, *(block.id for block in blocks)]
-        session.add_all(DayPlanBlockRow(day_plan_id=plan.id, block_id=b) for b in block_ids)
-
     async def _current_version(
         self, session: AsyncSession, user_id: str, day: date
     ) -> DayPlanRow | None:
@@ -850,7 +808,7 @@ class PlannerStore:
         )
 
     async def _task(self, session: AsyncSession, user_id: str, task_id: UUID) -> Task | None:
-        rows = await session.execute(_tasks(user_id).where(TaskRow.id == task_id))
+        rows = await session.execute(tasks_with_minutes(user_id).where(TaskRow.id == task_id))
         found = rows.one_or_none()
         return None if found is None else Task.from_row(*found)
 
@@ -863,6 +821,80 @@ def _set_status(row: TaskRow, rule: Callable[[TaskState], TaskStatus]) -> bool:
     before = row.status
     row.status = rule(_state(row))
     return row.status is not before
+
+
+async def free_blocks(
+    session: AsyncSession,
+    user_id: str,
+    task_ids: Sequence[UUID],
+    now: datetime,
+    reason: PlanReason,
+    change: int,
+) -> None:
+    """Take these tasks' blocks that haven't started out of each day they are in."""
+    freed = list(
+        await session.scalars(
+            select(BlockRow.id).where(
+                BlockRow.task_id.in_(task_ids),
+                BlockRow.starts_at >= now,
+                BlockRow.deleted_at.is_(None),
+            )
+        )
+    )
+    holding = select(DayPlanBlockRow.day_plan_id).where(DayPlanBlockRow.block_id.in_(freed))
+    # The latest version to hold a block that isn't deleted is the day's current one.
+    plans = await session.scalars(
+        select(DayPlanRow)
+        .where(DayPlanRow.id.in_(holding))
+        .ext(distinct_on(DayPlanRow.day))
+        .order_by(DayPlanRow.day, DayPlanRow.version.desc())
+    )
+    for plan in plans.all():
+        kept = await session.scalars(
+            select(DayPlanBlockRow.block_id).where(
+                DayPlanBlockRow.day_plan_id == plan.id, DayPlanBlockRow.block_id.not_in(freed)
+            )
+        )
+        await _add_version(
+            session, user_id, plan.day, plan.version + 1, reason, kept.all(), [], change
+        )
+    await _drop_blocks(session, freed, now, change)
+
+
+async def _add_version(
+    session: AsyncSession,
+    user_id: str,
+    day: date,
+    version: int,
+    reason: PlanReason,
+    kept: Sequence[UUID],
+    added: Sequence[PlannedBlock],
+    change: int,
+) -> None:
+    """Write a version of the day that holds the `kept` blocks and new ones for `added`."""
+    plan = DayPlanRow(
+        id=uuid4(),
+        user_id=user_id,
+        day=day,
+        version=version,
+        reason=reason,
+        change_number=change,
+    )
+    blocks = [
+        BlockRow(
+            id=uuid4(),
+            user_id=user_id,
+            task_id=block.task_id,
+            starts_at=block.span.start,
+            ends_at=block.span.end,
+            change_number=change,
+        )
+        for block in added
+    ]
+    session.add_all([plan, *blocks])
+    await session.flush()
+    block_ids = [*kept, *(block.id for block in blocks)]
+    session.add_all(DayPlanBlockRow(day_plan_id=plan.id, block_id=b) for b in block_ids)
 
 
 async def _drop_blocks(
@@ -901,7 +933,7 @@ def _blocks() -> Select[BlockRow, str, CheckInRow | None]:
     )
 
 
-def _planned_block_ids(user_id: str) -> Select[UUID]:
+def planned_block_ids(user_id: str) -> Select[UUID]:
     """Ids of the blocks that give their task time: those in each day's current version.
 
     A missed block gave its task none.
@@ -922,12 +954,12 @@ def _planned_block_ids(user_id: str) -> Select[UUID]:
     )
 
 
-def _tasks(user_id: str) -> Select[TaskRow, int]:
+def tasks_with_minutes(user_id: str) -> Select[TaskRow, int]:
     """The owner's tasks, each with how many of its minutes are in current day plans."""
     seconds = func.sum(func.extract("epoch", BlockRow.ends_at - BlockRow.starts_at))
     planned = (
         select(BlockRow.task_id, cast(seconds / 60, Integer).label("minutes"))
-        .where(BlockRow.id.in_(_planned_block_ids(user_id)))
+        .where(BlockRow.id.in_(planned_block_ids(user_id)))
         .group_by(BlockRow.task_id)
         .subquery()
     )
@@ -946,7 +978,7 @@ def _planned_by_deadline(user_id: str) -> ScalarSelect[timedelta]:
         .where(
             BlockRow.task_id == TaskRow.id,
             BlockRow.starts_at < TaskRow.deadline,
-            BlockRow.id.in_(_planned_block_ids(user_id)),
+            BlockRow.id.in_(planned_block_ids(user_id)),
         )
         .correlate(TaskRow)
         .scalar_subquery()

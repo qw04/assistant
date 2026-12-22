@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from assistant_database.engine import make_engine, make_sessions
 from assistant_observability import configure_logging
 from assistant_planner.calendars import CalendarStore
+from assistant_planner.repeating_store import RepeatingTaskStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
-from planner.loop import CalendarRefresh, ReminderSync
+from planner.loop import CalendarRefresh, ReminderSync, RepeatingTasks
 from planner.settings import Settings
 
 log = structlog.get_logger()
@@ -43,12 +44,18 @@ def create_app(
     calendars = CalendarRefresh(
         CalendarStore(sessions), owner=settings.owner_user_id, timezone=settings.owner_timezone
     )
+    repeating = RepeatingTasks(
+        RepeatingTaskStore(sessions),
+        owner=settings.owner_user_id,
+        timezone=settings.owner_timezone,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         stop = asyncio.Event()
         # Apart, so a slow calendar never holds up reminders.
-        loops = [asyncio.create_task(r.run(stop)) for r in (sync, calendars)] if start_loop else []
+        runners = (sync, calendars, repeating) if start_loop else ()
+        loops = [asyncio.create_task(runner.run(stop)) for runner in runners]
         log.info("planner.started", interval_seconds=settings.poll_interval_seconds)
         yield
         stop.set()

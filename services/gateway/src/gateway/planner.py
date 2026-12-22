@@ -2,14 +2,14 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Annotated, Any
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from pydantic import ValidationError
 
-from assistant_journal.store import EntryIdConflictError, NewEntry
+from assistant_journal.store import EntryIdConflictError
 from assistant_planner.checking import PlannedBlock
 from assistant_planner.lifecycle import InvalidTaskStepError
 from assistant_planner.rules import Span, planning_hours, whole_day
@@ -28,7 +28,7 @@ from assistant_planner.store import (
 )
 from gateway.auth import Owner
 from gateway.commitments import Commitments
-from gateway.journal import Journal
+from gateway.journal import Journal, entry_for
 from gateway.reminders import Store as Reminders
 from gateway.schemas import (
     BlockOut,
@@ -47,9 +47,6 @@ from gateway.settings import Settings
 
 log = structlog.get_logger()
 router = APIRouter(tags=["planner"])
-
-# Fixed namespace so retrying a task finds the one-line entry made the first time.
-_QUICK_ENTRY_NAMESPACE = UUID("0b0d5a3e-52c5-4d0e-9a53-3c1c6f6f3f0a")
 
 
 def _planner(request: Request) -> PlannerStore:
@@ -92,23 +89,13 @@ async def create_task(
 ) -> TaskOut:
     """Add a task. It gets time once a submitted day plan includes it.
 
-    Without an `entry_id`, a one-line entry with the task's title is made. The
-    entry is saved first and its id comes from the task's id and title, so a
-    retry after a crash between the two finishes the job without a second entry.
+    Without an `entry_id`, a one-line entry with the task's title is made.
     """
     task_id = body.id or uuid4()
     try:
-        if body.entry_id is None:
-            entry_id = uuid5(_QUICK_ENTRY_NAMESPACE, f"{task_id}:{body.title}")
-            # A repeated id needs no entry: it is a retry, or add_task refuses it.
-            if await planner.get_task(owner, task_id) is None:
-                await journal.add(owner, NewEntry(id=entry_id, text=body.title))
-        elif await journal.get(owner, body.entry_id) is not None:
-            entry_id = body.entry_id
-        else:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "entry_id is not one of your entries"
-            )
+        # A repeated id needs no entry: it is a retry, or add_task refuses it.
+        is_new = await planner.get_task(owner, task_id) is None
+        entry_id = await entry_for(journal, owner, body.entry_id, task_id, body.title, is_new)
         task, created = await planner.add_task(
             owner,
             NewTask(
@@ -189,12 +176,15 @@ async def list_what_needs_attention(
 ) -> list[NeedsAttentionOut]:
     """The open tasks that the day plans don't cover or whose deadline has passed, and why.
 
-    They are in the order they were added. A block counts as planned time even once
+    They are in the order they were added. A task that a repeating one added is
+    there from its own day until the next one's. A block counts as planned time even once
     it is over, unless you said that it didn't start.
     """
+    settings: Settings = request.app.state.settings
+    zone = ZoneInfo(settings.owner_timezone)
     return [
         NeedsAttentionOut.of(item)
-        for item in await planner.needs_attention(owner, now=_now(request))
+        for item in await planner.needs_attention(owner, zone, now=_now(request))
     ]
 
 
@@ -298,7 +288,8 @@ async def get_planning_inputs(
     """Everything needed to plan a day.
 
     That is its current plan, the tasks in it, its commitments, the tasks waiting
-    and the rules.
+    and the rules. A task that a repeating one added waits from its own day until the
+    next one's.
     """
     settings: Settings = request.app.state.settings
     hours = planning_hours(day, planner.rules, ZoneInfo(settings.owner_timezone))
@@ -308,7 +299,7 @@ async def get_planning_inputs(
     return PlanningInputsOut(
         current=current,
         planned_tasks=[TaskOut.of(task) for task in tasks if task.id in planned],
-        waiting_tasks=[TaskOut.of(task) for task in tasks if task.unplanned_minutes],
+        waiting_tasks=[TaskOut.of(task) for task in tasks if task.waits_on(day)],
         rules=PlanningRulesOut.of(hours, planner.rules),
     )
 

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import structlog
 
 from assistant_planner.calendars import CalendarStore
+from assistant_planner.repeating_store import RepeatingTaskStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import BlockReminder, ReminderStore
 
@@ -105,6 +106,36 @@ class CalendarRefresh:
             else:
                 if failure is not None:
                     log.warning("planner.calendar_failed", calendar_id=str(due.id), reason=failure)
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Tick every interval until `stop` is set. A failed tick is logged and retried."""
+        await _run_every(self._interval, self.tick, stop)
+
+
+class RepeatingTasks:
+    """Adds the coming week's tasks of each repeating one, and lapses those left behind.
+
+    Every step is safe to repeat, so any number of copies can run.
+    """
+
+    def __init__(
+        self,
+        repeating: RepeatingTaskStore,
+        owner: str,
+        timezone: str,
+        clock: Callable[[], datetime] = _utc_now,
+        interval_seconds: float = 60.0,
+    ) -> None:
+        self._repeating = repeating
+        self._owner = owner
+        self._zone = ZoneInfo(timezone)
+        self._clock = clock
+        self._interval = interval_seconds
+
+    async def tick(self) -> None:
+        kept_up = await self._repeating.keep_up(self._owner, self._zone, self._clock())
+        if kept_up.added or kept_up.lapsed:
+            log.info("planner.repeating_tasks_kept_up", added=kept_up.added, lapsed=kept_up.lapsed)
 
     async def run(self, stop: asyncio.Event) -> None:
         """Tick every interval until `stop` is set. A failed tick is logged and retried."""

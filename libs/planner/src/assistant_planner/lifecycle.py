@@ -2,6 +2,11 @@
 
     open --complete--> completed   (terminal)
     open --cancel-->   cancelled   (terminal)
+    open --lapse-->    lapsed --complete--> completed
+
+A task lapses by itself, and only if a repeating task added it: it still needed time
+when the next one's day came. It can still be completed, because the owner may have done it without
+a plan.
 
 Only an open task can be edited. Completing a completed task, or cancelling a
 cancelled one, changes nothing, so a client can safely retry. Any task can be
@@ -17,6 +22,7 @@ class TaskStatus(StrEnum):
     OPEN = "open"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
+    LAPSED = "lapsed"
 
 
 class Importance(StrEnum):
@@ -45,11 +51,17 @@ def edit(state: TaskState) -> TaskStatus:
 
 
 def complete(state: TaskState) -> TaskStatus:
+    if state is TaskStatus.LAPSED:
+        return TaskStatus.COMPLETED
     return _from_open("complete", state, TaskStatus.COMPLETED)
 
 
 def cancel(state: TaskState) -> TaskStatus:
     return _from_open("cancel", state, TaskStatus.CANCELLED)
+
+
+def lapse(state: TaskState) -> TaskStatus:
+    return _from_open("lapse", state, TaskStatus.LAPSED)
 
 
 def _from_open(step: str, state: TaskState, to: TaskStatus) -> TaskStatus:
