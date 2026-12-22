@@ -16,6 +16,7 @@ from assistant_planner.rules import Span, planning_hours, whole_day
 from assistant_planner.store import (
     BlockNotFoundError,
     BlockNotPlannedError,
+    BlockNotStartedError,
     DayPlan,
     NewTask,
     PlannerStore,
@@ -23,6 +24,7 @@ from assistant_planner.store import (
     StalePlanError,
     TaskIdConflictError,
     TaskNotFoundError,
+    VersionNotFoundError,
 )
 from gateway.auth import Owner
 from gateway.commitments import Commitments
@@ -32,9 +34,11 @@ from gateway.schemas import (
     BlockOut,
     DayPlanIn,
     DayPlanOut,
+    DayPlanVersionOut,
     NeedsAttentionOut,
     PlanningInputsOut,
     PlanningRulesOut,
+    RestoreIn,
     TaskEditIn,
     TaskIn,
     TaskOut,
@@ -114,6 +118,7 @@ async def create_task(
                 duration_minutes=body.duration_minutes,
                 deadline=body.deadline,
                 importance=body.importance,
+                activity=body.activity,
             ),
         )
     except EntryIdConflictError, TaskIdConflictError:
@@ -143,7 +148,7 @@ async def get_task(task_id: UUID, owner: Owner, planner: Planner) -> TaskOut:
 async def edit_task(
     task_id: UUID, body: TaskEditIn, owner: Owner, planner: Planner, request: Request
 ) -> TaskOut:
-    """Change a task's title, duration, deadline or importance.
+    """Change a task's title, duration, deadline, importance or activity.
 
     Its blocks stay where they are: `unplanned_minutes` and `extra_minutes` say
     how far the day plans are from the new duration.
@@ -184,7 +189,8 @@ async def list_what_needs_attention(
 ) -> list[NeedsAttentionOut]:
     """The open tasks that the day plans don't cover or whose deadline has passed, and why.
 
-    They are in the order they were added. A block counts as planned time even once it is over.
+    They are in the order they were added. A block counts as planned time even once
+    it is over, unless you said that it didn't start.
     """
     return [
         NeedsAttentionOut.of(item)
@@ -208,14 +214,23 @@ async def unpin_block(block_id: UUID, owner: Owner, planner: Planner) -> BlockOu
 
 
 async def _pin(owner: str, planner: PlannerStore, block_id: UUID, pinned: bool) -> BlockOut:
-    try:
+    with block_errors():
         return BlockOut.of(await planner.pin_block(owner, block_id, pinned))
+
+
+@contextmanager
+def block_errors() -> Iterator[None]:
+    """Turn domain errors about a block into HTTP answers."""
+    try:
+        yield
     except BlockNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "block not found") from None
     except BlockNotPlannedError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "the block is no longer in a day plan"
         ) from None
+    except BlockNotStartedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the block hasn't started yet") from None
 
 
 @contextmanager
@@ -315,7 +330,8 @@ async def submit_day_plan(
     commitment. A block that has started or is pinned must be sent back unchanged;
     if a commitment now overlaps a pinned one, unpin it first. Each block gets a
     reminder at its start, and the reminders of blocks you leave out are cancelled.
-    Sending the same plan again changes nothing.
+    Sending the same plan again changes nothing, unless a missed block or an overrun
+    made it out of date: then it says that the plan still holds.
     """
     if body.day != day:
         raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
@@ -341,6 +357,63 @@ async def submit_day_plan(
             for p in exc.problems
         ]
         raise _refused(problems) from None
+    return await _day_plan_out(day, owner, plan, commitments, reminders, request)
+
+
+@router.get("/day-plans/{day}/versions")
+async def list_day_plan_versions(
+    day: Day, owner: Owner, planner: Planner
+) -> list[DayPlanVersionOut]:
+    """Every version of a day's plan, oldest first. Any of them can be restored."""
+    return [DayPlanVersionOut.of(v) for v in await planner.day_plan_versions(owner, day)]
+
+
+@router.post(
+    "/day-plans/{day}/restore",
+    responses=_REFUSALS | {404: {"description": "The day has no such version"}},
+)
+async def restore_day_plan(
+    day: Day,
+    body: RestoreIn,
+    owner: Owner,
+    planner: Planner,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
+) -> DayPlanOut:
+    """Undo changes to a day by bringing back the blocks of an earlier version.
+
+    It makes a new version, so this can be undone too. Blocks that have started
+    stay as they are, and a block whose start has passed doesn't come back. The
+    result must pass the same checks as a submitted plan.
+    """
+    settings: Settings = request.app.state.settings
+    try:
+        plan = await planner.restore_day_plan(
+            owner,
+            day,
+            body.version,
+            body.base_version,
+            zone=ZoneInfo(settings.owner_timezone),
+            now=_now(request),
+        )
+    except VersionNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from None
+    except StalePlanError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    except PlanRefusedError as exc:
+        # The caller sent no blocks, so say which one each problem is about.
+        starts = [f"the block at {b.span.start.isoformat()} " for b in exc.proposed]
+        raise _refused(
+            [
+                {
+                    "type": "day_plan",
+                    "loc": ["body", "version"],
+                    "msg": ("" if p.index is None else starts[p.index]) + p.message,
+                }
+                for p in exc.problems
+            ]
+        ) from None
     return await _day_plan_out(day, owner, plan, commitments, reminders, request)
 
 

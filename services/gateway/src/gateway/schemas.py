@@ -7,6 +7,7 @@ from pydantic import (
     AfterValidator,
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     SecretStr,
@@ -16,6 +17,7 @@ from pydantic import (
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
+from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
 from assistant_planner.commitments import (
     WEEK,
     AllDayEvent,
@@ -26,7 +28,16 @@ from assistant_planner.commitments import (
 )
 from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.rules import PlanningRules, Span
-from assistant_planner.store import Block, DayPlan, NeedsAttention, PlanReason, Task, TaskEdit
+from assistant_planner.store import (
+    Block,
+    DayPlan,
+    DayPlanVersion,
+    NeedsAttention,
+    Overrun,
+    PlanReason,
+    Task,
+    TaskEdit,
+)
 from assistant_reminders.lifecycle import HistoryAction, ReminderStatus
 from assistant_reminders.store import HistoryRecord, Reminder
 from assistant_reminders.timezones import TimeZoneName
@@ -142,6 +153,15 @@ class EntryOut(BaseModel):
 
 
 TaskTitle = Annotated[Storable, Field(min_length=1, max_length=200)]
+
+
+def _single_spaced(value: object) -> object:
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+ActivityName = Annotated[
+    Storable, Field(min_length=1, max_length=100), BeforeValidator(_single_spaced)
+]
 TaskMinutes = Annotated[int, Field(ge=1, le=6000)]
 
 
@@ -155,6 +175,9 @@ class TaskIn(BaseModel):
     )
     deadline: UtcInstant | None = None
     importance: Importance | None = None
+    activity: ActivityName | None = Field(
+        default=None, description='The kind of thing it is, such as "piano practice"'
+    )
     entry_id: UUID | None = Field(
         default=None, description="The entry it comes from; left out, a one-line entry is made"
     )
@@ -163,7 +186,7 @@ class TaskIn(BaseModel):
 class TaskEditIn(BaseModel):
     """What to change about a task. A field you leave out stays as it is.
 
-    Send null to remove the deadline or the importance.
+    Send null to remove the deadline, the importance or the activity.
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -172,6 +195,7 @@ class TaskEditIn(BaseModel):
     duration_minutes: TaskMinutes | None = None
     deadline: UtcInstant | None = None
     importance: Importance | None = None
+    activity: ActivityName | None = None
 
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
@@ -192,6 +216,8 @@ class TaskEditIn(BaseModel):
             edit["deadline"] = self.deadline
         if "importance" in self.model_fields_set:
             edit["importance"] = self.importance
+        if "activity" in self.model_fields_set:
+            edit["activity"] = self.activity
         return edit
 
 
@@ -202,6 +228,7 @@ class TaskOut(BaseModel):
     duration_minutes: int | None = Field(description="Null while it isn't known yet")
     deadline: datetime | None
     importance: Importance | None
+    activity: str | None
     status: TaskStatus
     unplanned_minutes: int | None = Field(
         description="Time that is in no day plan yet; 0 once the task is closed or deleted, "
@@ -224,6 +251,7 @@ class TaskOut(BaseModel):
             duration_minutes=task.duration_minutes,
             deadline=task.deadline,
             importance=task.importance,
+            activity=task.activity,
             status=task.status,
             unplanned_minutes=task.unplanned_minutes,
             extra_minutes=task.extra_minutes,
@@ -246,6 +274,64 @@ class NeedsAttentionOut(BaseModel):
         return cls(task=TaskOut.of(item.task), reasons=list(item.reasons))
 
 
+class CheckInIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Outcome
+    actual_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=24 * 60,
+        description="How long it really took; required unless it didn't start",
+    )
+
+    @model_validator(mode="after")
+    def _has_minutes_if_it_started(self) -> Self:
+        self.to_answer()  # refuses the combinations that make no sense
+        return self
+
+    def to_answer(self) -> Answer:
+        return Answer(self.outcome, self.actual_minutes)
+
+
+class CheckInOut(BaseModel):
+    outcome: Outcome
+    actual_minutes: int | None = Field(description="Null if it didn't start")
+    recorded_at: datetime
+    change_number: int
+
+    @classmethod
+    def of(cls, check_in: CheckIn) -> CheckInOut:
+        return cls(
+            outcome=check_in.outcome,
+            actual_minutes=check_in.actual_minutes,
+            recorded_at=check_in.recorded_at,
+            change_number=check_in.change_number,
+        )
+
+
+class RealTimeOut(BaseModel):
+    block_id: UUID
+    task_id: UUID
+    title: str
+    starts_at: datetime = Field(description="When it was planned to start")
+    planned_minutes: int
+    actual_minutes: int
+    outcome: Outcome
+
+    @classmethod
+    def of(cls, real: RealTime) -> RealTimeOut:
+        return cls(
+            block_id=real.block_id,
+            task_id=real.task_id,
+            title=real.title,
+            starts_at=real.starts_at,
+            planned_minutes=real.planned_minutes,
+            actual_minutes=real.actual_minutes,
+            outcome=real.outcome,
+        )
+
+
 class BlockOut(BaseModel):
     id: UUID
     task_id: UUID
@@ -253,6 +339,7 @@ class BlockOut(BaseModel):
     starts_at: datetime
     ends_at: datetime
     pinned: bool = Field(description="A submitted plan must keep this block as it is")
+    check_in: CheckInOut | None = Field(description="What you last said happened to it")
     change_number: int
     deleted_at: datetime | None
 
@@ -265,6 +352,7 @@ class BlockOut(BaseModel):
             starts_at=block.starts_at,
             ends_at=block.ends_at,
             pinned=block.pinned,
+            check_in=None if block.check_in is None else CheckInOut.of(block.check_in),
             change_number=block.change_number,
             deleted_at=block.deleted_at,
         )
@@ -290,6 +378,29 @@ class DayPlanIn(BaseModel):
     blocks: list[BlockIn] = Field(
         max_length=200, description="Every block of the day, including ones that stay as they are"
     )
+
+
+class RestoreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1, description="The version whose blocks to bring back")
+    base_version: int = Field(ge=0, description="The day plan's version when you read it")
+
+
+class DayPlanVersionOut(BaseModel):
+    version: int
+    reason: PlanReason
+    created_at: datetime
+    blocks: list[BlockOut]
+
+    @classmethod
+    def of(cls, version: DayPlanVersion) -> DayPlanVersionOut:
+        return cls(
+            version=version.version,
+            reason=version.reason,
+            created_at=version.created_at,
+            blocks=[BlockOut.of(block) for block in version.blocks],
+        )
 
 
 def _in_supported_years(value: datetime) -> datetime:
@@ -402,18 +513,53 @@ class CommitmentClashOut(BaseModel):
         )
 
 
+class MissedBlockOut(BaseModel):
+    reason: Literal["missed_block"] = "missed_block"
+    message: str
+    block_id: UUID
+
+    @classmethod
+    def of(cls, block: Block) -> MissedBlockOut:
+        return cls(message=f'"{block.title}" didn\'t start', block_id=block.id)
+
+
+class OverrunOut(BaseModel):
+    reason: Literal["overrun"] = "overrun"
+    message: str
+    block_id: UUID
+    overrun_block_id: UUID = Field(description="The block that it ran into")
+
+    @classmethod
+    def of(cls, overrun: Overrun) -> OverrunOut:
+        return cls(
+            message=f'"{overrun.block.title}" took {overrun.actual_minutes} minutes '
+            f'and ran into "{overrun.into.title}"',
+            block_id=overrun.block.id,
+            overrun_block_id=overrun.into.id,
+        )
+
+
+type OutOfDateReason = Annotated[
+    CommitmentClashOut | MissedBlockOut | OverrunOut, Field(discriminator="reason")
+]
+
+
 class DayPlanOut(BaseModel):
     day: date
     timezone: str = Field(description="The owner's time zone, which decides when the day starts")
-    version: int = Field(description="Goes up by one each time the day is planned again")
+    version: int = Field(
+        description="Goes up by one each time the day is planned again, loses a closed task's "
+        "blocks, or a check-in changes whether the plan holds"
+    )
     reason: PlanReason | None
     change_number: int | None
     blocks: list[BlockOut]
     out_of_date: bool = Field(
         description="Whether the plan no longer holds. Nothing moves until a new plan is submitted"
     )
-    out_of_date_reasons: list[CommitmentClashOut] = Field(
-        description="Each block, not over yet, that a commitment overlaps"
+    out_of_date_reasons: list[OutOfDateReason] = Field(
+        description="Each block, not over yet, that a commitment overlaps; and each check-in "
+        "since the day was last planned that says a block didn't start or ran into another"
     )
     commitments: list[OccurrenceOut] = Field(
         description="What is fixed this day. Blocks must not overlap these"
@@ -436,6 +582,10 @@ class DayPlanOut(BaseModel):
         clashes: Sequence[tuple[Block, Occurrence]],
         reminders: Sequence[Reminder],
     ) -> DayPlanOut:
+        reasons: list[OutOfDateReason] = [CommitmentClashOut.of(*clash) for clash in clashes]
+        if plan:
+            reasons += [MissedBlockOut.of(block) for block in plan.unsettled_misses()]
+            reasons += [OverrunOut.of(overrun) for overrun in plan.unsettled_overruns()]
         return cls(
             day=day,
             timezone=timezone,
@@ -443,8 +593,8 @@ class DayPlanOut(BaseModel):
             reason=plan.reason if plan else None,
             change_number=plan.change_number if plan else None,
             blocks=[BlockOut.of(block) for block in plan.blocks] if plan else [],
-            out_of_date=bool(clashes),
-            out_of_date_reasons=[CommitmentClashOut.of(*clash) for clash in clashes],
+            out_of_date=bool(reasons),
+            out_of_date_reasons=reasons,
             commitments=[OccurrenceOut.of(commitment) for commitment in commitments],
             all_day_events=[AllDayEventOut.of(event) for event in all_day_events],
             reminders=[ReminderOut.of(reminder) for reminder in reminders],

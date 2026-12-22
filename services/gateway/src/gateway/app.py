@@ -16,10 +16,11 @@ from assistant_ical.fetching import fetch_calendar
 from assistant_journal.store import JournalStore
 from assistant_observability import configure_logging
 from assistant_planner.calendars import CalendarStore, FetchCalendar
+from assistant_planner.check_in_store import CheckInStore
 from assistant_planner.commitment_store import CommitmentStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
-from gateway import calendars, commitments, journal, planner, reminders
+from gateway import calendars, check_ins, commitments, journal, planner, reminders
 from gateway.settings import Settings
 
 log = structlog.get_logger()
@@ -56,10 +57,11 @@ def create_app(
     app.state.journal = JournalStore(sessions)
     app.state.planner = PlannerStore(sessions)
     app.state.commitments = CommitmentStore(sessions)
+    app.state.check_ins = CheckInStore(sessions)
     app.state.calendars = CalendarStore(sessions, fetch_calendar)
     app.state.planner_clock = planner_clock
     app.state.day_planner = day_planner
-    for module in (reminders, journal, planner, commitments, calendars):
+    for module in (reminders, journal, planner, commitments, calendars, check_ins):
         app.include_router(module.router)
 
     @app.middleware("http")
