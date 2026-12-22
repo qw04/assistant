@@ -61,7 +61,7 @@ async def test_reused_idempotency_key_with_different_body_is_rejected(store: Rem
 async def test_list_filters_by_status_and_orders_by_due_time(store: ReminderStore) -> None:
     later, _ = await store.create(ME, new("later", timedelta(hours=2)), idempotency_key=None)
     sooner, _ = await store.create(ME, new("sooner", timedelta(hours=1)), idempotency_key=None)
-    await store.complete(ME, later.id)
+    await store.complete(ME, later.id, now=NOW)
     assert [r.title for r in await store.list(ME)] == ["sooner", "later"]
     assert [r.title for r in await store.list(ME, ReminderStatus.SCHEDULED)] == ["sooner"]
     assert sooner.id != later.id
@@ -75,11 +75,11 @@ async def test_complete_cancel_and_snooze_follow_the_lifecycle(store: ReminderSt
     assert snoozed.schedule_version == r.schedule_version + 1
     again = await store.snooze(ME, r.id, until=NOW + timedelta(days=1), now=NOW)
     assert again == snoozed  # a retried snooze changes nothing
-    done = await store.complete(ME, r.id)
+    done = await store.complete(ME, r.id, now=NOW)
     assert done.status is ReminderStatus.COMPLETED
-    assert await store.complete(ME, r.id) == done  # a retried complete changes nothing
+    assert await store.complete(ME, r.id, now=NOW) == done  # a retried complete changes nothing
     with pytest.raises(InvalidTransitionError):
-        await store.cancel(ME, r.id)
+        await store.cancel(ME, r.id, now=NOW)
 
 
 async def test_snooze_must_be_after_now(store: ReminderStore) -> None:
@@ -91,7 +91,7 @@ async def test_snooze_must_be_after_now(store: ReminderStore) -> None:
 async def test_missing_reminder_raises_not_found(store: ReminderStore) -> None:
     r, _ = await store.create(ME, new(), idempotency_key=None)
     with pytest.raises(ReminderNotFoundError):
-        await store.complete("someone-else", r.id)
+        await store.complete("someone-else", r.id, now=NOW)
 
 
 class Recorder:
@@ -161,3 +161,32 @@ async def test_snoozing_clears_the_previous_fire_time(store: ReminderStore) -> N
     await store.fire_due(now=NOW, limit=10, publish=Recorder(), trace_id="t")
     snoozed = await store.snooze(ME, r.id, until=NOW + timedelta(minutes=10), now=NOW)
     assert snoozed.fired_at is None
+
+
+async def actions_in_history(store: ReminderStore, reminder_id: UUID) -> list[str]:
+    return [record.action for record in await store.history(ME, reminder_id)]
+
+
+async def test_the_same_request_arriving_twice_at_once_is_recorded_once(
+    store: ReminderStore,
+) -> None:
+    r, _ = await store.create(ME, new(), idempotency_key=None)
+    await asyncio.gather(*(store.complete(ME, r.id, now=NOW) for _ in range(5)))
+    assert await actions_in_history(store, r.id) == ["created", "completed"]
+
+
+async def test_a_failed_publish_records_no_fire(store: ReminderStore) -> None:
+    r, _ = await store.create(ME, new("due", timedelta(minutes=-1)), idempotency_key=None)
+
+    async def broken(event: ReminderDue) -> None:
+        raise RuntimeError("queue down")
+
+    with pytest.raises(RuntimeError):
+        await store.fire_due(now=NOW, limit=10, publish=broken, trace_id="t")
+    assert await actions_in_history(store, r.id) == ["created"]
+
+
+async def test_history_is_private_to_its_user(store: ReminderStore) -> None:
+    r, _ = await store.create(ME, new(), idempotency_key=None)
+    with pytest.raises(ReminderNotFoundError):
+        await store.history("someone-else", r.id)

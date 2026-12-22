@@ -24,6 +24,16 @@ class ReminderStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class HistoryAction(StrEnum):
+    """What a history record says happened to a reminder."""
+
+    CREATED = "created"
+    FIRED = "fired"
+    SNOOZED = "snoozed"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
 OPEN_STATUSES = frozenset({ReminderStatus.SCHEDULED, ReminderStatus.FIRED})
 
 
