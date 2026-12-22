@@ -26,6 +26,7 @@ class TaskNeeds:
 
     minutes: int
     unplanned_minutes: int
+    closed_as: str | None = None  # completed, cancelled or deleted; None while it is open
 
     def shortest_block(self, rules: PlanningRules) -> int:
         """Usually the rules' shortest, but a small task or remainder fits a block of its own."""
@@ -51,7 +52,7 @@ def check(
     """Everything wrong with `proposed` as the whole plan for one day.
 
     `started` are the day's blocks that have begun: they must all be there,
-    unchanged. `tasks` holds every task the owner has.
+    unchanged. `tasks` holds every task the owner ever had.
     """
     problems = [
         Problem(None, f"the block that started at {block.span.start.isoformat()} must stay")
@@ -77,6 +78,8 @@ def _block_problems(
     span = block.span
     if task is None:
         yield "task_id is not one of your tasks"
+    elif task.closed_as is not None:
+        yield f"must be for an open task, and this one is {task.closed_as}"
     if span.end <= span.start:
         yield "must end after it starts"
         return

@@ -197,3 +197,31 @@ async def test_the_service_starts_syncs_and_reports_health(
                 break
             await asyncio.sleep(0.01)
     assert [r.due_at for r in await reminders.list(ME)] == [start]
+
+
+async def test_renaming_a_task_renames_its_waiting_reminders(
+    plans: PlannerStore, reminders: ReminderStore
+) -> None:
+    task, _ = await plan_day(plans, "Practise scals", "Tidy desk")
+    await submit(plans, 1, (task, at(9)), (task, at(13)))
+    sync = make_sync(plans, reminders)
+    await sync.tick()
+    done, _ = await reminders.list(ME)
+    await reminders.complete(ME, done.id, now=NOW)
+    await plans.edit_task(ME, task, title="Practise scales", duration_minutes=None)
+    await sync.tick()
+    assert await seen(reminders) == [
+        ("Practise scals", at(9), "completed"),  # finished reminders stay as they were
+        ("Practise scales", at(13), "scheduled"),
+    ]
+
+
+async def test_closing_a_task_cancels_the_reminders_of_the_blocks_it_frees(
+    plans: PlannerStore, reminders: ReminderStore
+) -> None:
+    [task] = await plan_day(plans, "Practise scales")
+    sync = make_sync(plans, reminders)
+    await sync.tick()
+    await plans.complete_task(ME, task, NOW)
+    await sync.tick()
+    assert await seen(reminders) == [("Practise scales", at(9), "cancelled")]

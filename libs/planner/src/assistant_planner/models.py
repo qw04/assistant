@@ -19,6 +19,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
+from assistant_database.columns import text_enum
+from assistant_planner.lifecycle import TaskStatus
 
 
 class Base(DeclarativeBase):
@@ -42,6 +44,9 @@ class TaskRow(Tracked, Base):
     entry_id: Mapped[UUID]
     title: Mapped[str] = mapped_column(String(200))
     duration_minutes: Mapped[int] = mapped_column(Integer)
+    status: Mapped[TaskStatus] = mapped_column(
+        text_enum(TaskStatus, "task_status"), default=TaskStatus.OPEN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

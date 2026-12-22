@@ -33,7 +33,7 @@ Something the **Owner** wrote or saved in the journal, with text and optional im
 _Avoid_: Capture, note, post, item
 
 **Task**:
-Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule.
+Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline, an importance and a repeat rule. It is open until it is completed or cancelled; only an open task can be edited or planned.
 _Avoid_: Todo, job, action item
 
 **Activity**:
