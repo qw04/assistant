@@ -62,6 +62,28 @@ class RepeatingTaskRow(Tracked, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SettingsRow(Base):
+    """What an owner has set. There is no row until they first change something."""
+
+    __tablename__ = "settings"
+    __table_args__ = (
+        CheckConstraint("break_minutes >= 0", name="ck_settings_break_not_negative"),
+        CheckConstraint(
+            "min_block_minutes > 0 AND min_block_minutes <= max_block_minutes",
+            name="ck_settings_block_lengths",
+        ),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    timezone: Mapped[str] = mapped_column(String(64))
+    # Every weekday's name, with its start and end on the owner's clock, or null for none.
+    planning_hours: Mapped[dict[str, dict[str, str] | None]] = mapped_column(JSONB)
+    break_minutes: Mapped[int] = mapped_column(Integer)
+    min_block_minutes: Mapped[int] = mapped_column(Integer)
+    max_block_minutes: Mapped[int] = mapped_column(Integer)
+    change_number: Mapped[int] = mapped_column(BigInteger)
+
+
 class TaskRow(Tracked, Base):
     __tablename__ = "tasks"
     __table_args__ = (
@@ -204,6 +226,8 @@ class CalendarRow(Tracked, Base):
     link: Mapped[str | None] = mapped_column(Text, deferred=True)
     content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The owner's when it was last read or tried: if that has changed, it is due again.
+    timezone: Mapped[str] = mapped_column(String(64))
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     read_until: Mapped[date] = mapped_column(Date)
     failure: Mapped[str | None] = mapped_column(Text)

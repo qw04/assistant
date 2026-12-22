@@ -21,7 +21,7 @@ ME = "me"
 def new(
     title: str = "Practise left-hand arpeggios", due_in: timedelta = timedelta(hours=1)
 ) -> NewReminder:
-    return NewReminder(title=title, notes=None, due_at=NOW + due_in, timezone="Europe/London")
+    return NewReminder(title=title, notes=None, due_at=NOW + due_in)
 
 
 async def status_of(store: ReminderStore, reminder_id: UUID) -> ReminderStatus:

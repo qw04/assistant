@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from zoneinfo import ZoneInfo
 
 import structlog
 
@@ -31,14 +30,12 @@ class ReminderSync:
         planner: PlannerStore,
         reminders: ReminderStore,
         owner: str,
-        timezone: str,
         clock: Callable[[], datetime] = _utc_now,
         interval_seconds: float = 5.0,
     ) -> None:
         self._planner = planner
         self._reminders = reminders
         self._owner = owner
-        self._timezone = timezone
         self._clock = clock
         self._interval = interval_seconds
         self._synced_change = 0  # no change has this number, so a new start checks everything
@@ -56,9 +53,7 @@ class ReminderSync:
         result = await self._reminders.match_blocks(
             self._owner,
             wanted=[
-                BlockReminder(b.id, b.title, b.starts_at, self._timezone)
-                for b in blocks
-                if b.deleted_at is None
+                BlockReminder(b.id, b.title, b.starts_at) for b in blocks if b.deleted_at is None
             ],
             dropped=[b.id for b in blocks if b.deleted_at is not None],
             now=now,
@@ -73,7 +68,7 @@ class ReminderSync:
 
 
 class CalendarRefresh:
-    """Reads imported calendars again once an hour has passed since the last time.
+    """Reads imported calendars again after an hour, or a change of the owner's time zone.
 
     Whether a calendar is due is kept with it, so a restart doesn't read them all
     again, and any number of copies can run.
@@ -83,13 +78,11 @@ class CalendarRefresh:
         self,
         calendars: CalendarStore,
         owner: str,
-        timezone: str,
         clock: Callable[[], datetime] = _utc_now,
         interval_seconds: float = 60.0,
     ) -> None:
         self._calendars = calendars
         self._owner = owner
-        self._zone = ZoneInfo(timezone)
         self._clock = clock
         self._interval = interval_seconds
 
@@ -97,7 +90,7 @@ class CalendarRefresh:
         """Read each calendar that is due. One that fails doesn't hold up the others."""
         for due in await self._calendars.due(self._owner, self._clock()):
             try:
-                failure = await self._calendars.read_again(due, self._zone, self._clock())
+                failure = await self._calendars.read_again(due, self._clock())
             except Exception as error:
                 # Only its type: the message could hold the link, which is secret.
                 log.error(
@@ -122,18 +115,16 @@ class RepeatingTasks:
         self,
         repeating: RepeatingTaskStore,
         owner: str,
-        timezone: str,
         clock: Callable[[], datetime] = _utc_now,
         interval_seconds: float = 60.0,
     ) -> None:
         self._repeating = repeating
         self._owner = owner
-        self._zone = ZoneInfo(timezone)
         self._clock = clock
         self._interval = interval_seconds
 
     async def tick(self) -> None:
-        kept_up = await self._repeating.keep_up(self._owner, self._zone, self._clock())
+        kept_up = await self._repeating.keep_up(self._owner, self._clock())
         if kept_up.added or kept_up.lapsed:
             log.info("planner.repeating_tasks_kept_up", added=kept_up.added, lapsed=kept_up.lapsed)
 

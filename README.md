@@ -66,6 +66,16 @@ Change, cancel or delete one of its tasks under `/tasks` and the others stay as 
 
 Once a block has started, say what happened with `PUT /blocks/{id}/check-in`: `done`, `need_more_time` or `didnt_start`, and `actual_minutes` for how long it really took. Send it again to correct it; `GET /blocks/{id}/check-ins` keeps every answer. A block that didn't start, or ran into the next one, makes its day say that it is out of date and why, until a new plan is submitted. `GET /real-times?activity=piano%20practice` lists how long each block of an activity really took.
 
+`GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
+
+```sh
+curl -X PATCH localhost:8000/settings \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"timezone": "Asia/Kolkata", "break_minutes": 15, "planning_hours": {"saturday": {"start": "10:00", "end": "14:00"}, "sunday": null}}'
+```
+
+Submitted plans are checked against them. A change moves no block: a day whose plan breaks a new rule says that it is out of date and which block breaks it. Everything is meant to be shown in the one time zone you set, and only you change it (ADR 0010).
+
 Undo a plan with `POST /day-plans/{day}/restore`, which brings back an earlier version from `GET /day-plans/{day}/versions` as a new one. Blocks that have started stay as they are.
 
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
@@ -82,12 +92,12 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, repeating tasks, commitments, calendars and day plans |
-| `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour, and adds the tasks of repeating ones |
+| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, repeating tasks, commitments, calendars, day plans and settings |
+| `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries (text only for now) |
-| `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans and what a plan must respect |
+| `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |

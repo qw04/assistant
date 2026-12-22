@@ -24,7 +24,7 @@ class Collect:
 
 
 async def add(store: ReminderStore, title: str, due_in: timedelta) -> None:
-    new = NewReminder(title=title, notes=None, due_at=NOW + due_in, timezone="Europe/London")
+    new = NewReminder(title=title, notes=None, due_at=NOW + due_in)
     await store.create("me", new, idempotency_key=None)
 
 

@@ -27,20 +27,23 @@ class CalendarSource(StrEnum):
 class NewCommitment:
     """`id` is chosen by the caller, so adding the same commitment again is safe.
 
-    `span` is the first time it happens. `timezone` is the
-    owner's when it was added: its repeats keep to that clock even if the owner
-    later chooses another.
+    `span` is the first time it happens.
     """
 
     id: UUID
     title: str
     span: Span
-    timezone: str
     repeats: Repeat | None
 
 
 @dataclass(frozen=True)
 class Commitment(NewCommitment):
+    """`timezone` is the owner's when it was added.
+
+    Its repeats keep to that clock even if the owner later chooses another.
+    """
+
+    timezone: str
     created_at: datetime
     change_number: int
     deleted_at: datetime | None

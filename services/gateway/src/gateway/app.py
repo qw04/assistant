@@ -19,9 +19,19 @@ from assistant_planner.calendars import CalendarStore, FetchCalendar
 from assistant_planner.check_in_store import CheckInStore
 from assistant_planner.commitment_store import CommitmentStore
 from assistant_planner.repeating_store import RepeatingTaskStore
+from assistant_planner.settings_store import SettingsStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
-from gateway import calendars, check_ins, commitments, journal, planner, reminders, repeating
+from gateway import (
+    calendars,
+    check_ins,
+    commitments,
+    journal,
+    owner_settings,
+    planner,
+    reminders,
+    repeating,
+)
 from gateway.settings import Settings
 
 log = structlog.get_logger()
@@ -59,11 +69,21 @@ def create_app(
     app.state.planner = PlannerStore(sessions)
     app.state.commitments = CommitmentStore(sessions)
     app.state.repeating = RepeatingTaskStore(sessions)
+    app.state.owner_settings = SettingsStore(sessions)
     app.state.check_ins = CheckInStore(sessions)
     app.state.calendars = CalendarStore(sessions, fetch_calendar)
     app.state.planner_clock = planner_clock
     app.state.day_planner = day_planner
-    for module in (reminders, journal, planner, repeating, commitments, calendars, check_ins):
+    for module in (
+        reminders,
+        journal,
+        planner,
+        repeating,
+        commitments,
+        calendars,
+        check_ins,
+        owner_settings,
+    ):
         app.include_router(module.router)
 
     @app.middleware("http")

@@ -152,25 +152,18 @@ async def test_a_plan_that_overlaps_an_imported_event_is_refused(
 
 
 async def test_times_are_shown_for_the_owners_zone_and_a_time_without_one_is_read_in_it(
-    anon: httpx.AsyncClient, engine: AsyncEngine, settings: Settings, clock: Any
+    client: httpx.AsyncClient,
 ) -> None:
-    in_india = settings.model_copy(update={"owner_timezone": "Asia/Kolkata"})
-    app = create_app(in_india, engine=engine, planner_clock=clock)
-    token = settings.api_token.get_secret_value()
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://test",
-        headers={"Authorization": f"Bearer {token}"},
-    ) as indian:
-        lunch = "UID:lunch\nDTSTART:20270110T130000\nDTEND:20270110T140000\nSUMMARY:Lunch"
-        late = "UID:late\nDTSTART:20270109T200000Z\nDTEND:20270109T210000Z\nSUMMARY:Late call"
-        await imported(indian, ics(lunch, late))
-        plan = await day_plan(indian, "2027-01-10")
-        assert plan["timezone"] == "Asia/Kolkata"
-        assert [(c["title"], c["starts_at"]) for c in plan["commitments"]] == [
-            ("Late call", "2027-01-09T20:00:00Z"),  # 01:30 on the 10th in India
-            ("Lunch", "2027-01-10T07:30:00Z"),
-        ]
+    await client.patch("/settings", json={"timezone": "Asia/Kolkata"})
+    lunch = "UID:lunch\nDTSTART:20270110T130000\nDTEND:20270110T140000\nSUMMARY:Lunch"
+    late = "UID:late\nDTSTART:20270109T200000Z\nDTEND:20270109T210000Z\nSUMMARY:Late call"
+    await imported(client, ics(lunch, late))
+    plan = await day_plan(client, "2027-01-10")
+    assert plan["timezone"] == "Asia/Kolkata"
+    assert [(c["title"], c["starts_at"]) for c in plan["commitments"]] == [
+        ("Late call", "2027-01-09T20:00:00Z"),  # 01:30 on the 10th in India
+        ("Lunch", "2027-01-10T07:30:00Z"),
+    ]
 
 
 async def test_importing_the_same_calendar_again_adds_nothing(

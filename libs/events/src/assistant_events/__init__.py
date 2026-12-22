@@ -6,6 +6,6 @@ never put in an event; send a key to where they are stored instead.
 """
 
 from assistant_events.base import Event
-from assistant_events.reminders import ReminderDue
+from assistant_events.reminders import ReminderDue, ReminderDueV1
 
-__all__ = ["Event", "ReminderDue"]
+__all__ = ["Event", "ReminderDue", "ReminderDueV1"]

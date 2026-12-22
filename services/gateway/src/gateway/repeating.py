@@ -2,7 +2,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
@@ -12,7 +11,6 @@ from assistant_planner.repeating_store import RepeatingTaskIdConflictError, Repe
 from gateway.auth import Owner
 from gateway.journal import Journal, entry_for
 from gateway.schemas import RepeatingTaskIn, RepeatingTaskOut
-from gateway.settings import Settings
 
 router = APIRouter(prefix="/repeating-tasks", tags=["repeating tasks"])
 
@@ -44,7 +42,6 @@ async def create_repeating_task(
     under `/tasks` and the others stay as they are. One that still needs time when the
     next one's day comes lapses, so missed ones don't pile up.
     """
-    settings: Settings = request.app.state.settings
     repeating_id = body.id or uuid4()
     try:
         is_new = await repeating.get(owner, repeating_id) is None
@@ -61,9 +58,7 @@ async def create_repeating_task(
             importance=body.importance,
             activity=body.activity,
         )
-        created, added = await repeating.add(
-            owner, new, ZoneInfo(settings.owner_timezone), _now(request)
-        )
+        created, added = await repeating.add(owner, new, _now(request))
     except EntryIdConflictError, RepeatingTaskIdConflictError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "id was already used for a different repeating task"

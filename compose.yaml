@@ -3,7 +3,6 @@
 x-app-env: &app-env
   DATABASE_URL: postgresql+asyncpg://assistant:assistant@db:5432/assistant
   API_TOKEN: ${API_TOKEN:-dev-token}
-  OWNER_TIMEZONE: ${OWNER_TIMEZONE:-Europe/London}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:

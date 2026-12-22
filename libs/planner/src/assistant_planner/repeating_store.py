@@ -15,6 +15,7 @@ from assistant_planner import lifecycle
 from assistant_planner.lifecycle import TaskStatus
 from assistant_planner.models import BlockRow, ChangeCounterRow, RepeatingTaskRow, TaskRow
 from assistant_planner.repeating import NewRepeatingTask, RepeatingTask
+from assistant_planner.settings import current_settings
 from assistant_planner.store import (
     PlanReason,
     Task,
@@ -41,7 +42,7 @@ class RepeatingTaskStore:
         self._sessions = sessions
 
     async def add(
-        self, user_id: str, new: NewRepeatingTask, zone: ZoneInfo, now: datetime
+        self, user_id: str, new: NewRepeatingTask, now: datetime
     ) -> tuple[RepeatingTask, bool]:
         """Add a repeating task and its first tasks. Returns it and whether it is new."""
         async with self._sessions.begin() as session:
@@ -68,6 +69,7 @@ class RepeatingTaskStore:
             if row is None or not (repeating := _repeating_task(row)).matches(new):
                 raise RepeatingTaskIdConflictError(new.id)
             if added is not None:
+                zone = (await current_settings(session, user_id)).zone
                 await _add_tasks(session, user_id, repeating, zone, now, change)
             return repeating, added is not None
 
@@ -125,13 +127,14 @@ class RepeatingTaskStore:
             await free_blocks(session, user_id, removed, now, PlanReason.TASK_DELETED, change)
             return _repeating_task(row)
 
-    async def keep_up(self, user_id: str, zone: ZoneInfo, now: datetime) -> KeptUp:
+    async def keep_up(self, user_id: str, now: datetime) -> KeptUp:
         """Add the tasks of the coming days, and lapse those whose next one's day has come.
 
         Days that passed while this didn't run get no task.
         """
         async with self._sessions() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
+            zone = (await current_settings(session, user_id)).zone
             added = 0
             for repeating in await _not_stopped(session, user_id):
                 added += await _add_tasks(session, user_id, repeating, zone, now, change)
@@ -173,6 +176,36 @@ async def _add_tasks(
         insert(TaskRow).values(rows).on_conflict_do_nothing().returning(TaskRow.id)
     )
     return len(added.all())
+
+
+async def move_deadlines(
+    session: AsyncSession,
+    user_id: str,
+    before: ZoneInfo,
+    after: ZoneInfo,
+    now: datetime,
+    change: int,
+) -> None:
+    """Keep deadlines at the same time of day when the owner's time zone changes.
+
+    This is for open tasks that still have the deadline their repeating task gave
+    them. One the owner changed stays, and so does one that has passed.
+    """
+    rows = await session.execute(
+        select(TaskRow, RepeatingTaskRow)
+        .join(RepeatingTaskRow, RepeatingTaskRow.id == TaskRow.repeating_task_id)
+        .where(
+            TaskRow.user_id == user_id,
+            TaskRow.deleted_at.is_(None),
+            TaskRow.status == TaskStatus.OPEN,
+            TaskRow.deadline > now,
+        )
+    )
+    for task, repeating_row in rows:
+        repeating = _repeating_task(repeating_row)
+        if task.occurs_on and task.deadline == repeating.deadline(task.occurs_on, before):
+            task.deadline = repeating.deadline(task.occurs_on, after)
+            task.change_number = change
 
 
 async def _lapse(

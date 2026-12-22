@@ -4,7 +4,6 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -27,7 +26,7 @@ def move_to(engine: AsyncEngine, clock: Any) -> MoveTo:
 
     async def move(now: datetime) -> None:
         clock.now = now
-        await repeating.keep_up("me", ZoneInfo("Europe/London"), now)
+        await repeating.keep_up("me", now)
 
     return move
 

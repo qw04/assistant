@@ -18,6 +18,7 @@ from assistant_planner.commitments import (
 )
 from assistant_planner.models import CalendarEventRow, ChangeCounterRow, CommitmentRow
 from assistant_planner.rules import Span
+from assistant_planner.settings import current_settings
 
 
 class CommitmentIdConflictError(Exception):
@@ -44,7 +45,7 @@ class CommitmentStore:
                     title=new.title,
                     starts_at=new.span.start,
                     ends_at=new.span.end,
-                    timezone=new.timezone,
+                    timezone=(await current_settings(session, user_id)).timezone,
                     repeats=new.repeats,
                     change_number=change,
                 )

@@ -32,11 +32,11 @@ async def add_daily(repeating: RepeatingTaskStore, now: datetime) -> None:
         importance=None,
         activity=None,
     )
-    await repeating.add(ME, new, LONDON, now)
+    await repeating.add(ME, new, now)
 
 
 def runner(repeating: RepeatingTaskStore, now: datetime) -> RepeatingTasks:
-    return RepeatingTasks(repeating, ME, "Europe/London", clock=lambda: now)
+    return RepeatingTasks(repeating, ME, clock=lambda: now)
 
 
 async def seen(plans: PlannerStore) -> dict[date | None, str]:

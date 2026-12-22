@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -23,6 +23,7 @@ from assistant_ical.reading import AllDay, CalendarEvent, CalendarReading, Unrea
 from assistant_planner.commitments import CalendarSource
 from assistant_planner.models import CalendarEventRow, CalendarRow, ChangeCounterRow
 from assistant_planner.rules import whole_day
+from assistant_planner.settings import current_settings
 
 READ_EVERY = timedelta(hours=1)
 READ_AHEAD = timedelta(days=366)
@@ -127,9 +128,7 @@ class CalendarStore:
         self._sessions = sessions
         self._fetch = fetch
 
-    async def add(
-        self, user_id: str, new: NewCalendar, zone: ZoneInfo, now: datetime
-    ) -> tuple[Calendar, bool]:
+    async def add(self, user_id: str, new: NewCalendar, now: datetime) -> tuple[Calendar, bool]:
         """Read a calendar and keep it. Returns it and whether it is new.
 
         The same file or link again gives the calendar that is already there. One
@@ -138,6 +137,7 @@ class CalendarStore:
         async with self._sessions() as session:
             if (row := await _with_origin(session, user_id, new.origin)) is not None:
                 return Calendar.from_row(row), False
+            zone = (await current_settings(session, user_id)).zone
         reading = await self._read(new.origin, zone, now)
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
@@ -162,11 +162,12 @@ class CalendarStore:
             return Calendar.from_row(row), True
 
     async def replace_file(
-        self, user_id: str, calendar_id: UUID, content: bytes, zone: ZoneInfo, now: datetime
+        self, user_id: str, calendar_id: UUID, content: bytes, now: datetime
     ) -> Calendar:
         """Bring a calendar into line with a newer file. If that can't be read, nothing changes."""
         async with self._sessions() as session:
             await _replaceable(session, user_id, calendar_id)
+            zone = (await current_settings(session, user_id)).zone
         reading = await self._read(CalendarFile(content), zone, now)
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
@@ -213,19 +214,23 @@ class CalendarStore:
             return Calendar.from_row(row)
 
     async def due(self, user_id: str, now: datetime) -> Sequence[DueCalendar]:
-        """The calendars last read or tried an hour ago or more.
+        """The calendars last read or tried an hour ago or more, or in another time zone.
 
-        Files are due too: their events are only worked out for a year ahead, and
-        times without a zone follow the owner's.
+        Times without a zone follow the owner's, so a change of that makes them due.
+        Files are due too: their events are only worked out for a year ahead.
         """
         async with self._sessions() as session:
+            timezone = (await current_settings(session, user_id)).timezone
             rows = await session.scalars(
                 select(CalendarRow)
                 .options(undefer(CalendarRow.link), undefer(CalendarRow.content))
                 .where(
                     CalendarRow.user_id == user_id,
                     CalendarRow.deleted_at.is_(None),
-                    CalendarRow.checked_at <= now - READ_EVERY,
+                    or_(
+                        CalendarRow.checked_at <= now - READ_EVERY,
+                        CalendarRow.timezone != timezone,
+                    ),
                 )
                 .order_by(CalendarRow.checked_at)
             )
@@ -235,13 +240,15 @@ class CalendarStore:
                 if (origin := _origin(row)) is not None
             ]
 
-    async def read_again(self, due: DueCalendar, zone: ZoneInfo, now: datetime) -> str | None:
+    async def read_again(self, due: DueCalendar, now: datetime) -> str | None:
         """Bring a due calendar's events up to date. Returns why it couldn't, if it couldn't.
 
         A failure keeps every event as it was. An unexpected error is recorded as
         one too, then raised. If the calendar was changed, deleted
         or read by another copy of the service meanwhile, this reading is dropped.
         """
+        async with self._sessions() as session:
+            zone = (await current_settings(session, due.user_id)).zone
         failure = reading = crash = None
         try:
             reading = await self._read(due.origin, zone, now)
@@ -258,6 +265,7 @@ class CalendarStore:
                 await _keep(session, row, reading, zone, now, change)
             else:
                 row.checked_at = now
+                row.timezone = zone.key
                 row.failure = failure
                 row.change_number = change
         if crash is not None:
@@ -330,6 +338,7 @@ async def _keep(
     """
     today = now.astimezone(zone).date()
     calendar.checked_at = calendar.read_at = now
+    calendar.timezone = zone.key
     calendar.read_until = today + READ_AHEAD
     calendar.failure = None
     calendar.unreadable = [

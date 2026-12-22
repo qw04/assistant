@@ -4,14 +4,14 @@
 fix them all in one go.
 """
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from assistant_planner.commitments import Occurrence, overlapping
 from assistant_planner.lifecycle import TaskState, TaskStatus
-from assistant_planner.rules import PlanningRules, Span
+from assistant_planner.rules import DayRules, PlanningRules, Span, Weekday
 
 
 @dataclass(frozen=True)
@@ -52,22 +52,21 @@ def check(
     pinned: Sequence[PlannedBlock],
     tasks: Mapping[UUID, TaskNeeds],
     commitments: Sequence[Occurrence],
-    hours: Span,
-    rules: PlanningRules,
+    rules: DayRules,
     now: datetime,
 ) -> list[Problem]:
     """Everything wrong with `proposed` as the whole plan for one day.
 
     `started` are the day's blocks that have begun, and `pinned` those the owner
-    pinned. They must all be there, unchanged, so apart from the breaks between
-    blocks no other rule is checked for them. The exception is a pinned block that
-    a commitment now overlaps: the plan is refused until the owner unpins it.
-    `tasks` holds every task the owner ever had, and `commitments` the day's fixed
-    events.
+    pinned. They must all be there, unchanged, so no other rule is checked for them,
+    except that the others must leave a break around them. A pinned block that
+    a commitment now overlaps is an exception: the plan is refused until the owner
+    unpins it. `tasks` holds every task the owner ever had, and `commitments` the
+    fixed events that these blocks could overlap.
     """
     fixed = dict.fromkeys(pinned, "pinned") | dict.fromkeys(started, "that started")
     problems = [
-        Problem(None, f"the block {why} at {block.span.start.isoformat()} must stay")
+        Problem(None, f"the block {why} at {rules.shown(block.span.start)} must stay")
         for block, why in fixed.items()
         if block not in proposed
     ]
@@ -75,25 +74,44 @@ def check(
         if block not in fixed:
             problems += [
                 Problem(index, message)
-                for message in _block_problems(block, tasks.get(block.task_id), hours, rules, now)
+                for message in _block_problems(block, tasks.get(block.task_id), rules, now)
             ]
         if block not in started:
             problems += [
                 Problem(
                     index,
                     f'must not overlap "{c.title}", '
-                    f"{c.span.start.isoformat()} to {c.span.end.isoformat()}",
+                    f"{rules.shown(c.span.start)} to {rules.shown(c.span.end)}",
                 )
                 for c in overlapping(block.span, commitments)
             ]
-    return problems + _spacing_problems(proposed, rules)
+    return problems + _spacing_problems(proposed, fixed, rules.rules)
+
+
+def broken_rules(
+    blocks: Sequence[PlannedBlock],
+    fixed: Collection[PlannedBlock],
+    tasks: Mapping[UUID, TaskNeeds],
+    rules: DayRules,
+) -> list[Problem]:
+    """Which of the owner's rules a saved plan no longer keeps to.
+
+    These are the problems with planning hours, block lengths and breaks that `check`
+    would find if the plan was submitted again, so `fixed` ones are left out here too.
+    """
+    problems = [
+        Problem(index, message)
+        for index, block in enumerate(blocks)
+        if block not in fixed
+        for message in _rule_problems(block.span, tasks.get(block.task_id), rules)
+    ]
+    return problems + _spacing_problems(blocks, fixed, rules.rules)
 
 
 def _block_problems(
     block: PlannedBlock,
     task: TaskNeeds | None,
-    hours: Span,
-    rules: PlanningRules,
+    rules: DayRules,
     now: datetime,
 ) -> Iterator[str]:
     span = block.span
@@ -110,28 +128,43 @@ def _block_problems(
         yield "must start and end on a whole minute"
     if span.start < now:
         yield "must not start in the past"
-    if span.start < hours.start or span.end > hours.end:
+    yield from _rule_problems(span, task, rules)
+
+
+def _rule_problems(span: Span, task: TaskNeeds | None, rules: DayRules) -> Iterator[str]:
+    hours, limits = rules.hours, rules.rules
+    if hours is None:
+        weekday = Weekday.of(rules.day).title()
+        yield f"must be on a day with planning hours, and {weekday} has none"
+    elif span.start < hours.start or span.end > hours.end:
         yield (
-            f"must be inside planning hours, {hours.start.isoformat()} to {hours.end.isoformat()}"
+            f"must be inside planning hours, {rules.shown(hours.start)} to {rules.shown(hours.end)}"
         )
-    if span.minutes > rules.max_block_minutes:
-        yield f"must be at most {rules.max_block_minutes} minutes long"
-    if task is not None and span.minutes < task.shortest_block(rules):
-        yield f"must be at least {task.shortest_block(rules)} minutes long"
+    if span.minutes > limits.max_block_minutes:
+        yield f"must be at most {limits.max_block_minutes} minutes long"
+    if task is not None and span.minutes < task.shortest_block(limits):
+        yield f"must be at least {task.shortest_block(limits)} minutes long"
 
 
-def _spacing_problems(proposed: Sequence[PlannedBlock], rules: PlanningRules) -> list[Problem]:
+def _spacing_problems(
+    proposed: Sequence[PlannedBlock], fixed: Collection[PlannedBlock], rules: PlanningRules
+) -> list[Problem]:
+    """Each block too soon after another, unless both are fixed: those can't be moved apart."""
     pause = timedelta(minutes=rules.break_minutes)
     in_order = sorted(
-        ((i, b.span) for i, b in enumerate(proposed) if b.span.start < b.span.end),
-        key=lambda item: item[1].start,
+        ((i, b) for i, b in enumerate(proposed) if b.span.start < b.span.end),
+        key=lambda item: item[1].span.start,
     )
     problems: list[Problem] = []
-    latest_end: datetime | None = None  # not just the neighbour's: a long block can cover several
-    for index, span in in_order:
-        if latest_end is not None and span.start - latest_end < pause:
+    # Of all the blocks so far, not just the last one: a long block can cover several.
+    latest_end = latest_movable_end = datetime.min.replace(tzinfo=UTC)
+    for index, block in in_order:
+        before = latest_movable_end if block in fixed else latest_end
+        if block.span.start - before < pause:
             problems.append(
                 Problem(index, f"must start at least {rules.break_minutes} minutes after a block")
             )
-        latest_end = max(latest_end or span.end, span.end)
+        latest_end = max(latest_end, block.span.end)
+        if block not in fixed:
+            latest_movable_end = max(latest_movable_end, block.span.end)
     return problems

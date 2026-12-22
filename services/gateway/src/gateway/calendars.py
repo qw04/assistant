@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
@@ -20,7 +19,6 @@ from assistant_planner.calendars import (
 )
 from gateway.auth import Owner
 from gateway.schemas import CalendarLinkIn, CalendarName, CalendarOut
-from gateway.settings import Settings
 
 router = APIRouter(prefix="/calendars", tags=["calendars"])
 
@@ -113,9 +111,7 @@ async def replace_file(
     try:
         with _refusing_unreadable("body"):
             return CalendarOut.of(
-                await calendars.replace_file(
-                    owner, calendar_id, content, _zone(request), _now(request)
-                )
+                await calendars.replace_file(owner, calendar_id, content, _now(request))
             )
     except CalendarNotFoundError:
         raise _not_found() from None
@@ -164,7 +160,7 @@ async def _import(
     where = ("body", "link") if isinstance(new.origin, CalendarLink) else ("body",)
     try:
         with _refusing_unreadable(*where):
-            calendar, created = await calendars.add(owner, new, _zone(request), _now(request))
+            calendar, created = await calendars.add(owner, new, _now(request))
     except CalendarIdConflictError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "id was already used for a different calendar"
@@ -185,11 +181,6 @@ def _refusing_unreadable(*where: str) -> Iterator[None]:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             [{"type": "calendar", "loc": where, "msg": str(error)}],
         ) from None
-
-
-def _zone(request: Request) -> ZoneInfo:
-    settings: Settings = request.app.state.settings
-    return ZoneInfo(settings.owner_timezone)
 
 
 def _now(request: Request) -> datetime:

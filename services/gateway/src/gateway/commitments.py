@@ -10,7 +10,6 @@ from assistant_planner.commitments import NewCommitment
 from assistant_planner.rules import Span
 from gateway.auth import Owner
 from gateway.schemas import CommitmentIn, CommitmentOut
-from gateway.settings import Settings
 
 router = APIRouter(prefix="/commitments", tags=["commitments"])
 
@@ -32,7 +31,6 @@ async def create_commitment(
     body: CommitmentIn,
     owner: Owner,
     commitments: Commitments,
-    request: Request,
     response: Response,
 ) -> CommitmentOut:
     """Add something fixed that plans must work around, once or every week.
@@ -40,12 +38,10 @@ async def create_commitment(
     No plan is changed. If it lands on a block, that day's plan says it is out
     of date and which block clashes.
     """
-    settings: Settings = request.app.state.settings
     new = NewCommitment(
         id=body.id or uuid4(),
         title=body.title,
         span=Span(body.starts_at, body.ends_at),
-        timezone=settings.owner_timezone,
         repeats=body.repeats,
     )
     try:
