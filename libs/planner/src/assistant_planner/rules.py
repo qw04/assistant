@@ -1,7 +1,7 @@
 """The limits a day plan keeps to."""
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 
@@ -12,6 +12,8 @@ class PlanningRules:
     hours_start: time = time(9, 0)
     hours_end: time = time(21, 0)
     break_minutes: int = 10
+    min_block_minutes: int = 25
+    max_block_minutes: int = 90
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,10 @@ class Span:
 
     start: datetime
     end: datetime
+
+    @property
+    def minutes(self) -> int:
+        return (self.end - self.start) // timedelta(minutes=1)
 
 
 def planning_hours(day: date, rules: PlanningRules, zone: ZoneInfo) -> Span:

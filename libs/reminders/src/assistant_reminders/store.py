@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ARRAY, Uuid, any_, cast, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -37,6 +37,12 @@ class BlockReminder:
     title: str
     due_at: datetime
     timezone: str
+
+
+@dataclass(frozen=True)
+class MatchResult:
+    created: int
+    cancelled: int
 
 
 @dataclass(frozen=True)
@@ -180,8 +186,8 @@ class ReminderStore:
         wanted: Sequence[BlockReminder],
         dropped: Collection[UUID],
         now: datetime,
-    ) -> tuple[int, int]:
-        """Bring block reminders into line with the plan. Returns how many it made and cancelled.
+    ) -> MatchResult:
+        """Bring block reminders into line with the plan.
 
         Safe to repeat: a block that ever had a reminder keeps that one, even if
         the owner has snoozed, completed or cancelled it. Open reminders of
@@ -210,7 +216,7 @@ class ReminderStore:
                     select(ReminderRow)
                     .where(
                         ReminderRow.user_id == user_id,
-                        ReminderRow.block_id.in_(dropped),
+                        ReminderRow.block_id == any_(cast([*dropped], ARRAY(Uuid))),
                         ReminderRow.status.in_(lifecycle.OPEN_STATUSES),
                     )
                     .order_by(ReminderRow.id)
@@ -220,7 +226,7 @@ class ReminderStore:
             for row in stale:
                 row.status = lifecycle.cancel(row.status)
                 session.add(_history_row(row, HistoryAction.CANCELLED, now))
-            return created, len(stale)
+            return MatchResult(created=created, cancelled=len(stale))
 
     async def history(self, user_id: str, reminder_id: UUID) -> Sequence[HistoryRecord]:
         """Everything that happened to a reminder, oldest first."""

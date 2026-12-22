@@ -1,8 +1,12 @@
 # Day plans are submitted, and who makes them is left open
 
-The owner wants a language model to do the planning, but which model, where it runs and what starts it are not decided, and nothing here should decide them by accident. So the backend makes no plan of its own. It offers one operation, `PUT /day-plans/{day}`, that takes the whole plan for a day, checks it, and saves it as the next version. A model can use it as a tool call; so can any other client. This replaces ADR 0006, and the fixed placing rules are removed.
+The owner wants a language model to plan the day later, but which model, where it runs and what starts it are not decided, and nothing here should decide them by accident. So the structure for daily planning exists with an empty slot where the planning goes. This replaces ADR 0006, and the fixed placing rules are removed.
 
-The checks do not trust the caller: blocks stay inside planning hours, keep a break apart, don't start in the past, belong to real tasks and don't exceed the time a task needs, and a block that has started can't change. Every problem is reported at once and nothing is saved, so the caller can correct the plan and try again.
+- `GET /day-plans/{day}/inputs` gives everything needed to plan a day.
+- `PUT /day-plans/{day}` takes the whole plan, checks it and saves it as the next version. A model can use it as a tool call; so can any other client.
+- `POST /day-plans/{day}/plan` calls the code plugged into the slot (`day_planner` in `gateway.app.create_app`) with those inputs, and submits the plan it returns: data in the same format as the `PUT`, checked the same way. If that code fails, or its plan is refused, the current plan stays. The slot is empty, so for now this answers 503.
+
+The checks do not trust the caller, plugged in or not: blocks keep to planning hours, breaks and block lengths, don't start in the past and belong to real tasks, and a block that has started can't change. Every problem is reported at once and nothing is saved, so the caller can correct the plan and try again. A task may get more time than its duration, because a missed or overrun task needs another block.
 
 ## Considered Options
 
@@ -13,4 +17,4 @@ The checks do not trust the caller: blocks stay inside planning hours, keep a br
 
 - A task waits without a time until a submitted plan includes it.
 - The caller sends the version it worked from. If the day has changed since, the plan is refused, so an old view can't undo a newer plan. Sending the current plan again changes nothing.
-- Still open: the model, its provider, where it runs, what it is told, and when planning happens.
+- Still open: the model, its provider, where it runs, what it is told, and when planning happens. Nothing calls the slot on a timer.

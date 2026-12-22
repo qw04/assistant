@@ -4,21 +4,32 @@
 fix them all in one go.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from itertools import pairwise
 from uuid import UUID
 
 from assistant_planner.rules import PlanningRules, Span
 
-_MINUTE = timedelta(minutes=1)
+
+@dataclass(frozen=True)
+class PlannedBlock:
+    """A task's time in a day, whether saved already or only proposed."""
+
+    task_id: UUID
+    span: Span
 
 
 @dataclass(frozen=True)
-class ProposedBlock:
-    task_id: UUID
-    span: Span
+class TaskNeeds:
+    """How long a task takes, and how much of that no other day has."""
+
+    minutes: int
+    unplanned_minutes: int
+
+    def shortest_block(self, rules: PlanningRules) -> int:
+        """Usually the rules' shortest, but a small task or remainder fits a block of its own."""
+        return min(rules.min_block_minutes, self.unplanned_minutes or self.minutes)
 
 
 @dataclass(frozen=True)
@@ -30,9 +41,9 @@ class Problem:
 
 
 def check(
-    proposed: Sequence[ProposedBlock],
-    started: Sequence[ProposedBlock],
-    minutes_left: Mapping[UUID, int],
+    proposed: Sequence[PlannedBlock],
+    started: Sequence[PlannedBlock],
+    tasks: Mapping[UUID, TaskNeeds],
     hours: Span,
     rules: PlanningRules,
     now: datetime,
@@ -40,48 +51,61 @@ def check(
     """Everything wrong with `proposed` as the whole plan for one day.
 
     `started` are the day's blocks that have begun: they must all be there,
-    unchanged. `minutes_left` holds each of the owner's tasks, with the time it
-    still needs once its blocks on other days are counted.
+    unchanged. `tasks` holds every task the owner has.
     """
     problems = [
         Problem(None, f"the block that started at {block.span.start.isoformat()} must stay")
         for block in started
         if block not in proposed
     ]
-    asked: dict[UUID, int] = {}
     for index, block in enumerate(proposed):
-        start, end = block.span.start, block.span.end
-        if end <= start:
-            problems.append(Problem(index, "must end after it starts"))
-            continue
-        if start.second or start.microsecond or (end - start) % _MINUTE:
-            problems.append(Problem(index, "must start and end on a whole minute"))
-        if block.task_id not in minutes_left:
-            problems.append(Problem(index, "task_id is not one of your tasks"))
-        else:
-            asked[block.task_id] = asked.get(block.task_id, 0) + (end - start) // _MINUTE
-        if block in started:
-            continue
-        if start < now:
-            problems.append(Problem(index, "must not start in the past"))
-        if start < hours.start or end > hours.end:
-            problems.append(
-                Problem(
-                    index,
-                    "must be inside planning hours, "
-                    f"{hours.start.isoformat()} to {hours.end.isoformat()}",
-                )
-            )
-    problems += [
-        Problem(None, f"task {task_id} gets {minutes} minutes but needs {minutes_left[task_id]}")
-        for task_id, minutes in asked.items()
-        if minutes > minutes_left[task_id]
-    ]
-    in_order = sorted(enumerate(proposed), key=lambda item: item[1].span.start)
+        if block not in started:
+            problems += [
+                Problem(index, message)
+                for message in _block_problems(block, tasks.get(block.task_id), hours, rules, now)
+            ]
+    return problems + _spacing_problems(proposed, rules)
+
+
+def _block_problems(
+    block: PlannedBlock,
+    task: TaskNeeds | None,
+    hours: Span,
+    rules: PlanningRules,
+    now: datetime,
+) -> Iterator[str]:
+    span = block.span
+    if task is None:
+        yield "task_id is not one of your tasks"
+    if span.end <= span.start:
+        yield "must end after it starts"
+        return
+    if any(t.second or t.microsecond for t in (span.start, span.end)):
+        yield "must start and end on a whole minute"
+    if span.start < now:
+        yield "must not start in the past"
+    if span.start < hours.start or span.end > hours.end:
+        yield (
+            f"must be inside planning hours, {hours.start.isoformat()} to {hours.end.isoformat()}"
+        )
+    if span.minutes > rules.max_block_minutes:
+        yield f"must be at most {rules.max_block_minutes} minutes long"
+    if task is not None and span.minutes < task.shortest_block(rules):
+        yield f"must be at least {task.shortest_block(rules)} minutes long"
+
+
+def _spacing_problems(proposed: Sequence[PlannedBlock], rules: PlanningRules) -> list[Problem]:
     pause = timedelta(minutes=rules.break_minutes)
-    for (_, earlier), (index, later) in pairwise(in_order):
-        if later.span.start < earlier.span.end + pause:
+    in_order = sorted(
+        ((i, b.span) for i, b in enumerate(proposed) if b.span.start < b.span.end),
+        key=lambda item: item[1].start,
+    )
+    problems: list[Problem] = []
+    latest_end: datetime | None = None  # not just the neighbour's: a long block can cover several
+    for index, span in in_order:
+        if latest_end is not None and span.start - latest_end < pause:
             problems.append(
                 Problem(index, f"must start at least {rules.break_minutes} minutes after a block")
             )
+        latest_end = max(latest_end or span.end, span.end)
     return problems

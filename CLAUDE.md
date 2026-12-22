@@ -2,7 +2,7 @@
 
 Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 
-Personal assistant: journal entries become tasks, a planner gives them time in the day, and reminders fire. Design and build order: the whole-project plan (https://claude.ai/artifact/WdTDMKUgec8q39HnTC1DP8). DevOps practices: the DevOps guide, Parts 14–15 (https://claude.ai/artifact/1eGtVosCZWr9htiQ56oqkF); where the two differ on order, the plan wins.
+Personal assistant: journal entries become tasks, submitted day plans give them time, and reminders fire. Design and build order: the whole-project plan (https://claude.ai/artifact/WdTDMKUgec8q39HnTC1DP8). DevOps practices: the DevOps guide, Parts 14–15 (https://claude.ai/artifact/1eGtVosCZWr9htiQ56oqkF); where the two differ on order, the plan wins.
 
 The owner approves tickets and merges. Between those, build, test, review and open one pull request per ticket without asking. Work outside an approved ticket, anything that costs money and anything that touches live data needs asking first.
 
@@ -51,7 +51,7 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 
 - Each deployable is a folder in `services/`; shared code is a library in `libs/`. Services never import from each other (docs/adr/0001).
 - Each domain library owns one Postgres schema and is the only code that touches it (docs/adr/0002).
-- `services/scheduler` only fires due reminders; deciding when tasks happen belongs to the planner (docs/adr/0005).
+- `services/scheduler` only fires due reminders; when tasks happen comes from the day plans the planner keeps (docs/adr/0005). Nothing in the backend makes those plans: they are submitted and checked, and no model or agent is chosen yet, so assume none (docs/adr/0007).
 - Every reminder state change goes through `assistant_reminders.lifecycle`; the rules are model-checked in `docs/models/reminder-lifecycle/`.
 - Events live in `libs/events`, carry `type`, `version` and a deterministic `event_id`, and change only by adding a new version.
 

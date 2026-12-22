@@ -12,6 +12,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_planner.store import PlannerStore
+from gateway.app import create_app
+from gateway.schemas import PlanningInputsOut
+from gateway.settings import Settings
 
 SATURDAY = "/day-plans/2027-01-09"
 SUNDAY = "/day-plans/2027-01-10"
@@ -40,7 +43,8 @@ def block(task: dict[str, Any], start: str, end: str) -> dict[str, str]:
 async def submit(
     client: httpx.AsyncClient, base_version: int, *submitted: dict[str, str], path: str = SATURDAY
 ) -> httpx.Response:
-    return await client.put(path, json={"base_version": base_version, "blocks": list(submitted)})
+    body = {"day": path[-10:], "base_version": base_version, "blocks": list(submitted)}
+    return await client.put(path, json=body)
 
 
 async def test_a_new_task_waits_until_a_plan_includes_it(client: httpx.AsyncClient) -> None:
@@ -67,8 +71,6 @@ async def test_a_day_with_nothing_planned_is_empty(client: httpx.AsyncClient) ->
         "version": 0,
         "reason": None,
         "change_number": None,
-        "planning_hours": {"starts_at": "2027-01-09T09:00:00Z", "ends_at": "2027-01-09T21:00:00Z"},
-        "break_minutes": 10,
         "blocks": [],
         "reminders": [],
     }
@@ -245,9 +247,13 @@ async def test_every_problem_is_reported_and_nothing_is_saved(client: httpx.Asyn
         block(task, "09:35", "10:05"),
         block(unknown, "20:30", "21:30"),
         block(task, "12:00", "11:00"),
-        {**block(unknown, "14:00", "14:30"), "ends_at": "2027-01-09T14:30:20Z"},
+        {**block(task, "14:00", "14:30"), "ends_at": "2027-01-09T14:30:20Z"},
+        block(task, "15:00", "17:00"),
+        block(task, "15:10", "15:20"),
+        block(task, "16:00", "16:30"),
     )
     assert response.status_code == 422
+    too_close = "must start at least 10 minutes after a block"
     hours = "must be inside planning hours, 2027-01-09T09:00:00+00:00 to 2027-01-09T21:00:00+00:00"
     assert [(p["loc"][2:], p["msg"]) for p in response.json()["detail"]] == [
         ([0], hours),
@@ -255,20 +261,133 @@ async def test_every_problem_is_reported_and_nothing_is_saved(client: httpx.Asyn
         ([2], hours),
         ([3], "must end after it starts"),
         ([4], "must start and end on a whole minute"),
-        ([4], "task_id is not one of your tasks"),
-        ([], f"task {task['id']} gets 90 minutes but needs 60"),
-        ([1], "must start at least 10 minutes after a block"),
+        ([5], "must be at most 90 minutes long"),
+        ([6], "must be at least 25 minutes long"),
+        ([1], too_close),
+        ([6], too_close),
+        ([7], too_close),  # a clash with block 5, though block 6 is nearer
     ]
     assert (await client.get(SATURDAY)).json()["version"] == 0
 
 
-async def test_time_on_other_days_counts_towards_a_task(client: httpx.AsyncClient) -> None:
-    task = await add(client, "Write essay", 90)
+def on_sunday(saturday: dict[str, str]) -> dict[str, str]:
+    return {key: value.replace("-09T", "-10T") for key, value in saturday.items()}
+
+
+async def test_a_short_block_is_fine_when_the_task_has_no_more_left(
+    client: httpx.AsyncClient,
+) -> None:
+    task = await add(client, "Write essay", 70)
     assert (await submit(client, 0, block(task, "09:00", "10:00"))).status_code == 200
-    sunday = {k: v.replace("-09T", "-10T") for k, v in block(task, "09:00", "10:00").items()}
-    refused = await submit(client, 0, sunday, path=SUNDAY)
-    assert refused.status_code == 422
-    assert refused.json()["detail"][0]["msg"].endswith("gets 60 minutes but needs 30")
+    left = on_sunday(block(task, "09:00", "09:10"))
+    assert (await submit(client, 0, left, path=SUNDAY)).status_code == 200
+
+
+async def test_a_missed_task_can_be_planned_again(client: httpx.AsyncClient, clock: Any) -> None:
+    task = await add(client, "Practise scales", 60)
+    await submit(client, 0, block(task, "09:00", "10:00"))
+    clock.now = datetime(2027, 1, 10, 6, 0, tzinfo=UTC)
+    again = await submit(client, 0, on_sunday(block(task, "09:00", "10:00")), path=SUNDAY)
+    assert again.status_code == 200
+    assert (await client.get(f"/tasks/{task['id']}")).json()["unplanned_minutes"] == 0
+
+
+async def test_everything_needed_to_plan_a_day_is_read_in_one_step(
+    client: httpx.AsyncClient,
+) -> None:
+    planned = await add(client, "Practise scales", 60)
+    waiting = await add(client, "Tidy desk", 30)
+    await submit(client, 0, block(planned, "09:00", "10:00"))
+    await client.post("/reminders", json={"title": "Bins out", "due_at": "2027-01-09T19:00:00Z"})
+
+    inputs = (await client.get(f"{SATURDAY}/inputs")).json()
+    assert inputs["current"] == (await client.get(SATURDAY)).json()
+    assert [r["title"] for r in inputs["current"]["reminders"]] == ["Bins out"]
+    assert inputs["waiting_tasks"] == [waiting]
+    assert inputs["rules"] == {
+        "hours_start": "2027-01-09T09:00:00Z",
+        "hours_end": "2027-01-09T21:00:00Z",
+        "break_minutes": 10,
+        "min_block_minutes": 25,
+        "max_block_minutes": 90,
+    }
+
+
+async def test_with_nothing_plugged_in_no_day_can_be_planned_for_you(
+    client: httpx.AsyncClient,
+) -> None:
+    await add(client, "Practise scales", 60)
+    response = await client.post(f"{SATURDAY}/plan")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "nothing is set up to plan days yet"
+    assert (await client.get(SATURDAY)).json()["version"] == 0
+
+
+async def test_plugged_in_code_plans_the_day(
+    client: httpx.AsyncClient, engine: AsyncEngine, settings: Settings, clock: Any
+) -> None:
+    await add(client, "Practise scales", 60)
+
+    async def stand_in(inputs: PlanningInputsOut) -> object:
+        [task] = inputs.waiting_tasks
+        return {
+            "day": inputs.current.day,
+            "base_version": inputs.current.version,
+            "blocks": [block({"id": str(task.id)}, "14:00", "15:00")],
+        }
+
+    app = create_app(settings, engine=engine, planner_clock=clock, day_planner=stand_in)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=client.headers
+    ) as plugged:
+        response = await plugged.post(f"{SATURDAY}/plan")
+    assert response.status_code == 200, response.text
+    assert response.json() == (await client.get(SATURDAY)).json()
+    assert await blocks(client, SATURDAY) == [("Practise scales", "14:00", "15:00")]
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "loc"),
+    [
+        (ConnectionError("no answer"), 502, None),
+        ("a nice day out", 422, ["body"]),
+        ({"day": "2027-01-09", "blocks": []}, 422, ["body", "base_version"]),
+        ({"day": "2027-01-10", "base_version": 1, "blocks": []}, 422, ["body", "day"]),
+        (
+            {
+                "day": "2027-01-09",
+                "base_version": 1,
+                "blocks": [block({"id": str(uuid4())}, "05:00", "06:00")],
+            },
+            422,
+            ["body", "blocks", 0],
+        ),
+        ({"day": "2027-01-09", "base_version": 0, "blocks": []}, 409, None),
+    ],
+)
+async def test_planning_code_that_fails_or_errs_leaves_the_plan_alone(
+    client: httpx.AsyncClient,
+    engine: AsyncEngine,
+    settings: Settings,
+    clock: Any,
+    answer: object,
+    status: int,
+    loc: list[str | int] | None,
+) -> None:
+    task = await add(client, "Practise scales", 60)
+    before = (await submit(client, 0, block(task, "09:00", "10:00"))).json()
+
+    app = create_app(
+        settings, engine=engine, planner_clock=clock, day_planner=AsyncMock(side_effect=[answer])
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=client.headers
+    ) as plugged:
+        response = await plugged.post(f"{SATURDAY}/plan")
+    assert response.status_code == status
+    if loc is not None:
+        assert response.json()["detail"][0]["loc"] == loc
+    assert (await client.get(SATURDAY)).json() == before
 
 
 async def test_a_block_that_has_started_cannot_be_changed(
@@ -304,8 +423,8 @@ async def test_quick_reminders_show_in_the_day_and_take_no_time(client: httpx.As
 
 
 async def test_planning_hours_follow_the_clock_change(client: httpx.AsyncClient) -> None:
-    summer = (await client.get("/day-plans/2027-03-28")).json()  # clocks go forward this day
-    assert summer["planning_hours"]["starts_at"] == "2027-03-28T08:00:00Z"
+    summer = (await client.get("/day-plans/2027-03-28/inputs")).json()  # clocks go forward
+    assert summer["rules"]["hours_start"] == "2027-03-28T08:00:00Z"
 
 
 @pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31", "someday"])
@@ -316,16 +435,30 @@ async def test_days_that_cannot_be_planned_are_refused(client: httpx.AsyncClient
 @pytest.mark.parametrize(
     "bad",
     [
-        {"blocks": []},
-        {"base_version": -1, "blocks": []},
-        {"base_version": 0, "blocks": [{"task_id": str(uuid4())}]},
+        {"day": "2027-01-09", "blocks": []},
+        {"day": "2027-01-10", "base_version": 0, "blocks": []},
+        {"base_version": 0, "blocks": []},
+        {"day": "2027-01-09", "base_version": -1, "blocks": []},
+        {"day": "2027-01-09", "base_version": 0, "blocks": [{"task_id": str(uuid4())}]},
         {
+            "day": "2027-01-09",
             "base_version": 0,
             "blocks": [
                 {
                     "task_id": str(uuid4()),
                     "starts_at": "2027-01-09T09:00:00",
                     "ends_at": "2027-01-09T10:00:00",
+                }
+            ],
+        },
+        {
+            "day": "2027-01-09",
+            "base_version": 0,
+            "blocks": [
+                {
+                    "task_id": str(uuid4()),
+                    "starts_at": "0001-01-01T00:00:00+05:00",
+                    "ends_at": "9999-12-31T23:59:00-05:00",
                 }
             ],
         },

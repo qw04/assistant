@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.testing import database_url_for_tests
-from assistant_planner.checking import ProposedBlock
+from assistant_planner.checking import PlannedBlock
 from assistant_planner.rules import Span
 from assistant_planner.store import NewTask, PlannerStore
 from assistant_reminders.lifecycle import ReminderStatus
@@ -38,7 +38,7 @@ async def add_task(plans: PlannerStore, title: str = "Practise scales") -> UUID:
 
 async def submit(plans: PlannerStore, version: int, *blocks: tuple[UUID, datetime]) -> None:
     """Replace the day with hour-long blocks."""
-    proposed = [ProposedBlock(task, Span(s, s + timedelta(hours=1))) for task, s in blocks]
+    proposed = [PlannedBlock(task, Span(s, s + timedelta(hours=1))) for task, s in blocks]
     await plans.submit_day_plan(ME, SATURDAY, version, proposed, LONDON, NOW)
 
 
@@ -183,7 +183,7 @@ async def test_the_service_starts_syncs_and_reports_health(
     task = await add_task(plans)
     day = datetime.now(LONDON).date() + timedelta(days=2)
     start = datetime.combine(day, time(12), LONDON).astimezone(UTC)
-    block = ProposedBlock(task, Span(start, start + timedelta(hours=1)))
+    block = PlannedBlock(task, Span(start, start + timedelta(hours=1)))
     await plans.submit_day_plan(ME, day, 0, [block], LONDON, datetime.now(UTC))
     app = create_app(Settings(database_url=database_url_for_tests()), engine=engine)
     async with (

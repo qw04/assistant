@@ -38,7 +38,7 @@ class ReminderSync:
         self._timezone = timezone
         self._clock = clock
         self._interval = interval_seconds
-        self._synced_change: int | None = None
+        self._synced_change = 0  # no change has this number, so a new start checks everything
 
     async def tick(self) -> None:
         """Bring reminders into line, unless no plan has changed since last time."""
@@ -47,8 +47,10 @@ class ReminderSync:
         if change == self._synced_change:
             return
         now = self._clock()
-        blocks = await self._planner.blocks_for_reminders(self._owner, now)
-        created, cancelled = await self._reminders.match_blocks(
+        blocks = await self._planner.blocks_for_reminders(
+            self._owner, now, after_change=self._synced_change
+        )
+        result = await self._reminders.match_blocks(
             self._owner,
             wanted=[
                 BlockReminder(b.id, b.title, b.starts_at, self._timezone)
@@ -59,8 +61,8 @@ class ReminderSync:
             now=now,
         )
         self._synced_change = change
-        if created or cancelled:
-            log.info("planner.reminders_synced", created=created, cancelled=cancelled)
+        if result.created or result.cancelled:
+            log.info("planner.reminders_synced", created=result.created, cancelled=result.cancelled)
 
     async def run(self, stop: asyncio.Event) -> None:
         """Tick every interval until `stop` is set. A failed tick is logged and retried."""

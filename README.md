@@ -31,10 +31,10 @@ curl -X POST localhost:8000/tasks \
   -d '{"title": "Practise scales", "duration_minutes": 60}'   # copy the id it returns
 curl -X PUT localhost:8000/day-plans/2027-01-09 \
   -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
-  -d '{"base_version": 0, "blocks": [{"task_id": "<id>", "starts_at": "2027-01-09T10:00:00Z", "ends_at": "2027-01-09T11:00:00Z"}]}'
+  -d '{"day": "2027-01-09", "base_version": 0, "blocks": [{"task_id": "<id>", "starts_at": "2027-01-09T10:00:00Z", "ends_at": "2027-01-09T11:00:00Z"}]}'
 ```
 
-`base_version` is the version you get from `GET /day-plans/2027-01-09`, or 0 if nothing is planned. A plan that breaks a rule is refused with every problem listed.
+`GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the tasks waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
 
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 

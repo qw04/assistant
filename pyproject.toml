@@ -10,6 +10,7 @@ dev = [
     "pytest-cov>=7.0",
     "httpx>=0.29",
     "ruff>=0.17",
+    "hypothesis>=6.177.3",
 ]
 
 [tool.ruff]
@@ -47,6 +48,6 @@ source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/eve
 omit = ["*/migrations/*"]
 
 [tool.coverage.report]
-# Measured 97.32% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
-fail_under = 97.3
+# Measured 97.49% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+fail_under = 97.4
 show_missing = true
