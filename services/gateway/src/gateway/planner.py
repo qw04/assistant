@@ -1,16 +1,25 @@
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 
 from assistant_journal.store import EntryIdConflictError, NewEntry
-from assistant_planner.store import NewTask, PlannerStore, TaskIdConflictError
+from assistant_planner.checking import ProposedBlock
+from assistant_planner.rules import Span, planning_hours
+from assistant_planner.store import (
+    NewTask,
+    PlannerStore,
+    PlanRefusedError,
+    StalePlanError,
+    TaskIdConflictError,
+)
 from gateway.auth import Owner
 from gateway.journal import Journal
-from gateway.schemas import DayPlanOut, TaskIn, TaskOut
+from gateway.reminders import Store as Reminders
+from gateway.schemas import DayPlanIn, DayPlanOut, TaskIn, TaskOut
 from gateway.settings import Settings
 
 router = APIRouter(tags=["planner"])
@@ -25,6 +34,8 @@ def _planner(request: Request) -> PlannerStore:
 
 
 Planner = Annotated[PlannerStore, Depends(_planner)]
+# The first and last days have no midnight on one side in some time zones.
+Day = Annotated[date, Path(gt=date.min, lt=date.max)]
 
 
 @router.post(
@@ -37,17 +48,14 @@ async def create_task(
     owner: Owner,
     planner: Planner,
     journal: Journal,
-    request: Request,
     response: Response,
 ) -> TaskOut:
-    """Add a task and give it time in the day plan.
+    """Add a task. It gets time once a submitted day plan includes it.
 
     Without an `entry_id`, a one-line entry with the task's title is made. The
     entry is saved first and its id comes from the task's id and title, so a
     retry after a crash between the two finishes the job without a second entry.
     """
-    settings: Settings = request.app.state.settings
-    clock: Callable[[], datetime] = request.app.state.planner_clock
     task_id = body.id or uuid4()
     try:
         if body.entry_id is None:
@@ -69,8 +77,6 @@ async def create_task(
                 title=body.title,
                 duration_minutes=body.duration_minutes,
             ),
-            zone=ZoneInfo(settings.owner_timezone),
-            now=clock(),
         )
     except EntryIdConflictError, TaskIdConflictError:
         raise HTTPException(
@@ -96,7 +102,74 @@ async def get_task(task_id: UUID, owner: Owner, planner: Planner) -> TaskOut:
 
 
 @router.get("/day-plans/{day}")
-async def get_day_plan(day: date, owner: Owner, planner: Planner, request: Request) -> DayPlanOut:
+async def get_day_plan(
+    day: Day, owner: Owner, planner: Planner, reminders: Reminders, request: Request
+) -> DayPlanOut:
     """The current plan for a day. A day with nothing planned has version 0 and no blocks."""
     settings: Settings = request.app.state.settings
-    return DayPlanOut.of(day, settings.owner_timezone, await planner.day_plan(owner, day))
+    zone = ZoneInfo(settings.owner_timezone)
+    midnight, next_midnight = (
+        datetime.combine(d, time.min, zone).astimezone(UTC) for d in (day, day + timedelta(days=1))
+    )
+    return DayPlanOut.of(
+        day,
+        settings.owner_timezone,
+        await planner.day_plan(owner, day),
+        planning_hours(day, planner.rules, zone),
+        planner.rules,
+        await reminders.quick_reminders(owner, midnight, next_midnight),
+    )
+
+
+@router.put(
+    "/day-plans/{day}",
+    responses={
+        409: {"description": "The day was planned again since base_version; read it and retry"},
+        422: {"description": "The plan breaks a rule. Every problem is listed; nothing is saved"},
+    },
+)
+async def submit_day_plan(
+    day: Day,
+    body: DayPlanIn,
+    owner: Owner,
+    planner: Planner,
+    reminders: Reminders,
+    request: Request,
+) -> DayPlanOut:
+    """Replace the whole plan for a day with the blocks you send.
+
+    Blocks must be inside planning hours, a break apart, and not in the past. A
+    block that has started must be sent back unchanged. A task can't get more
+    time than it needs. Each block gets a reminder at its start, and the
+    reminders of blocks you leave out are cancelled. Sending the same plan again
+    changes nothing.
+    """
+    settings: Settings = request.app.state.settings
+    clock: Callable[[], datetime] = request.app.state.planner_clock
+    proposed = [
+        ProposedBlock(b.task_id, Span(b.starts_at.astimezone(UTC), b.ends_at.astimezone(UTC)))
+        for b in body.blocks
+    ]
+    try:
+        await planner.submit_day_plan(
+            owner,
+            day,
+            body.base_version,
+            proposed,
+            zone=ZoneInfo(settings.owner_timezone),
+            now=clock(),
+        )
+    except StalePlanError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    except PlanRefusedError as exc:
+        # The same shape as FastAPI's own validation errors.
+        problems = [
+            {
+                "type": "day_plan",
+                "loc": ["body", "blocks"] + ([] if p.index is None else [p.index]),
+                "msg": p.message,
+            }
+            for p in exc.problems
+        ]
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problems) from None
+    return await get_day_plan(day, owner, planner, reminders, request)

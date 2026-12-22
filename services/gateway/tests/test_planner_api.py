@@ -1,7 +1,7 @@
-"""Adding tasks and reading day plans, as a client does."""
+"""Adding tasks, and submitting and reading day plans, as a client does."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -32,18 +32,30 @@ async def blocks(client: httpx.AsyncClient, path: str) -> list[tuple[str, str, s
     return [(b["title"], b["starts_at"][11:16], b["ends_at"][11:16]) for b in plan["blocks"]]
 
 
-async def test_a_new_task_appears_in_the_day_plan(client: httpx.AsyncClient) -> None:
-    task = await add(client, "Practise scales", 60)
-    assert task["unplanned_minutes"] == 0
+def block(task: dict[str, Any], start: str, end: str) -> dict[str, str]:
+    day = "2027-01-09T"
+    return {"task_id": task["id"], "starts_at": f"{day}{start}:00Z", "ends_at": f"{day}{end}:00Z"}
 
-    plan = (await client.get(SATURDAY)).json()
-    [block] = plan["blocks"]
-    assert block["task_id"] == task["id"]
-    assert block["title"] == "Practise scales"
-    assert block["starts_at"] == "2027-01-09T09:00:00Z"
-    assert block["ends_at"] == "2027-01-09T10:00:00Z"
+
+async def submit(
+    client: httpx.AsyncClient, base_version: int, *submitted: dict[str, str], path: str = SATURDAY
+) -> httpx.Response:
+    return await client.put(path, json={"base_version": base_version, "blocks": list(submitted)})
+
+
+async def test_a_new_task_waits_until_a_plan_includes_it(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Practise scales", 60)
+    assert task["unplanned_minutes"] == 60
+    assert await blocks(client, SATURDAY) == []
+
+    plan = (await submit(client, 0, block(task, "09:00", "10:00"))).json()
+    [planned] = plan["blocks"]
+    assert (planned["task_id"], planned["title"]) == (task["id"], "Practise scales")
+    assert planned["starts_at"] == "2027-01-09T09:00:00Z"
+    assert planned["ends_at"] == "2027-01-09T10:00:00Z"
     assert (plan["day"], plan["timezone"]) == ("2027-01-09", "Europe/London")
-    assert (plan["version"], plan["reason"]) == (1, "task_added")
+    assert (plan["version"], plan["reason"]) == (1, "submitted")
+    assert (await client.get(f"/tasks/{task['id']}")).json()["unplanned_minutes"] == 0
 
 
 async def test_a_day_with_nothing_planned_is_empty(client: httpx.AsyncClient) -> None:
@@ -55,53 +67,11 @@ async def test_a_day_with_nothing_planned_is_empty(client: httpx.AsyncClient) ->
         "version": 0,
         "reason": None,
         "change_number": None,
+        "planning_hours": {"starts_at": "2027-01-09T09:00:00Z", "ends_at": "2027-01-09T21:00:00Z"},
+        "break_minutes": 10,
         "blocks": [],
+        "reminders": [],
     }
-
-
-async def test_a_new_task_leaves_earlier_blocks_alone(client: httpx.AsyncClient) -> None:
-    await add(client, "Practise scales", 60)
-    before = (await client.get(SATURDAY)).json()
-    await add(client, "Tidy desk", 30)
-
-    after = (await client.get(SATURDAY)).json()
-    assert after["blocks"][0] == before["blocks"][0]  # same id, same time
-    assert await blocks(client, SATURDAY) == [
-        ("Practise scales", "09:00", "10:00"),
-        ("Tidy desk", "10:10", "10:40"),
-    ]
-    assert after["version"] == 2
-
-
-async def test_a_long_task_runs_over_into_the_next_day(client: httpx.AsyncClient) -> None:
-    task = await add(client, "Write essay", 7 * 90 + 60)
-    assert len(await blocks(client, SATURDAY)) == 7
-    assert await blocks(client, SUNDAY) == [("Write essay", "09:00", "10:00")]
-    assert task["unplanned_minutes"] == 0
-
-
-async def test_time_that_does_not_fit_is_reported_and_planned_later(
-    client: httpx.AsyncClient, clock: Any
-) -> None:
-    task = await add(client, "Learn sonata", 7 * 7 * 90 + 60)
-    assert task["unplanned_minutes"] == 60
-
-    clock.now += timedelta(days=1)  # one more day comes into view
-    await add(client, "Tidy desk", 30)
-    assert (await client.get(f"/tasks/{task['id']}")).json()["unplanned_minutes"] == 0
-    assert await blocks(client, "/day-plans/2027-01-16") == [
-        ("Learn sonata", "09:00", "10:00"),
-        ("Tidy desk", "10:10", "10:40"),
-    ]
-
-
-async def test_a_block_that_just_ended_still_gets_its_break(
-    client: httpx.AsyncClient, clock: Any
-) -> None:
-    await add(client, "Practise scales", 60)
-    clock.now = datetime(2027, 1, 9, 10, 2, tzinfo=UTC)
-    await add(client, "Tidy desk", 30)
-    assert (await blocks(client, SATURDAY))[1] == ("Tidy desk", "10:10", "10:40")
 
 
 async def test_every_task_links_to_an_entry(client: httpx.AsyncClient) -> None:
@@ -123,12 +93,11 @@ async def test_every_task_links_to_an_entry(client: httpx.AsyncClient) -> None:
 async def test_retrying_with_the_same_id_changes_nothing(client: httpx.AsyncClient) -> None:
     body = {"id": str(uuid4()), "title": "Practise scales", "duration_minutes": 60}
     first = await client.post("/tasks", json=body)
-    plan = (await client.get(SATURDAY)).json()
     second = await client.post("/tasks", json=body)
     assert (first.status_code, second.status_code) == (201, 200)
     assert first.json()["id"] == body["id"]
     assert second.json() == first.json()
-    assert (await client.get(SATURDAY)).json() == plan
+    assert len((await client.get("/tasks")).json()) == 1
 
     for changed in ({"title": "Other"}, {"duration_minutes": 61}):
         assert (await client.post("/tasks", json=body | changed)).status_code == 409
@@ -176,21 +145,14 @@ async def test_records_carry_a_change_number_and_a_deleted_marker(
 ) -> None:
     first = await add(client, "Practise scales", 60)
     second = await add(client, "Tidy desk", 30)
-    plan = (await client.get(SATURDAY)).json()
+    plan = (await submit(client, 0, block(first, "09:00", "10:00"))).json()
+    dropped = (await submit(client, 1)).json()
     entry = (await client.get(f"/entries/{first['entry_id']}")).json()
     assert second["change_number"] > first["change_number"] > 0
-    assert plan["change_number"] == second["change_number"]
+    assert dropped["change_number"] > plan["change_number"] > second["change_number"]
     for record in (first, second, entry, *plan["blocks"]):
         assert record["change_number"] > 0
         assert record["deleted_at"] is None
-
-
-async def test_tasks_added_at_once_do_not_overlap(client: httpx.AsyncClient) -> None:
-    await asyncio.gather(*(add(client, f"task {n}", 30) for n in range(5)))
-    plan = (await client.get(SATURDAY)).json()
-    assert plan["version"] == 5
-    starts = [b["starts_at"][11:16] for b in plan["blocks"]]
-    assert starts == ["09:00", "09:40", "10:20", "11:00", "11:40"]
 
 
 @pytest.mark.parametrize(
@@ -216,3 +178,158 @@ async def test_unknown_records_are_404(client: httpx.AsyncClient) -> None:
 @pytest.mark.parametrize("path", ["/tasks", "/entries/x", SATURDAY])
 async def test_the_planner_needs_the_api_token(anon: httpx.AsyncClient, path: str) -> None:
     assert (await anon.get(path)).status_code == 401
+
+
+async def test_a_submitted_plan_replaces_the_day(client: httpx.AsyncClient) -> None:
+    scales = await add(client, "Practise scales", 60)
+    desk = await add(client, "Tidy desk", 30)
+    before = (
+        await submit(client, 0, block(scales, "09:00", "10:00"), block(desk, "10:10", "10:40"))
+    ).json()
+
+    response = await submit(
+        client, 1, block(scales, "18:00", "19:00"), block(desk, "10:10", "10:40")
+    )
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert (plan["version"], plan["reason"]) == (2, "submitted")
+    assert await blocks(client, SATURDAY) == [
+        ("Tidy desk", "10:10", "10:40"),
+        ("Practise scales", "18:00", "19:00"),
+    ]
+    assert plan["blocks"][0]["id"] == before["blocks"][1]["id"]  # it stayed put
+    assert plan["blocks"][1]["id"] != before["blocks"][0]["id"]  # a moved block is a new block
+
+
+async def test_leaving_a_task_out_leaves_its_time_unplanned(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Practise scales", 60)
+    await submit(client, 0, block(task, "09:00", "10:00"))
+    assert (await submit(client, 1)).json()["blocks"] == []
+    assert (await client.get(f"/tasks/{task['id']}")).json()["unplanned_minutes"] == 60
+
+
+async def test_submitting_the_same_plan_again_changes_nothing(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Practise scales", 60)
+    moved = block(task, "18:00", "19:00")
+    first = await submit(client, 0, moved)
+    again = await submit(client, 0, moved)
+    assert again.status_code == 200
+    assert again.json() == first.json()
+
+
+async def test_a_plan_made_from_an_old_version_is_refused(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Practise scales", 60)
+    await submit(client, 0, block(task, "09:00", "10:00"))
+    stale = await submit(client, 0, block(task, "18:00", "19:00"))
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == "the day plan is now at version 1"
+    assert await blocks(client, SATURDAY) == [("Practise scales", "09:00", "10:00")]
+
+
+async def test_two_plans_submitted_at_once_cannot_both_be_saved(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Practise scales", 60)
+    answers = await asyncio.gather(
+        submit(client, 0, block(task, "18:00", "19:00")),
+        submit(client, 0, block(task, "19:00", "20:00")),
+    )
+    assert sorted(a.status_code for a in answers) == [200, 409]
+
+
+async def test_every_problem_is_reported_and_nothing_is_saved(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Practise scales", 60)
+    unknown = {"id": str(uuid4())}
+    response = await submit(
+        client,
+        0,
+        block(task, "08:30", "09:30"),
+        block(task, "09:35", "10:05"),
+        block(unknown, "20:30", "21:30"),
+        block(task, "12:00", "11:00"),
+        {**block(unknown, "14:00", "14:30"), "ends_at": "2027-01-09T14:30:20Z"},
+    )
+    assert response.status_code == 422
+    hours = "must be inside planning hours, 2027-01-09T09:00:00+00:00 to 2027-01-09T21:00:00+00:00"
+    assert [(p["loc"][2:], p["msg"]) for p in response.json()["detail"]] == [
+        ([0], hours),
+        ([2], "task_id is not one of your tasks"),
+        ([2], hours),
+        ([3], "must end after it starts"),
+        ([4], "must start and end on a whole minute"),
+        ([4], "task_id is not one of your tasks"),
+        ([], f"task {task['id']} gets 90 minutes but needs 60"),
+        ([1], "must start at least 10 minutes after a block"),
+    ]
+    assert (await client.get(SATURDAY)).json()["version"] == 0
+
+
+async def test_time_on_other_days_counts_towards_a_task(client: httpx.AsyncClient) -> None:
+    task = await add(client, "Write essay", 90)
+    assert (await submit(client, 0, block(task, "09:00", "10:00"))).status_code == 200
+    sunday = {k: v.replace("-09T", "-10T") for k, v in block(task, "09:00", "10:00").items()}
+    refused = await submit(client, 0, sunday, path=SUNDAY)
+    assert refused.status_code == 422
+    assert refused.json()["detail"][0]["msg"].endswith("gets 60 minutes but needs 30")
+
+
+async def test_a_block_that_has_started_cannot_be_changed(
+    client: httpx.AsyncClient, clock: Any
+) -> None:
+    scales = await add(client, "Practise scales", 60)
+    desk = await add(client, "Tidy desk", 30)
+    await submit(client, 0, block(scales, "09:00", "10:00"), block(desk, "10:10", "10:40"))
+    clock.now = datetime(2027, 1, 9, 9, 30, tzinfo=UTC)
+    gone = await submit(client, 1, block(desk, "18:00", "18:30"))
+    assert [p["msg"] for p in gone.json()["detail"]] == [
+        "the block that started at 2027-01-09T09:00:00+00:00 must stay"
+    ]
+    past = await submit(client, 1, block(scales, "09:00", "10:00"), block(desk, "09:20", "09:30"))
+    assert "must not start in the past" in [p["msg"] for p in past.json()["detail"]]
+    kept = await submit(client, 1, block(scales, "09:00", "10:00"), block(desk, "18:00", "18:30"))
+    assert kept.status_code == 200
+
+
+async def test_quick_reminders_show_in_the_day_and_take_no_time(client: httpx.AsyncClient) -> None:
+    for title, due in [
+        ("Bins out", "2027-01-09T09:30:00Z"),
+        ("Midnight snack", "2027-01-10T00:00:00Z"),  # already Sunday
+        ("Changed my mind", "2027-01-09T12:00:00Z"),
+    ]:
+        made = await client.post("/reminders", json={"title": title, "due_at": due})
+    await client.post(f"/reminders/{made.json()['id']}/cancel")
+    task = await add(client, "Practise scales", 60)
+
+    plan = (await submit(client, 0, block(task, "09:00", "10:00"))).json()
+    assert [(r["title"], r["block_id"]) for r in plan["reminders"]] == [("Bins out", None)]
+    assert len(plan["blocks"]) == 1  # the reminder at 09:30 didn't get in its way
+
+
+async def test_planning_hours_follow_the_clock_change(client: httpx.AsyncClient) -> None:
+    summer = (await client.get("/day-plans/2027-03-28")).json()  # clocks go forward this day
+    assert summer["planning_hours"]["starts_at"] == "2027-03-28T08:00:00Z"
+
+
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31", "someday"])
+async def test_days_that_cannot_be_planned_are_refused(client: httpx.AsyncClient, day: str) -> None:
+    assert (await client.get(f"/day-plans/{day}")).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"blocks": []},
+        {"base_version": -1, "blocks": []},
+        {"base_version": 0, "blocks": [{"task_id": str(uuid4())}]},
+        {
+            "base_version": 0,
+            "blocks": [
+                {
+                    "task_id": str(uuid4()),
+                    "starts_at": "2027-01-09T09:00:00",
+                    "ends_at": "2027-01-09T10:00:00",
+                }
+            ],
+        },
+    ],
+)
+async def test_malformed_plans_are_rejected(client: httpx.AsyncClient, bad: dict[str, Any]) -> None:
+    assert (await client.put(SATURDAY, json=bad)).status_code == 422

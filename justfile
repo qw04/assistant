@@ -3,7 +3,7 @@
 default:
     @just --list
 
-# Start Postgres, run migrations, start gateway and scheduler
+# Start Postgres, run migrations, start the services
 up:
     docker compose up --build
 

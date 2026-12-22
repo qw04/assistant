@@ -12,6 +12,10 @@ _Avoid_: Account, customer
 Something the **Owner** wants to be told about at a **Due time**, with a title and optional notes.
 _Avoid_: Alert, notification, todo. A **Task** takes time; a reminder only happens at a moment.
 
+**Quick reminder**:
+A **Reminder** the **Owner** made directly, not one announcing a **Block**. It shows in the **Day plan** but takes no time.
+_Avoid_: Timed task
+
 **Due time**:
 The moment a **Reminder** should be brought to the **Owner**, stored as an instant and shown in the reminder's time zone.
 _Avoid_: Deadline, alarm time
@@ -41,15 +45,15 @@ A fixed event the **Planner** must work around and never moves, added by the **O
 _Avoid_: Event, meeting, appointment
 
 **Planner**:
-The part of the assistant that decides when each **Task** happens. It sets **Due times**; it does not **Fire** reminders.
+The part of the assistant that keeps tasks and **Day plans**. It checks each submitted plan and sets the **Due times** of its blocks; it does not choose the times itself (ADR 0007) and does not **Fire** reminders.
 _Avoid_: Scheduler (that is the service that fires due reminders)
 
 **Block**:
-A stretch of time in a **Day plan** given to one **Task**. A pinned block is never moved by the **Planner**.
+A stretch of time in a **Day plan** given to one **Task**. Each block has one **Reminder**, due when it starts. A moved block is a new block.
 _Avoid_: Slot, session
 
 **Day plan**:
-The **Blocks** chosen for one day. Every replan makes a new version, so an earlier one can be restored.
+The **Blocks** chosen for one day, submitted as a whole. Every change makes a new version, so an earlier one can be restored.
 _Avoid_: Schedule, agenda
 
 **Check-in**:

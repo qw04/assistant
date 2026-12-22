@@ -1,1 +1,1 @@
-"""The planner domain: tasks, day plans and the rules that place blocks (ADR 0005)."""
+"""The planner domain: tasks, day plans and what a plan must respect (ADR 0005, 0007)."""

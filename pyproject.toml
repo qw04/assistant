@@ -10,7 +10,6 @@ dev = [
     "pytest-cov>=7.0",
     "httpx>=0.29",
     "ruff>=0.17",
-    "hypothesis>=6.177.3",
 ]
 
 [tool.ruff]
@@ -23,7 +22,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["assistant_database", "assistant_journal", "assistant_planner", "assistant_events", "assistant_observability", "assistant_reminders", "gateway", "scheduler"]
+known-first-party = ["assistant_database", "assistant_journal", "assistant_planner", "assistant_events", "assistant_observability", "assistant_reminders", "gateway", "planner", "scheduler"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106"]  # pytest asserts; fake tokens in fixtures
@@ -33,18 +32,18 @@ known-first-party = ["assistant_database", "assistant_journal", "assistant_plann
 python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "libs/database/src:libs/journal/src:libs/planner/src:libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/scheduler/src"
+mypy_path = "libs/database/src:libs/journal/src:libs/planner/src:libs/events/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/planner/src:services/scheduler/src"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/scheduler/tests"]
+testpaths = ["libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
 addopts = "--import-mode=importlib"
 
 [tool.coverage.run]
-source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/scheduler/src"]
+source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/planner/src", "services/scheduler/src"]
 omit = ["*/migrations/*"]
 
 [tool.coverage.report]

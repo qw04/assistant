@@ -9,5 +9,5 @@ The planner decides when tasks happen and the scheduler only fires reminders tha
 
 ## Consequences
 
-- A day plan and its reminders live in different schemas and are not saved together. The plan is saved first, then its reminders are brought into line by a step that is safe to repeat, using the block's id as the idempotency key. A crash between the two is repaired on the next run.
+- A day plan and its reminders live in different schemas and are not saved together. The plan is saved first, then its reminders are brought into line by a step that is safe to repeat, with at most one reminder per block id. `services/planner` runs that step whenever a plan has changed, so a crash between the two is repaired on its next run.
 - A moved block is a new block: its old reminder is cancelled and a new one is created.
