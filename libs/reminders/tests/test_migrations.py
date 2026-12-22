@@ -36,7 +36,7 @@ def _migrate_to_0001(connection: Connection) -> None:
 
 
 async def test_reminders_from_before_history_keep_what_is_known(engine: AsyncEngine) -> None:
-    completed, snoozed = UUID(int=1), UUID(int=2)
+    completed, refired, waiting = UUID(int=1), UUID(int=2), UUID(int=3)
     async with engine.begin() as conn:
         await conn.execute(text("DROP SCHEMA reminders CASCADE"))
         await conn.run_sync(_migrate_to_0001)
@@ -48,10 +48,12 @@ async def test_reminders_from_before_history_keep_what_is_known(engine: AsyncEng
                 VALUES
                     (:completed, 'me', 'fired, then completed', '2027-01-09T09:00Z', 'UTC',
                      'completed', 0, '2027-01-09T09:01Z', '2027-01-08T09:00Z', '2027-01-09T09:30Z'),
-                    (:snoozed, 'me', 'snoozed, then fired', '2027-01-10T09:00Z', 'UTC',
-                     'fired', 1, '2027-01-10T09:01Z', '2027-01-08T09:00Z', '2027-01-10T09:01Z')
+                    (:refired, 'me', 'snoozed, then fired', '2027-01-10T09:00Z', 'UTC',
+                     'fired', 1, '2027-01-10T09:01Z', '2027-01-08T09:00Z', '2027-01-10T09:01Z'),
+                    (:waiting, 'me', 'snoozed, not due yet', '2027-01-11T09:00Z', 'UTC',
+                     'scheduled', 1, NULL, '2027-01-08T09:00Z', '2027-01-10T08:00Z')
             """),
-            {"completed": completed, "snoozed": snoozed},
+            {"completed": completed, "refired": refired, "waiting": waiting},
         )
     await upgrade(engine)
 
@@ -63,4 +65,10 @@ async def test_reminders_from_before_history_keep_what_is_known(engine: AsyncEng
         ("fired", "2027-01-09T09:01:00+00:00"),
         ("completed", "2027-01-09T09:30:00+00:00"),
     ]
-    assert [r.action.value for r in await store.history("me", snoozed)] == ["fired"]
+    assert [r.action.value for r in await store.history("me", refired)] == ["fired"]
+    [snooze] = await store.history("me", waiting)
+    assert (snooze.action.value, snooze.occurred_at.isoformat(), snooze.due_at.isoformat()) == (
+        "snoozed",
+        "2027-01-10T08:00:00+00:00",
+        "2027-01-11T09:00:00+00:00",
+    )

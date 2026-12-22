@@ -113,7 +113,7 @@ class ReminderStore:
             )
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is not None:
-                session.add(_record(row, HistoryAction.CREATED, row.created_at))
+                session.add(_history_row(row, HistoryAction.CREATED, row.created_at))
                 return Reminder.from_row(row), True
             existing = Reminder.from_row(
                 (
@@ -158,16 +158,22 @@ class ReminderStore:
             ]
 
     async def complete(self, user_id: str, reminder_id: UUID, now: datetime) -> Reminder:
-        def apply(row: ReminderRow) -> bool:
-            return _set_status(row, lifecycle.complete)
-
-        return await self._change(user_id, reminder_id, HistoryAction.COMPLETED, now, apply)
+        return await self._change(
+            user_id,
+            reminder_id,
+            HistoryAction.COMPLETED,
+            now,
+            lambda row: _set_status(row, lifecycle.complete),
+        )
 
     async def cancel(self, user_id: str, reminder_id: UUID, now: datetime) -> Reminder:
-        def apply(row: ReminderRow) -> bool:
-            return _set_status(row, lifecycle.cancel)
-
-        return await self._change(user_id, reminder_id, HistoryAction.CANCELLED, now, apply)
+        return await self._change(
+            user_id,
+            reminder_id,
+            HistoryAction.CANCELLED,
+            now,
+            lambda row: _set_status(row, lifecycle.cancel),
+        )
 
     async def snooze(
         self, user_id: str, reminder_id: UUID, until: datetime, now: datetime
@@ -210,7 +216,7 @@ class ReminderStore:
             for row in rows:
                 row.status = lifecycle.fire(row.status)
                 row.fired_at = now
-                session.add(_record(row, HistoryAction.FIRED, now))
+                session.add(_history_row(row, HistoryAction.FIRED, now))
                 await publish(
                     ReminderDue(
                         event_id=ReminderDue.id_for(row.id, row.schedule_version),
@@ -245,7 +251,7 @@ class ReminderStore:
             if row is None:
                 raise ReminderNotFoundError(reminder_id)
             if apply(row):
-                session.add(_record(row, action, now))
+                session.add(_history_row(row, action, now))
             await session.flush()
             await session.refresh(row)
             return Reminder.from_row(row)
@@ -257,5 +263,5 @@ def _set_status(row: ReminderRow, rule: Callable[[ReminderStatus], ReminderStatu
     return row.status is not before
 
 
-def _record(row: ReminderRow, action: HistoryAction, occurred_at: datetime) -> HistoryRow:
+def _history_row(row: ReminderRow, action: HistoryAction, occurred_at: datetime) -> HistoryRow:
     return HistoryRow(reminder_id=row.id, action=action, occurred_at=occurred_at, due_at=row.due_at)

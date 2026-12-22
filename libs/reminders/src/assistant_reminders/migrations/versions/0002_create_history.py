@@ -1,7 +1,8 @@
 """Create the history table and record what is known about existing reminders.
 
-Existing rows keep only their latest state, so earlier snoozes, and the original
-due time of a snoozed reminder, can't be recovered and are left out.
+Existing rows keep only their latest state. For a reminder that was ever snoozed,
+the original due time is lost, so it gets no "created" record; its snoozes are lost
+too, except the latest one if nothing has happened since.
 
 Revision ID: 0002
 Revises: 0001
@@ -54,6 +55,9 @@ def upgrade() -> None:
         FROM (
             SELECT id AS reminder_id, 1 AS step, 'created' AS action, created_at AS occurred_at, due_at
             FROM reminders.reminders WHERE schedule_version = 0
+            UNION ALL
+            SELECT id, 2, 'snoozed', updated_at, due_at
+            FROM reminders.reminders WHERE schedule_version > 0 AND status = 'scheduled'
             UNION ALL
             SELECT id, 2, 'fired', fired_at, due_at
             FROM reminders.reminders WHERE fired_at IS NOT NULL
