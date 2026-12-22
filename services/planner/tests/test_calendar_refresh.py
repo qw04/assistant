@@ -3,7 +3,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -19,12 +18,12 @@ from assistant_planner.calendars import (
 )
 from assistant_planner.commitment_store import CommitmentStore
 from assistant_planner.rules import Span
+from assistant_planner.settings_store import SettingsStore
 from planner.app import create_app
 from planner.loop import CalendarRefresh
 from planner.settings import Settings
 
 ME = "me"
-LONDON = ZoneInfo("Europe/London")
 NOW = datetime(2027, 1, 9, 6, 0, tzinfo=UTC)
 LATER = NOW + timedelta(hours=1)
 LINK = "https://calendar.example.com/private-s3cret/basic.ics"
@@ -73,14 +72,16 @@ def calendars(sessions: async_sessionmaker[AsyncSession], site: Site) -> Calenda
 
 async def add(calendars: CalendarStore, source: bytes | str = LINK) -> UUID:
     origin = CalendarLink(source) if isinstance(source, str) else CalendarFile(source)
-    calendar, _ = await calendars.add(ME, NewCalendar(uuid4(), "Work", origin), LONDON, NOW)
+    calendar, _ = await calendars.add(ME, NewCalendar(uuid4(), "Work", origin), NOW)
     return calendar.id
 
 
-async def refresh(
-    calendars: CalendarStore, now: datetime = LATER, timezone: str = "Europe/London"
-) -> None:
-    await CalendarRefresh(calendars, ME, timezone, clock=lambda: now).tick()
+async def refresh(calendars: CalendarStore, now: datetime = LATER) -> None:
+    await CalendarRefresh(calendars, ME, clock=lambda: now).tick()
+
+
+async def use_zone(sessions: async_sessionmaker[AsyncSession], timezone: str) -> None:
+    await SettingsStore(sessions).change(ME, timezone=timezone, hours={}, rules={}, now=NOW)
 
 
 async def starts(
@@ -178,8 +179,24 @@ async def test_a_file_is_kept_a_year_ahead_and_follows_the_owners_zone(
     assert len(await starts(sessions, then)) == 1
 
     await add(calendars, ics(10, zone=""))
-    await refresh(calendars, NOW + timedelta(days=601), timezone="Asia/Kolkata")
+    await use_zone(sessions, "Asia/Kolkata")
+    await refresh(calendars, NOW + timedelta(days=600, minutes=1))  # no need to wait an hour
     assert {s.time().hour for s in await starts(sessions, then)} == {4}  # 10:00 in India
+
+
+async def test_a_link_that_fails_after_a_change_of_zone_waits_its_hour(
+    calendars: CalendarStore, site: Site, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    site.holds[LINK] = ics(10, zone="")
+    await add(calendars)
+    site.holds[LINK] = CalendarLinkError("the calendar couldn't be reached")
+    await use_zone(sessions, "Asia/Kolkata")
+    for minutes in (1, 2, 60):
+        await refresh(calendars, NOW + timedelta(minutes=minutes))
+    assert (site.visits, await starts(sessions)) == (2, [sunday(10)])
+    site.holds[LINK] = ics(10, zone="")
+    await refresh(calendars, NOW + timedelta(minutes=61))
+    assert await starts(sessions) == [sunday(4, 30)]
 
 
 async def test_a_reading_that_was_overtaken_is_dropped(
@@ -187,13 +204,13 @@ async def test_a_reading_that_was_overtaken_is_dropped(
 ) -> None:
     calendar_id = await add(calendars, ics(10))
     [due] = await calendars.due(ME, LATER)
-    await calendars.replace_file(ME, calendar_id, ics(14), LONDON, LATER)
-    assert await calendars.read_again(due, LONDON, LATER) is None
+    await calendars.replace_file(ME, calendar_id, ics(14), LATER)
+    assert await calendars.read_again(due, LATER) is None
     assert await starts(sessions) == [sunday(14)]
 
     [due] = await calendars.due(ME, LATER + timedelta(hours=1))
     await calendars.delete(ME, calendar_id, LATER)
-    await calendars.read_again(due, LONDON, LATER)
+    await calendars.read_again(due, LATER)
     assert await starts(sessions) == []
 
 
@@ -210,7 +227,7 @@ async def test_the_service_keeps_calendars_fresh(
 ) -> None:
     # The service reads the real clock.
     before = datetime.now(UTC) - timedelta(hours=2)
-    await calendars.add(ME, NewCalendar(uuid4(), "Work", CalendarFile(ics(10))), LONDON, before)
+    await calendars.add(ME, NewCalendar(uuid4(), "Work", CalendarFile(ics(10))), before)
     app = create_app(Settings(database_url=database_url_for_tests()), engine=engine)
     async with app.router.lifespan_context(app):
         for _ in range(500):

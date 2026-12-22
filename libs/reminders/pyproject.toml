@@ -7,7 +7,6 @@ dependencies = [
     "assistant-database",
     "assistant-events",
     "alembic>=1.20",
-    "pydantic>=2.14",
     "sqlalchemy[asyncio]>=2.1",
 ]
 

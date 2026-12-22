@@ -29,7 +29,7 @@ async def test_create_get_and_list(client: httpx.AsyncClient) -> None:
     assert created.status_code == 201
     reminder = created.json()
     assert reminder["status"] == "scheduled"
-    assert reminder["timezone"] == "Europe/London"  # the owner's default
+    assert "timezone" not in reminder  # it is shown in the one the owner has set
     assert created.headers["location"] == f"/reminders/{reminder['id']}"
 
     fetched = await client.get(f"/reminders/{reminder['id']}")
@@ -56,7 +56,7 @@ async def test_create_with_the_same_idempotency_key_returns_the_first(
         body(title=""),
         body(title="x" * 201),
         body(due_at="2027-01-09T09:00:00"),  # no offset: ambiguous
-        body(timezone="Mars/Olympus_Mons"),
+        body(timezone="Asia/Kolkata"),  # a reminder has none of its own
         {"due_at": SOON},
     ],
 )

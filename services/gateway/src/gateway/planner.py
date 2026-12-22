@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
@@ -12,7 +11,8 @@ from pydantic import ValidationError
 from assistant_journal.store import EntryIdConflictError
 from assistant_planner.checking import PlannedBlock
 from assistant_planner.lifecycle import InvalidTaskStepError
-from assistant_planner.rules import Span, planning_hours, whole_day
+from assistant_planner.rules import Span, whole_day
+from assistant_planner.settings_store import SettingsStore
 from assistant_planner.store import (
     BlockNotFoundError,
     BlockNotPlannedError,
@@ -43,7 +43,6 @@ from gateway.schemas import (
     TaskIn,
     TaskOut,
 )
-from gateway.settings import Settings
 
 log = structlog.get_logger()
 router = APIRouter(tags=["planner"])
@@ -180,11 +179,9 @@ async def list_what_needs_attention(
     there from its own day until the next one's. A block counts as planned time even once
     it is over, unless you said that it didn't start.
     """
-    settings: Settings = request.app.state.settings
-    zone = ZoneInfo(settings.owner_timezone)
     return [
         NeedsAttentionOut.of(item)
-        for item in await planner.needs_attention(owner, zone, now=_now(request))
+        for item in await planner.needs_attention(owner, now=_now(request))
     ]
 
 
@@ -248,18 +245,30 @@ async def _day_plan_out(
     day: date,
     owner: str,
     plan: DayPlan | None,
+    planner: Planner,
     commitments: Commitments,
     reminders: Reminders,
     request: Request,
 ) -> DayPlanOut:
     """The day as it stands now: its plan, what is fixed in it, and where they clash."""
-    settings: Settings = request.app.state.settings
-    whole = whole_day(day, ZoneInfo(settings.owner_timezone))
+    owner_settings: SettingsStore = request.app.state.owner_settings
+    settings = await owner_settings.get(owner)
+    whole = whole_day(day, settings.zone)
     fixed = await commitments.during(owner, whole)
     quick = await reminders.quick_reminders(owner, whole.start, whole.end)
     all_day = await commitments.all_day_events(owner, day)
-    clashes = plan.clashes(fixed, _now(request)) if plan else []
-    return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, all_day, clashes, quick)
+    others = await planner.blocks_of_other_days(owner, day)
+    if plan is None:
+        return DayPlanOut.of(day, settings.timezone, None, fixed, all_day, [], [], quick, others)
+    # A change of time zone can have left a block outside its day.
+    near = whole.stretched_over(block.span for block in plan.blocks)
+    clashing = fixed if near == whole else await commitments.during(owner, near)
+    now = _now(request)
+    clashes = plan.clashes(clashing, now)
+    broken = await planner.broken_rules(owner, plan, now)
+    return DayPlanOut.of(
+        day, settings.timezone, plan, fixed, all_day, clashes, broken, quick, others
+    )
 
 
 @router.get("/day-plans/{day}")
@@ -273,7 +282,7 @@ async def get_day_plan(
 ) -> DayPlanOut:
     """The current plan for a day. A day with nothing planned has version 0 and no blocks."""
     plan = await planner.day_plan(owner, day)
-    return await _day_plan_out(day, owner, plan, commitments, reminders, request)
+    return await _day_plan_out(day, owner, plan, planner, commitments, reminders, request)
 
 
 @router.get("/day-plans/{day}/inputs")
@@ -291,8 +300,8 @@ async def get_planning_inputs(
     and the rules. A task that a repeating one added waits from its own day until the
     next one's.
     """
-    settings: Settings = request.app.state.settings
-    hours = planning_hours(day, planner.rules, ZoneInfo(settings.owner_timezone))
+    owner_settings: SettingsStore = request.app.state.owner_settings
+    settings = await owner_settings.get(owner)
     current = await get_day_plan(day, owner, planner, commitments, reminders, request)
     planned = {block.task_id for block in current.blocks}
     tasks = await planner.list_tasks(owner)
@@ -300,7 +309,7 @@ async def get_planning_inputs(
         current=current,
         planned_tasks=[TaskOut.of(task) for task in tasks if task.id in planned],
         waiting_tasks=[TaskOut.of(task) for task in tasks if task.waits_on(day)],
-        rules=PlanningRulesOut.of(hours, planner.rules),
+        rules=PlanningRulesOut.of(settings.on(day)),
     )
 
 
@@ -326,14 +335,12 @@ async def submit_day_plan(
     """
     if body.day != day:
         raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
-    settings: Settings = request.app.state.settings
     try:
         plan = await planner.submit_day_plan(
             owner,
             day,
             body.base_version,
             [PlannedBlock(b.task_id, Span(b.starts_at, b.ends_at)) for b in body.blocks],
-            zone=ZoneInfo(settings.owner_timezone),
             now=_now(request),
         )
     except StalePlanError as exc:
@@ -348,7 +355,7 @@ async def submit_day_plan(
             for p in exc.problems
         ]
         raise _refused(problems) from None
-    return await _day_plan_out(day, owner, plan, commitments, reminders, request)
+    return await _day_plan_out(day, owner, plan, planner, commitments, reminders, request)
 
 
 @router.get("/day-plans/{day}/versions")
@@ -378,14 +385,12 @@ async def restore_day_plan(
     stay as they are, and a block whose start has passed doesn't come back. The
     result must pass the same checks as a submitted plan.
     """
-    settings: Settings = request.app.state.settings
     try:
         plan = await planner.restore_day_plan(
             owner,
             day,
             body.version,
             body.base_version,
-            zone=ZoneInfo(settings.owner_timezone),
             now=_now(request),
         )
     except VersionNotFoundError as exc:
@@ -405,7 +410,7 @@ async def restore_day_plan(
                 for p in exc.problems
             ]
         ) from None
-    return await _day_plan_out(day, owner, plan, commitments, reminders, request)
+    return await _day_plan_out(day, owner, plan, planner, commitments, reminders, request)
 
 
 @router.post(

@@ -27,4 +27,4 @@ Regenerate with the project's `statechart` skill:
   --view docs/models/day-plan/view.mjs --out /tmp/day-plan-chart
 ```
 
-The model leaves out the checks on block times, clashing commitments, and the later block that an overrun reaches. The chart hides clients reading the plan.
+The model leaves out the checks on block times, changed settings, clashing commitments, and the later block that an overrun reaches. The chart hides clients reading the plan.

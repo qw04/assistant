@@ -176,7 +176,6 @@ dependencies = [
     { name = "alembic" },
     { name = "assistant-database" },
     { name = "assistant-events" },
-    { name = "pydantic" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
@@ -185,7 +184,6 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20" },
     { name = "assistant-database", editable = "libs/database" },
     { name = "assistant-events", editable = "libs/events" },
-    { name = "pydantic", specifier = ">=2.14" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1" },
 ]
 

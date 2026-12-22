@@ -17,7 +17,7 @@ A **Reminder** the **Owner** made directly, not one announcing a **Block**. It s
 _Avoid_: Timed task
 
 **Due time**:
-The moment a **Reminder** should be brought to the **Owner**, stored as an instant and shown in the reminder's time zone.
+The moment a **Reminder** should be brought to the **Owner**, stored as an instant and shown in the **Time zone**. A reminder has no time zone of its own.
 _Avoid_: Deadline, alarm time
 
 **Fire**:
@@ -65,12 +65,24 @@ Whole days in an **Imported calendar**, such as a birthday. It is shown in the d
 _Avoid_: All-day commitment
 
 **Out of date**:
-A **Day plan** that no longer holds, because a new **Commitment** overlaps one of its **Blocks**, or a block was **Missed** or **Overran**. Nothing moves until a new plan is submitted.
+A **Day plan** that no longer holds, because a new **Commitment** overlaps one of its **Blocks**, a block breaks **Planning rules** changed since, or a block was **Missed** or **Overran**. Nothing moves until a new plan is submitted.
 _Avoid_: Stale, invalid, dirty
 
 **Planner**:
 The part of the assistant that keeps tasks and **Day plans**. It checks each submitted plan and sets the **Due times** of its blocks; it does not choose the times itself (ADR 0007) and does not **Fire** reminders.
 _Avoid_: Scheduler (that is the service that fires due reminders)
+
+**Time zone**:
+The one the **Owner** has chosen, in which everything is shown and which decides when a day starts. Times are kept as instants, so changing it moves no **Block**, **Reminder** or **Commitment**. Only the owner changes it: location is never read and a change is never suggested.
+_Avoid_: Local time, home time zone
+
+**Planning rules**:
+What the **Owner** has set for every **Day plan**: **Planning hours**, the break between **Blocks**, and the shortest and longest block. Blocks that have started or are **Pinned** stay whatever the rules.
+_Avoid_: Constraints, preferences
+
+**Planning hours**:
+When **Blocks** may be planned on a weekday, on the clock of the **Time zone**. A weekday can have none.
+_Avoid_: Working hours, availability
 
 **Block**:
 A stretch of time in a **Day plan** given to one **Task**. Each block has one **Reminder**, due when it starts. A moved block is a new block.

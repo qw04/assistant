@@ -18,6 +18,7 @@ from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
 from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
+from assistant_planner.checking import OtherDayBlock
 from assistant_planner.commitments import (
     WEEK,
     AllDayEvent,
@@ -28,7 +29,9 @@ from assistant_planner.commitments import (
 )
 from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.repeating import RepeatingTask, TaskRepeat
-from assistant_planner.rules import PlanningRules, Span
+from assistant_planner.rules import DayRules, Hours, Weekday
+from assistant_planner.settings import PlannerSettings, is_timezone
+from assistant_planner.settings_store import RulesEdit
 from assistant_planner.store import (
     Block,
     DayPlan,
@@ -41,7 +44,6 @@ from assistant_planner.store import (
 )
 from assistant_reminders.lifecycle import HistoryAction, ReminderStatus
 from assistant_reminders.store import HistoryRecord, Reminder
-from assistant_reminders.timezones import TimeZoneName
 
 
 def _in_future(value: datetime) -> datetime:
@@ -77,9 +79,6 @@ class ReminderIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     notes: str | None = Field(default=None, max_length=4000)
     due_at: AwareDatetime
-    timezone: TimeZoneName | None = Field(
-        default=None, description="IANA name for showing the time; defaults to the owner's"
-    )
 
 
 class SnoozeIn(BaseModel):
@@ -93,7 +92,6 @@ class ReminderOut(BaseModel):
     title: str
     notes: str | None
     due_at: datetime
-    timezone: str
     status: ReminderStatus
     fired_at: datetime | None
     created_at: datetime
@@ -108,7 +106,6 @@ class ReminderOut(BaseModel):
             title=reminder.title,
             notes=reminder.notes,
             due_at=reminder.due_at,
-            timezone=reminder.timezone,
             status=reminder.status,
             fired_at=reminder.fired_at,
             created_at=reminder.created_at,
@@ -573,6 +570,24 @@ class AllDayEventOut(BaseModel):
         )
 
 
+class OtherDayBlockOut(BaseModel):
+    block_id: UUID
+    day: date = Field(description="The day whose plan it is in. Plan that day again to move it")
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+    @classmethod
+    def of(cls, block: OtherDayBlock) -> OtherDayBlockOut:
+        return cls(
+            block_id=block.id,
+            day=block.day,
+            title=block.title,
+            starts_at=block.span.start,
+            ends_at=block.span.end,
+        )
+
+
 class CommitmentClashOut(BaseModel):
     reason: Literal["commitment_clash"] = "commitment_clash"
     message: str
@@ -586,6 +601,16 @@ class CommitmentClashOut(BaseModel):
             block_id=block.id,
             commitment_id=commitment.commitment_id,
         )
+
+
+class BrokenRuleOut(BaseModel):
+    reason: Literal["broken_rule"] = "broken_rule"
+    message: str
+    block_id: UUID
+
+    @classmethod
+    def of(cls, block: Block, problem: str) -> BrokenRuleOut:
+        return cls(message=f'"{block.title}" {problem}', block_id=block.id)
 
 
 class MissedBlockOut(BaseModel):
@@ -615,7 +640,7 @@ class OverrunOut(BaseModel):
 
 
 type OutOfDateReason = Annotated[
-    CommitmentClashOut | MissedBlockOut | OverrunOut, Field(discriminator="reason")
+    CommitmentClashOut | BrokenRuleOut | MissedBlockOut | OverrunOut, Field(discriminator="reason")
 ]
 
 
@@ -633,7 +658,8 @@ class DayPlanOut(BaseModel):
         description="Whether the plan no longer holds. Nothing moves until a new plan is submitted"
     )
     out_of_date_reasons: list[OutOfDateReason] = Field(
-        description="Each block, not over yet, that a commitment overlaps; and each check-in "
+        description="Each block, not over yet, that a commitment overlaps; each block, not "
+        "started or pinned, that breaks a rule you changed since; and each check-in "
         "since the day was last planned that says a block didn't start or ran into another"
     )
     commitments: list[OccurrenceOut] = Field(
@@ -645,6 +671,11 @@ class DayPlanOut(BaseModel):
     reminders: list[ReminderOut] = Field(
         description="Quick reminders due this day. They take no time, so blocks may cover them"
     )
+    blocks_of_other_days: list[OtherDayBlockOut] = Field(
+        description="Blocks in another day's plan that a change of time zone brought into this "
+        "day, or that end or start right next to it. This day's blocks must leave a break "
+        "around these"
+    )
 
     @classmethod
     def of(
@@ -655,9 +686,12 @@ class DayPlanOut(BaseModel):
         commitments: Sequence[Occurrence],
         all_day_events: Sequence[AllDayEvent],
         clashes: Sequence[tuple[Block, Occurrence]],
+        broken_rules: Sequence[tuple[Block, str]],
         reminders: Sequence[Reminder],
+        other_days: Sequence[OtherDayBlock],
     ) -> DayPlanOut:
         reasons: list[OutOfDateReason] = [CommitmentClashOut.of(*clash) for clash in clashes]
+        reasons += [BrokenRuleOut.of(*broken) for broken in broken_rules]
         if plan:
             reasons += [MissedBlockOut.of(block) for block in plan.unsettled_misses()]
             reasons += [OverrunOut.of(overrun) for overrun in plan.unsettled_overruns()]
@@ -673,14 +707,17 @@ class DayPlanOut(BaseModel):
             commitments=[OccurrenceOut.of(commitment) for commitment in commitments],
             all_day_events=[AllDayEventOut.of(event) for event in all_day_events],
             reminders=[ReminderOut.of(reminder) for reminder in reminders],
+            blocks_of_other_days=[OtherDayBlockOut.of(block) for block in other_days],
         )
 
 
 class PlanningRulesOut(BaseModel):
     """What a submitted plan must keep to on this day."""
 
-    hours_start: datetime = Field(description="No block starts before this")
-    hours_end: datetime = Field(description="No block ends after this")
+    hours_start: datetime | None = Field(
+        description="No block starts before this; null if nothing is planned on this weekday"
+    )
+    hours_end: datetime | None = Field(description="No block ends after this")
     break_minutes: int = Field(description="The shortest gap between two blocks")
     min_block_minutes: int = Field(
         description="The shortest block, unless the task has less time than this left to plan"
@@ -688,10 +725,11 @@ class PlanningRulesOut(BaseModel):
     max_block_minutes: int
 
     @classmethod
-    def of(cls, hours: Span, rules: PlanningRules) -> PlanningRulesOut:
+    def of(cls, day_rules: DayRules) -> PlanningRulesOut:
+        hours, rules = day_rules.hours, day_rules.limits
         return cls(
-            hours_start=hours.start,
-            hours_end=hours.end,
+            hours_start=hours and hours.start,
+            hours_end=hours and hours.end,
             break_minutes=rules.break_minutes,
             min_block_minutes=rules.min_block_minutes,
             max_block_minutes=rules.max_block_minutes,
@@ -773,4 +811,101 @@ class CalendarOut(BaseModel):
             created_at=calendar.created_at,
             change_number=calendar.change_number,
             deleted_at=calendar.deleted_at,
+        )
+
+
+def _known_timezone(name: str) -> str:
+    if not is_timezone(name):
+        raise ValueError(f"unknown time zone {name!r}; use an IANA name such as Europe/London")
+    return name
+
+
+class HoursIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start: Annotated[time, AfterValidator(_clock_time)]
+    end: Annotated[time, AfterValidator(_clock_time)]
+
+    @model_validator(mode="after")
+    def _ends_later(self) -> Self:
+        if self.end <= self.start:
+            raise ValueError("end must be after start, on the same day")
+        return self
+
+
+class SettingsEditIn(BaseModel):
+    """What to change about the settings. A field you leave out stays as it is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: Annotated[str, AfterValidator(_known_timezone)] | None = Field(
+        default=None,
+        description="The one time zone everything is shown in, as an IANA name such as "
+        "Europe/London. It only changes when you change it here",
+    )
+    planning_hours: dict[Weekday, HoursIn | None] | None = Field(
+        default=None,
+        description="When blocks may be planned, on your clock. Weekdays you leave out stay as "
+        "they are, and null plans nothing on that weekday",
+    )
+    break_minutes: int | None = Field(
+        default=None, ge=0, le=1440, description="The shortest gap between two blocks"
+    )
+    min_block_minutes: int | None = Field(default=None, ge=1, le=1440)
+    max_block_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("send at least one field to change")
+        for name in sorted(self.model_fields_set):
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} can't be null")
+        return self
+
+    def weekday_hours(self) -> dict[Weekday, Hours | None]:
+        return {
+            weekday: None if hours is None else Hours(hours.start, hours.end)
+            for weekday, hours in (self.planning_hours or {}).items()
+        }
+
+    def rules(self) -> RulesEdit:
+        edit: RulesEdit = {}
+        if self.break_minutes is not None:
+            edit["break_minutes"] = self.break_minutes
+        if self.min_block_minutes is not None:
+            edit["min_block_minutes"] = self.min_block_minutes
+        if self.max_block_minutes is not None:
+            edit["max_block_minutes"] = self.max_block_minutes
+        return edit
+
+
+class HoursOut(BaseModel):
+    start: time
+    end: time
+
+
+class SettingsOut(BaseModel):
+    timezone: str = Field(description="The one time zone to show everything in")
+    planning_hours: dict[Weekday, HoursOut | None] = Field(
+        description="On your clock; null when nothing is planned on that weekday"
+    )
+    break_minutes: int
+    min_block_minutes: int
+    max_block_minutes: int
+    change_number: int | None = Field(description="Null while these are the starting values")
+
+    @classmethod
+    def of(cls, settings: PlannerSettings) -> SettingsOut:
+        rules = settings.rules
+        return cls(
+            timezone=settings.timezone,
+            planning_hours={
+                weekday: hours and HoursOut(start=hours.start, end=hours.end)
+                for weekday, hours in rules.hours.items()
+            },
+            break_minutes=rules.break_minutes,
+            min_block_minutes=rules.min_block_minutes,
+            max_block_minutes=rules.max_block_minutes,
+            change_number=settings.change_number,
         )

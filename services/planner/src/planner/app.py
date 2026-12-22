@@ -37,17 +37,13 @@ def create_app(
         PlannerStore(sessions),
         ReminderStore(sessions),
         owner=settings.owner_user_id,
-        timezone=settings.owner_timezone,
         interval_seconds=settings.poll_interval_seconds,
     )
 
-    calendars = CalendarRefresh(
-        CalendarStore(sessions), owner=settings.owner_user_id, timezone=settings.owner_timezone
-    )
+    calendars = CalendarRefresh(CalendarStore(sessions), owner=settings.owner_user_id)
     repeating = RepeatingTasks(
         RepeatingTaskStore(sessions),
         owner=settings.owner_user_id,
-        timezone=settings.owner_timezone,
     )
 
     @asynccontextmanager

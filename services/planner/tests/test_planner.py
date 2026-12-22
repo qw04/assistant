@@ -39,7 +39,7 @@ async def add_task(plans: PlannerStore, title: str = "Practise scales") -> UUID:
 async def submit(plans: PlannerStore, version: int, *blocks: tuple[UUID, datetime]) -> None:
     """Replace the day with hour-long blocks."""
     proposed = [PlannedBlock(task, Span(s, s + timedelta(hours=1))) for task, s in blocks]
-    await plans.submit_day_plan(ME, SATURDAY, version, proposed, LONDON, NOW)
+    await plans.submit_day_plan(ME, SATURDAY, version, proposed, NOW)
 
 
 async def plan_day(plans: PlannerStore, *titles: str) -> list[UUID]:
@@ -50,7 +50,7 @@ async def plan_day(plans: PlannerStore, *titles: str) -> list[UUID]:
 
 
 def make_sync(plans: PlannerStore, reminders: ReminderStore, now: datetime = NOW) -> ReminderSync:
-    return ReminderSync(plans, reminders, ME, "Europe/London", clock=lambda: now)
+    return ReminderSync(plans, reminders, ME, clock=lambda: now)
 
 
 async def seen(reminders: ReminderStore) -> list[tuple[str, datetime, str]]:
@@ -164,7 +164,7 @@ async def test_run_survives_a_failing_tick(
         return await real(self, user_id)
 
     monkeypatch.setattr(PlannerStore, "last_change", flaky)
-    sync = ReminderSync(plans, reminders, ME, "UTC", clock=lambda: NOW, interval_seconds=0.01)
+    sync = ReminderSync(plans, reminders, ME, clock=lambda: NOW, interval_seconds=0.01)
     stop = asyncio.Event()
     running = asyncio.create_task(sync.run(stop))
     for _ in range(200):
@@ -184,7 +184,7 @@ async def test_the_service_starts_syncs_and_reports_health(
     day = datetime.now(LONDON).date() + timedelta(days=2)
     start = datetime.combine(day, time(12), LONDON).astimezone(UTC)
     block = PlannedBlock(task, Span(start, start + timedelta(hours=1)))
-    await plans.submit_day_plan(ME, day, 0, [block], LONDON, datetime.now(UTC))
+    await plans.submit_day_plan(ME, day, 0, [block], datetime.now(UTC))
     app = create_app(Settings(database_url=database_url_for_tests()), engine=engine)
     async with (
         app.router.lifespan_context(app),

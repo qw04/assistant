@@ -47,7 +47,6 @@ class ReminderRow(Base):
     title: Mapped[str] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    timezone: Mapped[str] = mapped_column(String(64))
     status: Mapped[ReminderStatus] = mapped_column(
         text_enum(ReminderStatus, "reminder_status"), default=ReminderStatus.SCHEDULED
     )

@@ -12,10 +12,10 @@ from hypothesis import strategies as st
 from assistant_planner.checking import PlannedBlock, TaskNeeds, check
 from assistant_planner.commitments import Occurrence
 from assistant_planner.lifecycle import TaskStatus
-from assistant_planner.rules import PlanningRules, Span, planning_hours
+from assistant_planner.rules import DayRules, PlanningRules, Span
 
-RULES = PlanningRules()  # 09:00 to 21:00, 10-minute breaks, blocks of 25 to 90 minutes
-HOURS = planning_hours(date(2027, 1, 9), RULES, ZoneInfo("Europe/London"))
+RULES = DayRules(date(2027, 1, 9), PlanningRules(), ZoneInfo("Europe/London"))
+# 09:00 to 21:00, 10-minute breaks, blocks of 25 to 90 minutes
 MIDNIGHT = datetime(2027, 1, 9, tzinfo=UTC)
 TASK = UUID(int=1)
 TASKS = {TASK: TaskNeeds(minutes=600, unplanned_minutes=600, state=TaskStatus.OPEN)}
@@ -32,7 +32,7 @@ def accepted(
     now: datetime = MIDNIGHT,
     commitments: Sequence[Occurrence] = (),
 ) -> bool:
-    return check(blocks, [], [], TASKS, commitments, HOURS, RULES, now) == []
+    return check(blocks, [], [], TASKS, commitments, [], RULES, now) == []
 
 
 @st.composite
@@ -109,13 +109,13 @@ def test_a_plan_is_refused_exactly_when_it_changes_a_pinned_block(
 ) -> None:
     pinned = data.draw(st.lists(st.sampled_from(day), unique=True))
     left = data.draw(st.lists(st.sampled_from(day), unique=True))
-    problems = check(left, [], pinned, TASKS, [], HOURS, RULES, MIDNIGHT)
+    problems = check(left, [], pinned, TASKS, [], [], RULES, MIDNIGHT)
     assert len(problems) == len(set(pinned) - set(left))
 
 
 def test_a_pinned_block_may_break_a_rule_it_kept_when_it_was_planned() -> None:
     early = block(8 * 60, 20)  # planned under other settings
-    assert check([early], [], [early], TASKS, [], HOURS, RULES, MIDNIGHT) == []
+    assert check([early], [], [early], TASKS, [], [], RULES, MIDNIGHT) == []
     assert not accepted([early])
 
 

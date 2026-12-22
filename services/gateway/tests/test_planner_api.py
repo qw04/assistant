@@ -77,6 +77,7 @@ async def test_a_day_with_nothing_planned_is_empty(client: httpx.AsyncClient) ->
         "commitments": [],
         "all_day_events": [],
         "reminders": [],
+        "blocks_of_other_days": [],
     }
 
 

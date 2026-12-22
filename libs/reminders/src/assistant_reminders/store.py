@@ -26,7 +26,6 @@ class NewReminder:
     title: str
     notes: str | None
     due_at: datetime
-    timezone: str
 
 
 @dataclass(frozen=True)
@@ -36,7 +35,6 @@ class BlockReminder:
     block_id: UUID
     title: str
     due_at: datetime
-    timezone: str
 
 
 @dataclass(frozen=True)
@@ -52,7 +50,6 @@ class Reminder:
     title: str
     notes: str | None
     due_at: datetime
-    timezone: str
     status: ReminderStatus
     schedule_version: int
     fired_at: datetime | None
@@ -67,7 +64,6 @@ class Reminder:
             title=row.title,
             notes=row.notes,
             due_at=row.due_at,
-            timezone=row.timezone,
             status=row.status,
             schedule_version=row.schedule_version,
             fired_at=row.fired_at,
@@ -76,12 +72,7 @@ class Reminder:
         )
 
     def matches(self, new: NewReminder) -> bool:
-        return (self.title, self.notes, self.due_at, self.timezone) == (
-            new.title,
-            new.notes,
-            new.due_at,
-            new.timezone,
-        )
+        return (self.title, self.notes, self.due_at) == (new.title, new.notes, new.due_at)
 
 
 @dataclass(frozen=True)
@@ -123,7 +114,6 @@ class ReminderStore:
                     title=new.title,
                     notes=new.notes,
                     due_at=new.due_at,
-                    timezone=new.timezone,
                     idempotency_key=idempotency_key,
                 )
                 .on_conflict_do_nothing(constraint="uq_reminders_user_idempotency_key")
@@ -202,7 +192,6 @@ class ReminderStore:
                         user_id=user_id,
                         title=block.title,
                         due_at=block.due_at,
-                        timezone=block.timezone,
                         block_id=block.block_id,
                     )
                     .on_conflict_do_nothing(constraint="uq_reminders_user_block")
@@ -321,7 +310,6 @@ class ReminderStore:
                         user_id=row.user_id,
                         title=row.title,
                         due_at=row.due_at,
-                        timezone=row.timezone,
                     )
                 )
             return len(rows)

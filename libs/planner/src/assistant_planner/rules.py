@@ -1,19 +1,62 @@
 """The limits a day plan keeps to."""
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
 from zoneinfo import ZoneInfo
+
+
+class Weekday(StrEnum):
+    MONDAY = "monday"
+    TUESDAY = "tuesday"
+    WEDNESDAY = "wednesday"
+    THURSDAY = "thursday"
+    FRIDAY = "friday"
+    SATURDAY = "saturday"
+    SUNDAY = "sunday"
+
+    @classmethod
+    def of(cls, day: date) -> Weekday:
+        return list(cls)[day.weekday()]
+
+
+class InvalidRulesError(ValueError):
+    """These planning rules don't make sense together."""
+
+
+@dataclass(frozen=True)
+class Hours:
+    """Planning hours of a weekday, on the owner's clock."""
+
+    start: time = time(9, 0)
+    end: time = time(21, 0)
+
+    def __post_init__(self) -> None:
+        if self.end <= self.start:
+            raise InvalidRulesError("planning hours must end after they start")
 
 
 @dataclass(frozen=True)
 class PlanningRules:
-    """The starting values from the planner spec."""
+    """The owner's limits. The defaults are the starting values from the planner spec.
 
-    hours_start: time = time(9, 0)
-    hours_end: time = time(21, 0)
+    `hours` has every weekday; None means that nothing is planned on it.
+    """
+
+    hours: Mapping[Weekday, Hours | None] = field(
+        default_factory=lambda: dict.fromkeys(Weekday, Hours())
+    )
     break_minutes: int = 10
     min_block_minutes: int = 25
     max_block_minutes: int = 90
+
+    def __post_init__(self) -> None:
+        if self.min_block_minutes > self.max_block_minutes:
+            raise InvalidRulesError(
+                f"min_block_minutes ({self.min_block_minutes}) must not be more than "
+                f"max_block_minutes ({self.max_block_minutes})"
+            )
 
 
 @dataclass(frozen=True)
@@ -30,6 +73,11 @@ class Span:
     def overlaps(self, other: Span) -> bool:
         return self.start < other.end and other.start < self.end
 
+    def stretched_over(self, others: Iterable[Span]) -> Span:
+        """The shortest span that holds this one and the others."""
+        spans = [self, *others]
+        return Span(min(s.start for s in spans), max(s.end for s in spans))
+
 
 def whole_day(day: date, zone: ZoneInfo) -> Span:
     """Midnight to midnight in the owner's time zone."""
@@ -39,12 +87,28 @@ def whole_day(day: date, zone: ZoneInfo) -> Span:
     return Span(midnight, next_midnight)
 
 
-def planning_hours(day: date, rules: PlanningRules, zone: ZoneInfo) -> Span:
-    """The day's planning hours, read in the owner's time zone.
+@dataclass(frozen=True)
+class DayRules:
+    """The owner's rules, as they apply to one day in their time zone."""
 
-    So 09:00 stays 09:00 when the clocks change.
-    """
-    return Span(
-        datetime.combine(day, rules.hours_start, zone).astimezone(UTC),
-        datetime.combine(day, rules.hours_end, zone).astimezone(UTC),
-    )
+    day: date
+    limits: PlanningRules
+    zone: ZoneInfo
+
+    @property
+    def hours(self) -> Span | None:
+        """The day's planning hours, or None if its weekday has none.
+
+        They are read on the owner's clock, so 09:00 stays 09:00 when the clocks change.
+        """
+        hours = self.limits.hours[Weekday.of(self.day)]
+        if hours is None:
+            return None
+        return Span(
+            datetime.combine(self.day, hours.start, self.zone).astimezone(UTC),
+            datetime.combine(self.day, hours.end, self.zone).astimezone(UTC),
+        )
+
+    def shown(self, moment: datetime) -> str:
+        """The moment as the owner sees it."""
+        return moment.astimezone(self.zone).isoformat()
