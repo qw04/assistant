@@ -72,6 +72,9 @@ async def test_a_day_with_nothing_planned_is_empty(client: httpx.AsyncClient) ->
         "reason": None,
         "change_number": None,
         "blocks": [],
+        "out_of_date": False,
+        "out_of_date_reasons": [],
+        "commitments": [],
         "reminders": [],
     }
 
@@ -217,6 +220,7 @@ async def test_submitting_the_same_plan_again_changes_nothing(client: httpx.Asyn
     again = await submit(client, 0, moved)
     assert again.status_code == 200
     assert again.json() == first.json()
+    assert (await submit(client, 1, moved)).json() == first.json()
 
 
 async def test_a_plan_made_from_an_old_version_is_refused(client: httpx.AsyncClient) -> None:
@@ -427,7 +431,7 @@ async def test_planning_hours_follow_the_clock_change(client: httpx.AsyncClient)
     assert summer["rules"]["hours_start"] == "2027-03-28T08:00:00Z"
 
 
-@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31", "someday"])
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-01", "someday"])
 async def test_days_that_cannot_be_planned_are_refused(client: httpx.AsyncClient, day: str) -> None:
     assert (await client.get(f"/day-plans/{day}")).status_code == 422
 

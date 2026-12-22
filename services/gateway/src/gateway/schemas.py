@@ -1,11 +1,12 @@
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from assistant_journal.store import Entry
+from assistant_planner.commitments import WEEK, Commitment, Occurrence, Repeat
 from assistant_planner.lifecycle import TaskStatus
 from assistant_planner.rules import PlanningRules, Span
 from assistant_planner.store import Block, DayPlan, PlanReason, Task
@@ -226,6 +227,93 @@ class DayPlanIn(BaseModel):
     )
 
 
+def _in_supported_years(value: datetime) -> datetime:
+    if not 1970 <= value.year < 2200:  # room to shift it between time zones and add weeks
+        raise ValueError("is too far from today")
+    return value
+
+
+CommitmentInstant = Annotated[UtcInstant, AfterValidator(_in_supported_years)]
+
+
+class CommitmentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+    title: Storable = Field(min_length=1, max_length=200)
+    starts_at: CommitmentInstant = Field(description="For a repeating one, its first start")
+    ends_at: CommitmentInstant
+    repeats: Repeat | None = Field(
+        default=None,
+        description="Left out, it happens once. Repeats keep to the clock you use when adding it",
+    )
+
+    @model_validator(mode="after")
+    def _has_a_sensible_length(self) -> Self:
+        if self.ends_at <= self.starts_at:
+            raise ValueError("ends_at must be after starts_at")
+        if self.repeats and self.ends_at - self.starts_at > WEEK:
+            raise ValueError("a weekly commitment must last at most a week")
+        return self
+
+
+class CommitmentOut(BaseModel):
+    id: UUID
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+    repeats: Repeat | None
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, commitment: Commitment) -> CommitmentOut:
+        return cls(
+            id=commitment.id,
+            title=commitment.title,
+            starts_at=commitment.span.start,
+            ends_at=commitment.span.end,
+            repeats=commitment.repeats,
+            created_at=commitment.created_at,
+            change_number=commitment.change_number,
+            deleted_at=commitment.deleted_at,
+        )
+
+
+class OccurrenceOut(BaseModel):
+    """One time a commitment happens."""
+
+    commitment_id: UUID
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+    @classmethod
+    def of(cls, occurrence: Occurrence) -> OccurrenceOut:
+        return cls(
+            commitment_id=occurrence.commitment_id,
+            title=occurrence.title,
+            starts_at=occurrence.span.start,
+            ends_at=occurrence.span.end,
+        )
+
+
+class CommitmentClashOut(BaseModel):
+    reason: Literal["commitment_clash"] = "commitment_clash"
+    message: str
+    block_id: UUID
+    commitment_id: UUID
+
+    @classmethod
+    def of(cls, block: Block, commitment: Occurrence) -> CommitmentClashOut:
+        return cls(
+            message=f'"{block.title}" overlaps "{commitment.title}"',
+            block_id=block.id,
+            commitment_id=commitment.commitment_id,
+        )
+
+
 class DayPlanOut(BaseModel):
     day: date
     timezone: str = Field(description="The owner's time zone, which decides when the day starts")
@@ -233,6 +321,15 @@ class DayPlanOut(BaseModel):
     reason: PlanReason | None
     change_number: int | None
     blocks: list[BlockOut]
+    out_of_date: bool = Field(
+        description="Whether the plan no longer holds. Nothing moves until a new plan is submitted"
+    )
+    out_of_date_reasons: list[CommitmentClashOut] = Field(
+        description="Each block, not over yet, that a commitment overlaps"
+    )
+    commitments: list[OccurrenceOut] = Field(
+        description="What is fixed this day. Blocks must not overlap these"
+    )
     reminders: list[ReminderOut] = Field(
         description="Quick reminders due this day. They take no time, so blocks may cover them"
     )
@@ -243,6 +340,8 @@ class DayPlanOut(BaseModel):
         day: date,
         timezone: str,
         plan: DayPlan | None,
+        commitments: Sequence[Occurrence],
+        clashes: Sequence[tuple[Block, Occurrence]],
         reminders: Sequence[Reminder],
     ) -> DayPlanOut:
         return cls(
@@ -252,6 +351,9 @@ class DayPlanOut(BaseModel):
             reason=plan.reason if plan else None,
             change_number=plan.change_number if plan else None,
             blocks=[BlockOut.of(block) for block in plan.blocks] if plan else [],
+            out_of_date=bool(clashes),
+            out_of_date_reasons=[CommitmentClashOut.of(*clash) for clash in clashes],
+            commitments=[OccurrenceOut.of(commitment) for commitment in commitments],
             reminders=[ReminderOut.of(reminder) for reminder in reminders],
         )
 

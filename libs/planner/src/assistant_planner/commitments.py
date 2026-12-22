@@ -1,0 +1,93 @@
+"""Fixed commitments, and when they happen."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from assistant_planner.rules import Span
+
+WEEK = timedelta(weeks=1)
+
+
+class Repeat(StrEnum):
+    WEEKLY = "weekly"
+
+
+@dataclass(frozen=True)
+class NewCommitment:
+    """`id` is chosen by the caller, so adding the same commitment again is safe.
+
+    `span` is the first time it happens. `timezone` is the
+    owner's when it was added: its repeats keep to that clock even if the owner
+    later chooses another.
+    """
+
+    id: UUID
+    title: str
+    span: Span
+    timezone: str
+    repeats: Repeat | None
+
+
+@dataclass(frozen=True)
+class Commitment(NewCommitment):
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    def matches(self, new: NewCommitment) -> bool:
+        """Whether adding `new` would be a repeat of adding this one.
+
+        The owner may have changed time zone in between, so that doesn't count.
+        """
+        return (self.id, self.title, self.span, self.repeats) == (
+            new.id,
+            new.title,
+            new.span,
+            new.repeats,
+        )
+
+
+@dataclass(frozen=True)
+class Occurrence:
+    """One time a commitment happens."""
+
+    commitment_id: UUID
+    title: str
+    span: Span
+
+
+def overlapping(span: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:
+    return [commitment for commitment in commitments if commitment.span.overlaps(span)]
+
+
+def occurrences(commitment: Commitment, within: Span) -> list[Occurrence]:
+    """Each time the commitment happens that overlaps `within`, in order."""
+    spans = _spans(commitment, within)
+    return overlapping(within, (Occurrence(commitment.id, commitment.title, s) for s in spans))
+
+
+def _spans(commitment: Commitment, within: Span) -> list[Span]:
+    match commitment.repeats:  # no fallback, so mypy asks for a case when a repeat is added
+        case None:
+            return [commitment.span]
+        case Repeat.WEEKLY:
+            return _weekly(commitment.span, ZoneInfo(commitment.timezone), within)
+
+
+def _weekly(first: Span, zone: ZoneInfo, within: Span) -> list[Span]:
+    """`first` and its repeats around `within`, each lasting as long as the first.
+
+    Weeks are counted on the zone's clock, so 09:00 stays 09:00 when the clocks
+    change. They can shift a start a little, so this looks a week further each way.
+    """
+    earliest = max(0, (within.start - first.end) // WEEK)
+    latest = (within.end - first.start) // WEEK + 1
+    local = first.start.astimezone(zone)
+    starts = [(local + week * WEEK).astimezone(UTC) for week in range(earliest, latest + 1)]
+    if earliest == 0 and starts:
+        starts[0] = first.start  # as given, even in an hour that the clocks repeat
+    return [Span(start, start + (first.end - first.start)) for start in starts]

@@ -48,6 +48,6 @@ source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/eve
 omit = ["*/migrations/*"]
 
 [tool.coverage.report]
-# Measured 97.99% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
-fail_under = 97.9
+# Measured 98.24% on 2026-12-22. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+fail_under = 98.2
 show_missing = true
