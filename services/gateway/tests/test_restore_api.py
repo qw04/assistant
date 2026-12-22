@@ -120,6 +120,35 @@ async def test_a_restored_version_must_pass_the_same_checks(
     assert (after["version"], times(after)) == (2, times(before))
 
 
+async def test_a_restored_version_must_fit_around_imported_events(
+    client: httpx.AsyncClient,
+) -> None:
+    scales = await add(client, "Scales")
+    await submit(client, 0, (scales, "09:00", "10:00"))
+    await submit(client, 1, (scales, "15:00", "16:00"))
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:dentist",
+        "DTSTART:20270109T093000Z",
+        "DTEND:20270109T103000Z",
+        "SUMMARY:Dentist",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    file = "".join(f"{line}\r\n" for line in lines).encode()
+    added = await client.post("/calendars/file", params={"name": "Mine"}, content=file)
+    assert added.status_code == 201, added.text
+
+    refused = await restore(client, 1, base=2)
+    assert refused.status_code == 422
+    assert [p["msg"] for p in refused.json()["detail"]] == [
+        'the block at 2027-01-09T09:00:00+00:00 must not overlap "Dentist", '
+        "2027-01-09T09:30:00+00:00 to 2027-01-09T10:30:00+00:00"
+    ]
+
+
 async def test_restoring_again_changes_nothing(client: httpx.AsyncClient) -> None:
     scales = await add(client, "Scales")
     await submit(client, 0, (scales, "09:00", "10:00"))

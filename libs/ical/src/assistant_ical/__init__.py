@@ -1,1 +1,1 @@
-"""Reads iCalendar (.ics) content into plain events. Stores nothing and fetches nothing."""
+"""Fetches iCalendar (.ics) content and reads it into plain events. Stores nothing."""

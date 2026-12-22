@@ -1,7 +1,7 @@
-"""Keeping commitments, and finding the ones in a stretch of time."""
+"""Keeping commitments, and finding the ones in a stretch of time, imported ones included."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -10,12 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
 from assistant_planner.commitments import (
+    AllDayEvent,
     Commitment,
     NewCommitment,
     Occurrence,
     occurrences,
 )
-from assistant_planner.models import ChangeCounterRow, CommitmentRow
+from assistant_planner.models import CalendarEventRow, ChangeCounterRow, CommitmentRow
 from assistant_planner.rules import Span
 
 
@@ -88,6 +89,25 @@ class CommitmentStore:
         async with self._sessions() as session:
             return await commitments_during(session, user_id, within)
 
+    async def all_day_events(self, user_id: str, day: date) -> Sequence[AllDayEvent]:
+        """Imported events that last the whole of `day`. They block no time."""
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(CalendarEventRow)
+                .where(
+                    CalendarEventRow.user_id == user_id,
+                    CalendarEventRow.deleted_at.is_(None),
+                    CalendarEventRow.first_day <= day,
+                    CalendarEventRow.last_day >= day,
+                )
+                .order_by(CalendarEventRow.first_day, CalendarEventRow.title, CalendarEventRow.id)
+            )
+            return [
+                AllDayEvent(row.id, row.calendar_id, row.title, row.first_day, row.last_day)
+                for row in rows
+                if row.first_day is not None and row.last_day is not None
+            ]
+
 
 async def commitments_during(
     session: AsyncSession, user_id: str, within: Span
@@ -102,7 +122,30 @@ async def commitments_during(
         )
     )
     found = [happening for row in rows for happening in occurrences(_commitment(row), within)]
+    found += await _imported_during(session, user_id, within)
     return sorted(found, key=lambda o: (o.span.start, o.span.end, o.commitment_id))
+
+
+async def _imported_during(
+    session: AsyncSession, user_id: str, within: Span
+) -> Sequence[Occurrence]:
+    rows = await session.scalars(
+        select(CalendarEventRow).where(
+            CalendarEventRow.user_id == user_id,
+            CalendarEventRow.deleted_at.is_(None),
+            CalendarEventRow.starts_at < within.end,
+            # One with no length at the very start is in `within` too.
+            or_(
+                CalendarEventRow.ends_at > within.start,
+                CalendarEventRow.starts_at == within.start,
+            ),
+        )
+    )
+    return [
+        Occurrence(row.id, row.title, Span(row.starts_at, row.ends_at), row.calendar_id)
+        for row in rows
+        if row.starts_at is not None and row.ends_at is not None
+    ]
 
 
 async def _find(session: AsyncSession, user_id: str, commitment_id: UUID) -> CommitmentRow | None:

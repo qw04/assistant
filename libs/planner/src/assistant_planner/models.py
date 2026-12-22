@@ -12,17 +12,20 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
 from assistant_database.columns import text_enum
 from assistant_planner.check_ins import Outcome
-from assistant_planner.commitments import Repeat
+from assistant_planner.commitments import CalendarSource, Repeat
 from assistant_planner.lifecycle import Importance, TaskStatus
 
 
@@ -142,3 +145,61 @@ class CommitmentRow(Tracked, Base):
     timezone: Mapped[str] = mapped_column(String(64))
     repeats: Mapped[Repeat | None] = mapped_column(text_enum(Repeat, "commitment_repeats"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CalendarRow(Tracked, Base):
+    """An imported calendar. Its link works like a password: never log it or return it."""
+
+    __tablename__ = "calendars"
+    __table_args__ = (
+        CheckConstraint(
+            "(link IS NOT NULL) = (source = 'link' AND deleted_at IS NULL)"
+            " AND (content IS NOT NULL) = (source = 'file' AND deleted_at IS NULL)",
+            name="ck_calendars_one_source",
+        ),
+        Index("ix_calendars_user_change_number", "user_id", "change_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(200))
+    source: Mapped[CalendarSource] = mapped_column(text_enum(CalendarSource, "calendar_source"))
+    link: Mapped[str | None] = mapped_column(Text, deferred=True)
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    read_until: Mapped[date] = mapped_column(Date)
+    failure: Mapped[str | None] = mapped_column(Text)
+    unreadable: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CalendarEventRow(Tracked, Base):
+    """One date of an event in an imported calendar.
+
+    It has either times or, if it lasts all day, days: those are the same dates in
+    every time zone. An event can start and end at the same moment.
+    """
+
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        CheckConstraint(
+            "(num_nonnulls(starts_at, ends_at) = 2 AND num_nonnulls(first_day, last_day) = 0"
+            " AND ends_at >= starts_at)"
+            " OR (num_nonnulls(first_day, last_day) = 2 AND num_nonnulls(starts_at, ends_at) = 0"
+            " AND last_day >= first_day)",
+            name="ck_calendar_events_times_or_days",
+        ),
+        Index("ix_calendar_events_calendar", "calendar_id"),
+        Index("ix_calendar_events_user_change_number", "user_id", "change_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    calendar_id: Mapped[UUID] = mapped_column(ForeignKey(CalendarRow.id))
+    uid: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(200))
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_day: Mapped[date | None] = mapped_column(Date)
+    last_day: Mapped[date | None] = mapped_column(Date)

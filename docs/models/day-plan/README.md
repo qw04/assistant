@@ -1,6 +1,6 @@
 # Day plan and check-in model
 
-`DayPlan.tla` models one day with one block, two clients that submit and restore plans, and the owner checking in on the block or closing its task. TLC checks that no two plans build on the same version, that a started block never changes, that versions are only added, that nothing is recorded for a block that hasn't started, and that only a new plan or a corrected check-in settles a missed block or an overrun. All rules hold (350 states).
+`DayPlan.tla` models one day with one block, two clients that submit and restore plans, and the owner checking in on the block or closing its task. TLC checks that no two plans build on the same version, that a started block never changes, that versions are only added, that nothing is recorded for a block that hasn't started, and that only a new plan or a corrected check-in settles a missed block or an overrun, and then only a plan by a client that had seen it. All rules hold (374 states).
 
 ```mermaid
 stateDiagram-v2

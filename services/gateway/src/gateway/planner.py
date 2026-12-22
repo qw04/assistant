@@ -16,6 +16,7 @@ from assistant_planner.rules import Span, planning_hours, whole_day
 from assistant_planner.store import (
     BlockNotFoundError,
     BlockNotPlannedError,
+    BlockNotStartedError,
     DayPlan,
     NewTask,
     PlannerStore,
@@ -213,14 +214,23 @@ async def unpin_block(block_id: UUID, owner: Owner, planner: Planner) -> BlockOu
 
 
 async def _pin(owner: str, planner: PlannerStore, block_id: UUID, pinned: bool) -> BlockOut:
-    try:
+    with block_errors():
         return BlockOut.of(await planner.pin_block(owner, block_id, pinned))
+
+
+@contextmanager
+def block_errors() -> Iterator[None]:
+    """Turn domain errors about a block into HTTP answers."""
+    try:
+        yield
     except BlockNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "block not found") from None
     except BlockNotPlannedError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "the block is no longer in a day plan"
         ) from None
+    except BlockNotStartedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the block hasn't started yet") from None
 
 
 @contextmanager
@@ -257,8 +267,9 @@ async def _day_plan_out(
     whole = whole_day(day, ZoneInfo(settings.owner_timezone))
     fixed = await commitments.during(owner, whole)
     quick = await reminders.quick_reminders(owner, whole.start, whole.end)
+    all_day = await commitments.all_day_events(owner, day)
     clashes = plan.clashes(fixed, _now(request)) if plan else []
-    return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, clashes, quick)
+    return DayPlanOut.of(day, settings.owner_timezone, plan, fixed, all_day, clashes, quick)
 
 
 @router.get("/day-plans/{day}")

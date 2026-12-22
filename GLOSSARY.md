@@ -48,6 +48,14 @@ _Avoid_: Event, meeting, appointment
 One time a **Commitment** happens. A weekly commitment has one each week.
 _Avoid_: Instance, repeat
 
+**Imported calendar**:
+A calendar kept elsewhere that the **Owner** brought in, from a file or a link. Its timed events are **Commitments** that can only be changed in the original, and happen when it says. A link is read again every hour.
+_Avoid_: Subscription, feed, integration
+
+**All-day event**:
+Whole days in an **Imported calendar**, such as a birthday. It is shown in the day but blocks no time, so it is not a **Commitment**.
+_Avoid_: All-day commitment
+
 **Out of date**:
 A **Day plan** that no longer holds, because a new **Commitment** overlaps one of its **Blocks**, or a block was **Missed** or **Overran**. Nothing moves until a new plan is submitted.
 _Avoid_: Stale, invalid, dirty

@@ -1,15 +1,13 @@
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request
 
 from assistant_planner.check_in_store import CheckInStore
-from assistant_planner.store import BlockNotFoundError, BlockNotPlannedError, BlockNotStartedError
 from gateway.auth import Owner
-from gateway.planner import Planner
+from gateway.planner import Planner, block_errors
 from gateway.schemas import ActivityName, CheckInIn, CheckInOut, RealTimeOut
 
 router = APIRouter(tags=["check-ins"])
@@ -40,14 +38,14 @@ async def check_in(
     Sending the same answer again changes nothing.
     """
     clock: Callable[[], datetime] = request.app.state.planner_clock
-    with _block_errors():
+    with block_errors():
         return CheckInOut.of(await planner.check_in(owner, block_id, body.to_answer(), clock()))
 
 
 @router.get("/blocks/{block_id}/check-ins")
 async def list_check_ins(block_id: UUID, owner: Owner, check_ins: CheckIns) -> list[CheckInOut]:
     """Every answer given for a block, oldest first. The last one counts."""
-    with _block_errors():
+    with block_errors():
         return [CheckInOut.of(answer) for answer in await check_ins.answers(owner, block_id)]
 
 
@@ -61,17 +59,3 @@ async def list_real_times(
     or have no check-in aren't listed.
     """
     return [RealTimeOut.of(real) for real in await check_ins.real_times(owner, activity)]
-
-
-@contextmanager
-def _block_errors() -> Iterator[None]:
-    try:
-        yield
-    except BlockNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "block not found") from None
-    except BlockNotPlannedError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "the block is no longer in a day plan"
-        ) from None
-    except BlockNotStartedError:
-        raise HTTPException(status.HTTP_409_CONFLICT, "the block hasn't started yet") from None
