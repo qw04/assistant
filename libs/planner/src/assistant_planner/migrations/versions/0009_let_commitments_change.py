@@ -24,9 +24,15 @@ def upgrade() -> None:
         "repeats IS NOT NULL OR last_day IS NULL",
         schema="planner",
     )
+    op.add_column(
+        "commitments",
+        sa.Column("edited_at", sa.DateTime(timezone=True), nullable=True),
+        schema="planner",
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("commitments", "edited_at", schema="planner")
     op.drop_constraint(
         "ck_commitments_last_day_if_repeats", "commitments", schema="planner", type_="check"
     )

@@ -1,16 +1,22 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from assistant_planner.commitment_store import CommitmentIdConflictError, CommitmentStore
+from assistant_planner.commitment_store import (
+    CommitmentDeletedError,
+    CommitmentIdConflictError,
+    CommitmentNotFoundError,
+    CommitmentStore,
+    ImportedCommitmentError,
+)
 from assistant_planner.commitments import InvalidCommitmentError, NewCommitment
 from assistant_planner.rules import Span
 from gateway.auth import Owner
-from gateway.schemas import CommitmentIn, CommitmentOut
+from gateway.schemas import CommitmentEditIn, CommitmentIn, CommitmentOut
 
 router = APIRouter(prefix="/commitments", tags=["commitments"])
 
@@ -21,6 +27,10 @@ def _commitments(request: Request) -> CommitmentStore:
 
 
 Commitments = Annotated[CommitmentStore, Depends(_commitments)]
+_REFUSALS: dict[int | str, dict[str, Any]] = {
+    409: {"description": "It was deleted, or it is imported and changes only in its own calendar"},
+    422: {"description": "A value is wrong, or they make no sense together. Nothing is saved"},
+}
 
 
 @router.post(
@@ -70,6 +80,25 @@ async def get_commitment(
     return CommitmentOut.of(commitment)
 
 
+@router.patch("/{commitment_id}", responses=_REFUSALS)
+async def edit_commitment(
+    commitment_id: UUID,
+    body: CommitmentEditIn,
+    owner: Owner,
+    commitments: Commitments,
+    request: Request,
+) -> CommitmentOut:
+    """Change a commitment's title, times, weekly repeat or last day.
+
+    This changes every week, past ones included. No plan is changed: a day whose
+    block it now overlaps says that it is out of date, until they no longer overlap.
+    """
+    with _commitment_errors("body"):
+        return CommitmentOut.of(
+            await commitments.edit(owner, commitment_id, body.to_edit(), _now(request))
+        )
+
+
 @router.delete("/{commitment_id}")
 async def delete_commitment(
     commitment_id: UUID, owner: Owner, commitments: Commitments, request: Request
@@ -78,8 +107,7 @@ async def delete_commitment(
 
     It is marked, not removed, and is no longer listed.
     """
-    clock: Callable[[], datetime] = request.app.state.planner_clock
-    commitment = await commitments.delete(owner, commitment_id, clock())
+    commitment = await commitments.delete(owner, commitment_id, _now(request))
     if commitment is None:
         raise _not_found()
     return CommitmentOut.of(commitment)
@@ -94,11 +122,24 @@ def _commitment_errors(*loc: str) -> Iterator[None]:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "id was already used for a different commitment"
         ) from None
+    except CommitmentNotFoundError:
+        raise _not_found() from None
+    except CommitmentDeletedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the commitment was deleted") from None
+    except ImportedCommitmentError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "it is imported, so change it in its own calendar"
+        ) from None
     except InvalidCommitmentError as exc:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             [{"type": "commitment", "loc": list(loc), "msg": str(exc)}],
         ) from None
+
+
+def _now(request: Request) -> datetime:
+    clock: Callable[[], datetime] = request.app.state.planner_clock
+    return clock()
 
 
 def _not_found() -> HTTPException:

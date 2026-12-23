@@ -12,9 +12,11 @@ from assistant_database.changes import next_change
 from assistant_planner.commitments import (
     AllDayEvent,
     Commitment,
+    CommitmentEdit,
     NewCommitment,
     Occurrence,
     check_commitment,
+    edited,
     occurrences,
 )
 from assistant_planner.models import CalendarEventRow, ChangeCounterRow, CommitmentRow
@@ -24,6 +26,18 @@ from assistant_planner.settings import current_settings
 
 class CommitmentIdConflictError(Exception):
     """The id already belongs to a different commitment."""
+
+
+class CommitmentNotFoundError(Exception):
+    pass
+
+
+class CommitmentDeletedError(Exception):
+    pass
+
+
+class ImportedCommitmentError(Exception):
+    """It comes from an imported calendar, so it can only be changed there."""
 
 
 class CommitmentStore:
@@ -91,6 +105,30 @@ class CommitmentStore:
             if row.deleted_at is None:
                 row.deleted_at = now
                 row.change_number = change
+            return _commitment(row)
+
+    async def edit(
+        self, user_id: str, commitment_id: UUID, edit: CommitmentEdit, now: datetime
+    ) -> Commitment:
+        """Change what `edit` holds, in every week. No block moves.
+
+        Raises InvalidCommitmentError, and saves nothing, if the result makes no sense.
+        """
+        async with self._sessions.begin() as session:
+            change = await next_change(session, ChangeCounterRow, user_id)
+            row = await _changeable(session, user_id, commitment_id)
+            before = _commitment(row)
+            timezone = (await current_settings(session, user_id)).timezone
+            after = edited(before, edit, timezone)
+            if after == before:
+                return before
+            row.title = after.title
+            row.starts_at, row.ends_at = after.span.start, after.span.end
+            row.repeats = after.repeats
+            row.timezone = after.timezone
+            row.last_day = after.last_day
+            row.edited_at = now
+            row.change_number = change
             return _commitment(row)
 
     async def during(self, user_id: str, within: Span) -> Sequence[Occurrence]:
@@ -165,6 +203,20 @@ async def _find(session: AsyncSession, user_id: str, commitment_id: UUID) -> Com
     )
 
 
+async def _changeable(session: AsyncSession, user_id: str, commitment_id: UUID) -> CommitmentRow:
+    row = await _find(session, user_id, commitment_id)
+    if row is None:
+        imported = select(CalendarEventRow.id).where(
+            CalendarEventRow.id == commitment_id, CalendarEventRow.user_id == user_id
+        )
+        if await session.scalar(imported) is not None:
+            raise ImportedCommitmentError(commitment_id)
+        raise CommitmentNotFoundError(commitment_id)
+    if row.deleted_at is not None:
+        raise CommitmentDeletedError(commitment_id)
+    return row
+
+
 def _commitment(row: CommitmentRow) -> Commitment:
     return Commitment(
         id=row.id,
@@ -173,6 +225,7 @@ def _commitment(row: CommitmentRow) -> Commitment:
         timezone=row.timezone,
         repeats=row.repeats,
         last_day=row.last_day,
+        edited_at=row.edited_at,
         created_at=row.created_at,
         change_number=row.change_number,
         deleted_at=row.deleted_at,

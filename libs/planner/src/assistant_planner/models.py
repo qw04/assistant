@@ -208,6 +208,8 @@ class CommitmentRow(Tracked, Base):
     repeats: Mapped[Repeat | None] = mapped_column(text_enum(Repeat, "commitment_repeats"))
     # A day on the clock of `timezone`, like the weeks themselves.
     last_day: Mapped[date | None] = mapped_column(Date)
+    # Set by the first edit: a retried create can then no longer be compared with the row.
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

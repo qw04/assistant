@@ -1,9 +1,10 @@
 """Fixed commitments, and when they happen."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from typing import TypedDict
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -44,12 +45,13 @@ class NewCommitment:
 
 @dataclass(frozen=True)
 class Commitment(NewCommitment):
-    """`timezone` is the owner's when it was added.
+    """`timezone` is the owner's when it was added or, if later, when it was made weekly.
 
     Its repeats keep to that clock even if the owner later chooses another.
     """
 
     timezone: str
+    edited_at: datetime | None
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -57,8 +59,11 @@ class Commitment(NewCommitment):
     def matches(self, new: NewCommitment) -> bool:
         """Whether adding `new` would be a repeat of adding this one.
 
-        The owner may have changed time zone in between, so that doesn't count.
+        The owner may have changed time zone in between, so that doesn't count. Once
+        it was edited, only the id can tell.
         """
+        if self.edited_at is not None:
+            return self.id == new.id
         return (self.id, self.title, self.span, self.repeats, self.last_day) == (
             new.id,
             new.title,
@@ -66,6 +71,36 @@ class Commitment(NewCommitment):
             new.repeats,
             new.last_day,
         )
+
+
+class CommitmentEdit(TypedDict, total=False):
+    """What to change about a commitment. A key that is left out stays as it is."""
+
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+    repeats: Repeat | None
+    last_day: date | None
+
+
+def edited(before: Commitment, edit: CommitmentEdit, timezone: str) -> Commitment:
+    """The commitment with every week changed, or InvalidCommitmentError.
+
+    One that becomes weekly keeps to the clock of `timezone`, the owner's now. One that
+    stops being weekly loses its last day.
+    """
+    repeats = edit.get("repeats", before.repeats)
+    becomes_weekly = repeats is not None and before.repeats is None
+    after = replace(
+        before,
+        title=edit.get("title", before.title),
+        span=Span(edit.get("starts_at", before.span.start), edit.get("ends_at", before.span.end)),
+        repeats=repeats,
+        timezone=timezone if becomes_weekly else before.timezone,
+        last_day=edit.get("last_day", before.last_day if repeats else None),
+    )
+    check_commitment(after, after.timezone)
+    return after
 
 
 def check_commitment(new: NewCommitment, timezone: str) -> None:
