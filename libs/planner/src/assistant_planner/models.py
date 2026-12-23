@@ -193,6 +193,9 @@ class CommitmentRow(Tracked, Base):
     __tablename__ = "commitments"
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="ck_commitments_ends_after_start"),
+        CheckConstraint(
+            "repeats IS NOT NULL OR last_day IS NULL", name="ck_commitments_last_day_if_repeats"
+        ),
         Index("ix_commitments_user_change_number", "user_id", "change_number"),
     )
 
@@ -203,6 +206,8 @@ class CommitmentRow(Tracked, Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str] = mapped_column(String(64))
     repeats: Mapped[Repeat | None] = mapped_column(text_enum(Repeat, "commitment_repeats"))
+    # A day on the clock of `timezone`, like the weeks themselves.
+    last_day: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

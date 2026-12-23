@@ -23,17 +23,23 @@ class CalendarSource(StrEnum):
     LINK = "link"
 
 
+class InvalidCommitmentError(ValueError):
+    """What was asked for a commitment makes no sense, such as an end before its start."""
+
+
 @dataclass(frozen=True)
 class NewCommitment:
     """`id` is chosen by the caller, so adding the same commitment again is safe.
 
-    `span` is the first time it happens.
+    `span` is the first time it happens. A weekly one can have a `last_day`: it happens
+    on that day if it falls on it, and never after.
     """
 
     id: UUID
     title: str
     span: Span
     repeats: Repeat | None
+    last_day: date | None
 
 
 @dataclass(frozen=True)
@@ -53,11 +59,29 @@ class Commitment(NewCommitment):
 
         The owner may have changed time zone in between, so that doesn't count.
         """
-        return (self.id, self.title, self.span, self.repeats) == (
+        return (self.id, self.title, self.span, self.repeats, self.last_day) == (
             new.id,
             new.title,
             new.span,
             new.repeats,
+            new.last_day,
+        )
+
+
+def check_commitment(new: NewCommitment, timezone: str) -> None:
+    """Raise InvalidCommitmentError unless it makes sense on the clock of `timezone`."""
+    if new.span.end <= new.span.start:
+        raise InvalidCommitmentError("ends_at must be after starts_at")
+    if new.repeats is None:
+        if new.last_day is not None:
+            raise InvalidCommitmentError("only a commitment that repeats can have a last_day")
+        return
+    if new.span.end - new.span.start > WEEK:
+        raise InvalidCommitmentError("a weekly commitment must last at most a week")
+    first_day = new.span.start.astimezone(ZoneInfo(timezone)).date()
+    if new.last_day is not None and new.last_day < first_day:
+        raise InvalidCommitmentError(
+            f"last_day must not be before the first day, {first_day} in {timezone}"
         )
 
 
@@ -100,19 +124,25 @@ def _spans(commitment: Commitment, within: Span) -> list[Span]:
         case None:
             return [commitment.span]
         case Repeat.WEEKLY:
-            return _weekly(commitment.span, ZoneInfo(commitment.timezone), within)
+            return _weekly(commitment, within)
 
 
-def _weekly(first: Span, zone: ZoneInfo, within: Span) -> list[Span]:
-    """`first` and its repeats around `within`, each lasting as long as the first.
+def _weekly(commitment: Commitment, within: Span) -> list[Span]:
+    """The first time and its repeats around `within`, each lasting as long as the first.
 
-    Weeks are counted on the zone's clock, so 09:00 stays 09:00 when the clocks
-    change. They can shift a start a little, so this looks a week further each way.
+    Weeks are counted on the commitment's own clock, so 09:00 stays 09:00 when the
+    clocks change. They can shift a start a little, so this looks a week further each way.
     """
+    first = commitment.span
+    local = first.start.astimezone(ZoneInfo(commitment.timezone))
     earliest = max(0, (within.start - first.end) // WEEK)
     latest = (within.end - first.start) // WEEK + 1
-    local = first.start.astimezone(zone)
-    starts = [(local + week * WEEK).astimezone(UTC) for week in range(earliest, latest + 1)]
-    if earliest == 0 and starts:
-        starts[0] = first.start  # as given, even in an hour that the clocks repeat
-    return [Span(start, start + (first.end - first.start)) for start in starts]
+    spans: list[Span] = []
+    for week in range(earliest, latest + 1):
+        shifted = local + week * WEEK
+        if commitment.last_day is not None and shifted.date() > commitment.last_day:
+            break
+        # The first is as given, even in an hour that the clocks repeat.
+        start = shifted.astimezone(UTC) if week else first.start
+        spans.append(Span(start, start + (first.end - first.start)))
+    return spans

@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -6,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from assistant_planner.commitment_store import CommitmentIdConflictError, CommitmentStore
-from assistant_planner.commitments import NewCommitment
+from assistant_planner.commitments import InvalidCommitmentError, NewCommitment
 from assistant_planner.rules import Span
 from gateway.auth import Owner
 from gateway.schemas import CommitmentIn, CommitmentOut
@@ -43,13 +44,10 @@ async def create_commitment(
         title=body.title,
         span=Span(body.starts_at, body.ends_at),
         repeats=body.repeats,
+        last_day=body.last_day,
     )
-    try:
+    with _commitment_errors("body"):
         commitment, created = await commitments.add(owner, new)
-    except CommitmentIdConflictError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "id was already used for a different commitment"
-        ) from None
     if not created:
         response.status_code = status.HTTP_200_OK
     response.headers["Location"] = f"/commitments/{commitment.id}"
@@ -85,6 +83,22 @@ async def delete_commitment(
     if commitment is None:
         raise _not_found()
     return CommitmentOut.of(commitment)
+
+
+@contextmanager
+def _commitment_errors(*loc: str) -> Iterator[None]:
+    """Turn domain errors into HTTP answers. `loc` is where a wrong value was sent."""
+    try:
+        yield
+    except CommitmentIdConflictError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "id was already used for a different commitment"
+        ) from None
+    except InvalidCommitmentError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            [{"type": "commitment", "loc": list(loc), "msg": str(exc)}],
+        ) from None
 
 
 def _not_found() -> HTTPException:

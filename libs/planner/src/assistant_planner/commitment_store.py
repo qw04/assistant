@@ -14,6 +14,7 @@ from assistant_planner.commitments import (
     Commitment,
     NewCommitment,
     Occurrence,
+    check_commitment,
     occurrences,
 )
 from assistant_planner.models import CalendarEventRow, ChangeCounterRow, CommitmentRow
@@ -32,11 +33,18 @@ class CommitmentStore:
     async def add(self, user_id: str, new: NewCommitment) -> tuple[Commitment, bool]:
         """Add a commitment. Returns it and whether it is new.
 
-        Plans already made stay as they are, even if it clashes with one.
+        Plans already made stay as they are, even if it clashes with one. Raises
+        InvalidCommitmentError if it makes no sense.
         """
         async with self._sessions.begin() as session:
             # Also takes the owner's lock, so no plan is being checked meanwhile.
             change = await next_change(session, ChangeCounterRow, user_id)
+            if (row := await _find(session, user_id, new.id)) is not None:
+                if not (commitment := _commitment(row)).matches(new):
+                    raise CommitmentIdConflictError(new.id)
+                return commitment, False
+            timezone = (await current_settings(session, user_id)).timezone
+            check_commitment(new, timezone)
             added = await session.scalar(
                 insert(CommitmentRow)
                 .values(
@@ -45,17 +53,17 @@ class CommitmentStore:
                     title=new.title,
                     starts_at=new.span.start,
                     ends_at=new.span.end,
-                    timezone=(await current_settings(session, user_id)).timezone,
+                    timezone=timezone,
                     repeats=new.repeats,
+                    last_day=new.last_day,
                     change_number=change,
                 )
                 .on_conflict_do_nothing(index_elements=["id"])
-                .returning(CommitmentRow.id)
+                .returning(CommitmentRow)
             )
-            row = await _find(session, user_id, new.id)
-            if row is None or not (commitment := _commitment(row)).matches(new):
+            if added is None:  # another owner has the id
                 raise CommitmentIdConflictError(new.id)
-            return commitment, added is not None
+            return _commitment(added), True
 
     async def get(self, user_id: str, commitment_id: UUID) -> Commitment | None:
         """The commitment, even if it was deleted."""
@@ -164,6 +172,7 @@ def _commitment(row: CommitmentRow) -> Commitment:
         span=Span(row.starts_at, row.ends_at),
         timezone=row.timezone,
         repeats=row.repeats,
+        last_day=row.last_day,
         created_at=row.created_at,
         change_number=row.change_number,
         deleted_at=row.deleted_at,

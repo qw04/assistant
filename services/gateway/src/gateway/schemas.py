@@ -20,7 +20,6 @@ from assistant_planner.calendars import Calendar
 from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
 from assistant_planner.checking import OtherDayBlock
 from assistant_planner.commitments import (
-    WEEK,
     AllDayEvent,
     CalendarSource,
     Commitment,
@@ -495,14 +494,11 @@ class CommitmentIn(BaseModel):
         default=None,
         description="Left out, it happens once. Repeats keep to the clock you use when adding it",
     )
-
-    @model_validator(mode="after")
-    def _has_a_sensible_length(self) -> Self:
-        if self.ends_at <= self.starts_at:
-            raise ValueError("ends_at must be after starts_at")
-        if self.repeats and self.ends_at - self.starts_at > WEEK:
-            raise ValueError("a weekly commitment must last at most a week")
-        return self
+    last_day: date | None = Field(
+        default=None,
+        description="Only for a repeating one, on that same clock: it happens on this day if "
+        "it falls on it, and never after. Left out, it has no end",
+    )
 
 
 class CommitmentOut(BaseModel):
@@ -511,6 +507,8 @@ class CommitmentOut(BaseModel):
     starts_at: datetime
     ends_at: datetime
     repeats: Repeat | None
+    timezone: str = Field(description="The clock its weeks and last_day are read on")
+    last_day: date | None
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -523,6 +521,8 @@ class CommitmentOut(BaseModel):
             starts_at=commitment.span.start,
             ends_at=commitment.span.end,
             repeats=commitment.repeats,
+            timezone=commitment.timezone,
+            last_day=commitment.last_day,
             created_at=commitment.created_at,
             change_number=commitment.change_number,
             deleted_at=commitment.deleted_at,
