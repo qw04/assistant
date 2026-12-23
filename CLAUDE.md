@@ -45,7 +45,7 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 - `uv sync` installs everything; `just db` starts Postgres for tests (or run `docker compose up -d db`).
 - `just check` runs lint, format check, strict mypy and tests with coverage; `just scan` runs gitleaks and osv-scanner. Together with the image builds, that is everything CI checks.
 - Tests use real Postgres from `TEST_DATABASE_URL` (default `localhost:5432/assistant_test`) and apply migrations from zero.
-- `tests/test_week.py` runs a whole week across every service. Put a test in `tests/` only if it needs more than one service.
+- `tests/test_week.py` (planning) and `tests/test_journal_week.py` (the journal) each run a whole week across every service, with `tests/simulated_week.py` as their owner. Put a test in `tests/` only if it needs more than one service.
 - `just up` runs the whole stack; the gateway serves http://localhost:8000/docs.
 
 ## Layout rules
