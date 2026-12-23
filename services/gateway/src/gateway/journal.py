@@ -6,8 +6,11 @@ from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from assistant_journal.add_on_store import AddOnStore
+from assistant_journal.add_ons import AddOnOffError, UnknownAddOnError
 from assistant_journal.models import EntryKind
 from assistant_journal.store import (
+    Entry,
     EntryDeletedError,
     EntryIdConflictError,
     EntryNotFoundError,
@@ -31,10 +34,22 @@ def _journal(request: Request) -> JournalStore:
     return store
 
 
+def _add_ons(request: Request) -> AddOnStore:
+    store: AddOnStore = request.app.state.add_ons
+    return store
+
+
 Journal = Annotated[JournalStore, Depends(_journal)]
+AddOns = Annotated[AddOnStore, Depends(_add_ons)]
 # The first and last days have no midnight on one side in some time zones.
 ListedDay = Annotated[date | None, Query(gt=date.min, lt=date(9999, 12, 1))]
 _DELETED: dict[int | str, dict[str, Any]] = {409: {"description": "The entry is deleted"}}
+
+
+async def shown(owner: str, add_ons: AddOnStore, *entries: Entry) -> list[EntryOut]:
+    """Entries as the owner sees them: with what the add-ons that are on hold for them."""
+    fields = await add_ons.fields(owner, [entry.id for entry in entries])
+    return [EntryOut.of(entry, fields.get(entry.id, {})) for entry in entries]
 
 
 async def entry_for(
@@ -78,7 +93,12 @@ async def check_entry(journal: JournalStore, owner: str, entry_id: UUID, is_new:
     responses={200: {"description": "Repeat of an earlier create with the same id"}},
 )
 async def create_entry(
-    body: EntryIn, owner: Owner, journal: Journal, request: Request, response: Response
+    body: EntryIn,
+    owner: Owner,
+    journal: Journal,
+    add_ons: AddOns,
+    request: Request,
+    response: Response,
 ) -> EntryOut:
     try:
         new = NewEntry(id=body.id or uuid4(), text=body.text)
@@ -90,13 +110,15 @@ async def create_entry(
     if not created:
         response.status_code = status.HTTP_200_OK
     response.headers["Location"] = f"/entries/{entry.id}"
-    return EntryOut.of(entry)
+    [out] = await shown(owner, add_ons, entry)
+    return out
 
 
 @router.get("")
 async def list_entries(
     owner: Owner,
     journal: Journal,
+    add_ons: AddOns,
     settings: OwnerSettings,
     first_day: ListedDay = None,
     last_day: ListedDay = None,
@@ -106,12 +128,19 @@ async def list_entries(
     include_quick: Annotated[
         bool, Query(description="Also list the one-line entries made for tasks added directly")
     ] = False,
+    sort: Annotated[
+        str | None,
+        Query(
+            description="An add-on that is on, such as priority. Those it ranks highest come "
+            "first, then the newest; those without a value come last. Left out, newest first"
+        ),
+    ] = None,
     before: Annotated[
         UUID | None, Query(description="For the next page, the id of the last entry you have")
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[EntryOut]:
-    """Your entries, newest first, a page at a time.
+    """Your entries, newest first unless you `sort` them, a page at a time.
 
     `first_day` and `last_day` are days in your time zone, and both are included.
     """
@@ -127,7 +156,12 @@ async def list_entries(
             until=whole_day(last_day, zone).end if last_day else None,
             include_quick=include_quick,
             category_id=category_id,
+            sort_by=await add_ons.turned_on(owner, sort) if sort is not None else None,
         )
+    except UnknownAddOnError, AddOnOffError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "sort is not one of your add-ons that are on"
+        ) from None
     except EntryNotFoundError:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "before is not one of your entries"
@@ -136,49 +170,57 @@ async def list_entries(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "category_id is not one of your categories"
         ) from None
-    return [EntryOut.of(entry) for entry in entries]
+    return await shown(owner, add_ons, *entries)
 
 
 @router.get("/{entry_id}")
-async def get_entry(entry_id: UUID, owner: Owner, journal: Journal) -> EntryOut:
+async def get_entry(entry_id: UUID, owner: Owner, journal: Journal, add_ons: AddOns) -> EntryOut:
     entry = await journal.get(owner, entry_id)
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found")
-    return EntryOut.of(entry)
+    [out] = await shown(owner, add_ons, entry)
+    return out
 
 
 @router.patch("/{entry_id}", responses=_DELETED)
-async def edit_entry(entry_id: UUID, body: EntryEditIn, owner: Owner, journal: Journal) -> EntryOut:
+async def edit_entry(
+    entry_id: UUID, body: EntryEditIn, owner: Owner, journal: Journal, add_ons: AddOns
+) -> EntryOut:
     """Replace an entry's text. Its tasks stay as they are."""
     with entry_errors():
-        return EntryOut.of(await journal.edit(owner, entry_id, body.text))
+        [entry] = await shown(owner, add_ons, await journal.edit(owner, entry_id, body.text))
+    return entry
 
 
 @router.put("/{entry_id}/categories", responses=_DELETED)
 async def file_entry(
-    entry_id: UUID, body: EntryCategoriesIn, owner: Owner, journal: Journal
+    entry_id: UUID, body: EntryCategoriesIn, owner: Owner, journal: Journal, add_ons: AddOns
 ) -> EntryOut:
     """Put an entry in exactly these categories, and take it out of any others."""
     try:
         with entry_errors():
-            return EntryOut.of(await journal.file(owner, entry_id, body.category_ids))
+            filed = await journal.file(owner, entry_id, body.category_ids)
     except UnknownCategoryError:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "category_ids has one that is not one of your categories",
         ) from None
+    [entry] = await shown(owner, add_ons, filed)
+    return entry
 
 
 @router.delete("/{entry_id}")
 async def delete_entry(
-    entry_id: UUID, owner: Owner, journal: Journal, request: Request
+    entry_id: UUID, owner: Owner, journal: Journal, add_ons: AddOns, request: Request
 ) -> EntryOut:
     """Delete an entry. It is marked, not removed, and is no longer listed.
 
     Its tasks stay, and it can still be read by its id.
     """
     with entry_errors():
-        return EntryOut.of(await journal.delete(owner, entry_id, _now(request)))
+        deleted = await journal.delete(owner, entry_id, _now(request))
+    [entry] = await shown(owner, add_ons, deleted)
+    return entry
 
 
 @contextmanager

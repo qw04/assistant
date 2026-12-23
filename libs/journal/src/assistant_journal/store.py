@@ -4,16 +4,28 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import (
+    FromClause,
+    SQLColumnExpression,
+    and_,
+    delete,
+    func,
+    outerjoin,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
+from assistant_journal.add_ons import AddOn
 from assistant_journal.categories import Category, by_name
 from assistant_journal.images import Image
 from assistant_journal.models import (
+    AddOnValueRow,
     CategoryRow,
     ChangeCounterRow,
     EntryCategoryRow,
@@ -134,18 +146,31 @@ class JournalStore:
         until: datetime | None = None,
         include_quick: bool = False,
         category_id: UUID | None = None,
+        sort_by: AddOn[Any] | None = None,
     ) -> Sequence[Entry]:
         """Entries that aren't deleted, newest first.
+
+        With `sort_by`, those that this add-on ranks highest come first, then the newest.
 
         `before` is the last entry of the page above, which may be deleted by now.
         They were written from `since` up to but not at `until`. Quick entries are
         left out unless asked for, but a category shows everything filed in it.
         """
-        place = tuple_(EntryRow.created_at, EntryRow.id)
+        place: list[SQLColumnExpression[Any]] = [EntryRow.created_at, EntryRow.id]
+        source: FromClause = EntryRow.__table__
+        if sort_by is not None:
+            held = and_(
+                AddOnValueRow.entry_id == EntryRow.id,
+                AddOnValueRow.add_on == sort_by.name,
+                AddOnValueRow.deleted_at.is_(None),
+            )
+            source = outerjoin(EntryRow, AddOnValueRow, held)
+            place.insert(0, func.coalesce(sort_by.rank(AddOnValueRow.value), -1))
         stmt = (
             select(EntryRow)
+            .select_from(source)
             .where(EntryRow.user_id == user_id, EntryRow.deleted_at.is_(None))
-            .order_by(EntryRow.created_at.desc(), EntryRow.id.desc())
+            .order_by(*(part.desc() for part in place))
             .limit(limit)
         )
         if since is not None:
@@ -156,10 +181,11 @@ class JournalStore:
             stmt = stmt.where(EntryRow.kind != EntryKind.QUICK)
         async with self._sessions() as session:
             if before is not None:
-                last = await _row(session, user_id, before)
-                if last is None:
+                last = select(*place).select_from(source).where(EntryRow.id == before)
+                found = (await session.execute(last.where(EntryRow.user_id == user_id))).first()
+                if found is None:
                     raise EntryNotFoundError(before)
-                stmt = stmt.where(place < tuple_(last.created_at, last.id))
+                stmt = stmt.where(tuple_(*place) < tuple_(*found))
             if category_id is not None:
                 await _check_categories(session, user_id, {category_id})
                 filed = select(EntryCategoryRow.entry_id).where(

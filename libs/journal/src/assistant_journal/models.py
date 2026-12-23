@@ -2,9 +2,20 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, MetaData, String, Text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
@@ -39,7 +50,10 @@ class ActionKind(StrEnum):
 
 
 class Importance(StrEnum):
-    """What a suggested task's importance would be. The planner has its own (ADR 0002)."""
+    """An entry's priority, or what a suggested task's importance would be.
+
+    The planner has its own (ADR 0002).
+    """
 
     LOW = "low"
     NORMAL = "normal"
@@ -137,3 +151,26 @@ class ActionRow(Tracked, Base):
     activity: Mapped[str | None] = mapped_column(String(100))
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes: Mapped[str | None] = mapped_column(Text)
+
+
+class AddOnValueRow(Tracked, Base):
+    """What one add-on holds for an entry (ADR 0012). The entry doesn't change with it."""
+
+    __tablename__ = "add_on_values"
+    __table_args__ = (Index("ix_add_on_values_user_change_number", "user_id", "change_number"),)
+
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey(EntryRow.id), primary_key=True)
+    add_on: Mapped[str] = mapped_column(String(50), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class AddOnSwitchRow(Base):
+    """The owner turned an add-on off, or on again. Without a row it is on."""
+
+    __tablename__ = "add_on_switches"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    add_on: Mapped[str] = mapped_column(String(50), primary_key=True)
+    is_on: Mapped[bool]
+    change_number: Mapped[int] = mapped_column(BigInteger)

@@ -26,9 +26,10 @@ from assistant_planner.store import (
     TaskNotFoundError,
     VersionNotFoundError,
 )
+from gateway.add_ons import starting_importance
 from gateway.auth import Owner
 from gateway.commitments import Commitments
-from gateway.journal import Journal, entry_for
+from gateway.journal import AddOns, Journal, entry_for
 from gateway.reminders import Store as Reminders
 from gateway.schemas import (
     BlockOut,
@@ -84,6 +85,7 @@ async def create_task(
     owner: Owner,
     planner: Planner,
     journal: Journal,
+    add_ons: AddOns,
     request: Request,
     response: Response,
 ) -> TaskOut:
@@ -94,9 +96,9 @@ async def create_task(
     task_id = body.id or uuid4()
     try:
         # A repeated id needs no entry: it is a retry, or add_task refuses it.
-        is_new = await planner.get_task(owner, task_id) is None
+        earlier = await planner.get_task(owner, task_id)
         entry_id = await entry_for(
-            journal, owner, body.entry_id, task_id, body.title, is_new, _now(request)
+            journal, owner, body.entry_id, task_id, body.title, earlier is None, _now(request)
         )
         task, created = await planner.add_task(
             owner,
@@ -106,7 +108,9 @@ async def create_task(
                 title=body.title,
                 duration_minutes=body.duration_minutes,
                 deadline=body.deadline,
-                importance=body.importance,
+                importance=await starting_importance(
+                    add_ons, owner, entry_id, body.importance, earlier
+                ),
                 activity=body.activity,
             ),
         )

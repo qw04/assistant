@@ -20,8 +20,9 @@ from assistant_journal.lifecycle import ActionStatus, InvalidActionStepError
 from assistant_planner.lifecycle import Importance
 from assistant_planner.store import NewTask
 from assistant_reminders.store import NewReminder
+from gateway.add_ons import starting_importance
 from gateway.auth import Owner
-from gateway.journal import entry_errors
+from gateway.journal import AddOns, entry_errors
 from gateway.planner import Planner
 from gateway.reminders import Store as Reminders
 from gateway.schemas import ActionIn, ActionOut, ConfirmIn
@@ -95,6 +96,7 @@ async def confirm_action(
     actions: Actions,
     planner: Planner,
     reminders: Reminders,
+    add_ons: AddOns,
     body: ConfirmIn | None = None,
 ) -> ActionOut:
     """Make the action's task or quick reminder, linked to its entry.
@@ -107,7 +109,7 @@ async def confirm_action(
     with _action_errors(), entry_errors():
         action = await actions.confirm(owner, action_id, details)
         if action.status is ActionStatus.CONFIRMING:
-            await _make(owner, action, planner, reminders)
+            await _make(owner, action, planner, reminders, add_ons)
             action = await actions.finish(owner, action_id)
     return ActionOut.of(action)
 
@@ -119,10 +121,14 @@ async def dismiss_action(action_id: UUID, owner: Owner, actions: Actions) -> Act
         return ActionOut.of(await actions.dismiss(owner, action_id))
 
 
-async def _make(owner: str, action: Action, planner: Planner, reminders: Reminders) -> None:
+async def _make(
+    owner: str, action: Action, planner: Planner, reminders: Reminders, add_ons: AddOns
+) -> None:
     """Make the task or reminder, unless an earlier try already did."""
     details = action.details
     if isinstance(details, TaskDetails):
+        own = None if details.importance is None else Importance(details.importance)
+        earlier = await planner.get_task(owner, action.made_id)
         await planner.add_task(
             owner,
             NewTask(
@@ -131,7 +137,7 @@ async def _make(owner: str, action: Action, planner: Planner, reminders: Reminde
                 title=details.title,
                 duration_minutes=details.duration_minutes,
                 deadline=details.deadline,
-                importance=None if details.importance is None else Importance(details.importance),
+                importance=await starting_importance(add_ons, owner, action.entry_id, own, earlier),
                 activity=details.activity,
             ),
         )
