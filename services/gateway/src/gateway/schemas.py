@@ -20,10 +20,10 @@ from assistant_planner.calendars import Calendar
 from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
 from assistant_planner.checking import OtherDayBlock
 from assistant_planner.commitments import (
-    WEEK,
     AllDayEvent,
     CalendarSource,
     Commitment,
+    CommitmentEdit,
     Occurrence,
     Repeat,
 )
@@ -150,7 +150,7 @@ class EntryOut(BaseModel):
         )
 
 
-TaskTitle = Annotated[Storable, Field(min_length=1, max_length=200)]
+Title = Annotated[Storable, Field(min_length=1, max_length=200)]
 
 
 def _single_spaced(value: object) -> object:
@@ -167,7 +167,7 @@ class TaskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    title: TaskTitle
+    title: Title
     duration_minutes: TaskMinutes | None = Field(
         default=None, description="Leave out if you don't know yet; it can't be planned until set"
     )
@@ -189,7 +189,7 @@ class TaskEditIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    title: TaskTitle | None = None
+    title: Title | None = None
     duration_minutes: TaskMinutes | None = None
     deadline: UtcInstant | None = None
     importance: Importance | None = None
@@ -279,7 +279,7 @@ class RepeatingTaskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    title: TaskTitle
+    title: Title
     repeats: TaskRepeat
     first_day: date = Field(
         lt=date(9999, 12, 1),
@@ -488,21 +488,59 @@ class CommitmentIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    title: Storable = Field(min_length=1, max_length=200)
+    title: Title
     starts_at: CommitmentInstant = Field(description="For a repeating one, its first start")
     ends_at: CommitmentInstant
     repeats: Repeat | None = Field(
         default=None,
         description="Left out, it happens once. Repeats keep to the clock you use when adding it",
     )
+    last_day: date | None = Field(
+        default=None,
+        description="Only for a repeating one, on that same clock: it happens on this day if "
+        "it falls on it, and never after. Left out, it has no end",
+    )
+
+
+class CommitmentEditIn(BaseModel):
+    """What to change about a commitment. A field you leave out stays as it is.
+
+    Send null for `repeats` to make it happen once, or for `last_day` to give it no end.
+    One that becomes weekly keeps to the clock you use then.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: Title | None = None
+    starts_at: CommitmentInstant | None = Field(
+        default=None, description="For a repeating one, its first start, which moves every week"
+    )
+    ends_at: CommitmentInstant | None = None
+    repeats: Repeat | None = None
+    last_day: date | None = None
 
     @model_validator(mode="after")
-    def _has_a_sensible_length(self) -> Self:
-        if self.ends_at <= self.starts_at:
-            raise ValueError("ends_at must be after starts_at")
-        if self.repeats and self.ends_at - self.starts_at > WEEK:
-            raise ValueError("a weekly commitment must last at most a week")
+    def _changes_something(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("send at least one field to change")
+        for name in ("title", "starts_at", "ends_at"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be null")
         return self
+
+    def to_edit(self) -> CommitmentEdit:
+        edit: CommitmentEdit = {}
+        if self.title is not None:
+            edit["title"] = self.title
+        if self.starts_at is not None:
+            edit["starts_at"] = self.starts_at
+        if self.ends_at is not None:
+            edit["ends_at"] = self.ends_at
+        if "repeats" in self.model_fields_set:
+            edit["repeats"] = self.repeats
+        if "last_day" in self.model_fields_set:
+            edit["last_day"] = self.last_day
+        return edit
 
 
 class CommitmentOut(BaseModel):
@@ -511,6 +549,11 @@ class CommitmentOut(BaseModel):
     starts_at: datetime
     ends_at: datetime
     repeats: Repeat | None
+    timezone: str = Field(description="The clock its weeks, last_day and skipped_days are read on")
+    last_day: date | None
+    skipped_days: list[date] = Field(
+        description="The days on which a weekly one would start, but was skipped"
+    )
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -523,6 +566,9 @@ class CommitmentOut(BaseModel):
             starts_at=commitment.span.start,
             ends_at=commitment.span.end,
             repeats=commitment.repeats,
+            timezone=commitment.timezone,
+            last_day=commitment.last_day,
+            skipped_days=list(commitment.skipped_days),
             created_at=commitment.created_at,
             change_number=commitment.change_number,
             deleted_at=commitment.deleted_at,

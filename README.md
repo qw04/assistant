@@ -36,6 +36,8 @@ curl -X PUT localhost:8000/day-plans/2027-01-09 \
 
 `POST /commitments` adds something fixed, such as a lecture, once or every week. A plan that overlaps one is refused, and one added over a planned block makes that day's plan say it is out of date and which block clashes.
 
+`PATCH /commitments/{id}` changes its title, times or repeat in every week, past ones included. A weekly one can have a `last_day`. `PUT /commitments/{id}/skipped-days/2027-01-16` leaves out the week in which it starts on that day, and `DELETE` on the same address brings it back.
+
 Import a calendar from an .ics file, or from a calendar's own link (https:// or webcal://), which is read again every hour:
 
 ```sh

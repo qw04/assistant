@@ -1,6 +1,6 @@
 """Keeping commitments, and finding the ones in a stretch of time, imported ones included."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from uuid import UUID
 
@@ -12,9 +12,14 @@ from assistant_database.changes import next_change
 from assistant_planner.commitments import (
     AllDayEvent,
     Commitment,
+    CommitmentEdit,
     NewCommitment,
     Occurrence,
+    check_commitment,
+    edited,
+    not_skipping,
     occurrences,
+    skipping,
 )
 from assistant_planner.models import CalendarEventRow, ChangeCounterRow, CommitmentRow
 from assistant_planner.rules import Span
@@ -25,6 +30,18 @@ class CommitmentIdConflictError(Exception):
     """The id already belongs to a different commitment."""
 
 
+class CommitmentNotFoundError(Exception):
+    pass
+
+
+class CommitmentDeletedError(Exception):
+    pass
+
+
+class ImportedCommitmentError(Exception):
+    """It comes from an imported calendar, so it can only be changed there."""
+
+
 class CommitmentStore:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
@@ -32,11 +49,18 @@ class CommitmentStore:
     async def add(self, user_id: str, new: NewCommitment) -> tuple[Commitment, bool]:
         """Add a commitment. Returns it and whether it is new.
 
-        Plans already made stay as they are, even if it clashes with one.
+        Plans already made stay as they are, even if it clashes with one. Raises
+        InvalidCommitmentError if it makes no sense.
         """
         async with self._sessions.begin() as session:
             # Also takes the owner's lock, so no plan is being checked meanwhile.
             change = await next_change(session, ChangeCounterRow, user_id)
+            if (row := await _find(session, user_id, new.id)) is not None:
+                if not (commitment := _commitment(row)).matches(new):
+                    raise CommitmentIdConflictError(new.id)
+                return commitment, False
+            timezone = (await current_settings(session, user_id)).timezone
+            check_commitment(new, timezone)
             added = await session.scalar(
                 insert(CommitmentRow)
                 .values(
@@ -45,17 +69,17 @@ class CommitmentStore:
                     title=new.title,
                     starts_at=new.span.start,
                     ends_at=new.span.end,
-                    timezone=(await current_settings(session, user_id)).timezone,
+                    timezone=timezone,
                     repeats=new.repeats,
+                    last_day=new.last_day,
                     change_number=change,
                 )
                 .on_conflict_do_nothing(index_elements=["id"])
-                .returning(CommitmentRow.id)
+                .returning(CommitmentRow)
             )
-            row = await _find(session, user_id, new.id)
-            if row is None or not (commitment := _commitment(row)).matches(new):
+            if added is None:  # another owner has the id
                 raise CommitmentIdConflictError(new.id)
-            return commitment, added is not None
+            return _commitment(added), True
 
     async def get(self, user_id: str, commitment_id: UUID) -> Commitment | None:
         """The commitment, even if it was deleted."""
@@ -83,6 +107,56 @@ class CommitmentStore:
             if row.deleted_at is None:
                 row.deleted_at = now
                 row.change_number = change
+            return _commitment(row)
+
+    async def edit(
+        self, user_id: str, commitment_id: UUID, edit: CommitmentEdit, now: datetime
+    ) -> Commitment:
+        """Change what `edit` holds, in every week. No block moves.
+
+        Raises InvalidCommitmentError, and saves nothing, if the result makes no sense.
+        """
+        return await self._change(
+            user_id, commitment_id, lambda before, timezone: edited(before, edit, timezone), now
+        )
+
+    async def skip(self, user_id: str, commitment_id: UUID, day: date) -> Commitment:
+        """Leave out the week in which it starts on `day`. The others stay as they are.
+
+        Raises InvalidCommitmentError if it doesn't happen then.
+        """
+        return await self._change(user_id, commitment_id, lambda before, _: skipping(before, day))
+
+    async def undo_skip(self, user_id: str, commitment_id: UUID, day: date) -> Commitment:
+        """Bring a skipped week back. If it isn't skipped, nothing changes."""
+        return await self._change(
+            user_id, commitment_id, lambda before, _: not_skipping(before, day)
+        )
+
+    async def _change(
+        self,
+        user_id: str,
+        commitment_id: UUID,
+        apply: Callable[[Commitment, str], Commitment],
+        edited_at: datetime | None = None,
+    ) -> Commitment:
+        """Save what `apply` makes of the commitment, given the owner's time zone now."""
+        async with self._sessions.begin() as session:
+            # Also takes the owner's lock, so no plan is being checked meanwhile.
+            change = await next_change(session, ChangeCounterRow, user_id)
+            row = await _changeable(session, user_id, commitment_id)
+            before = _commitment(row)
+            after = apply(before, (await current_settings(session, user_id)).timezone)
+            if after == before:
+                return before
+            row.title = after.title
+            row.starts_at, row.ends_at = after.span.start, after.span.end
+            row.repeats = after.repeats
+            row.timezone = after.timezone
+            row.last_day = after.last_day
+            row.skipped_days = list(after.skipped_days)
+            row.edited_at = edited_at or row.edited_at
+            row.change_number = change
             return _commitment(row)
 
     async def during(self, user_id: str, within: Span) -> Sequence[Occurrence]:
@@ -157,6 +231,20 @@ async def _find(session: AsyncSession, user_id: str, commitment_id: UUID) -> Com
     )
 
 
+async def _changeable(session: AsyncSession, user_id: str, commitment_id: UUID) -> CommitmentRow:
+    row = await _find(session, user_id, commitment_id)
+    if row is None:
+        imported = select(CalendarEventRow.id).where(
+            CalendarEventRow.id == commitment_id, CalendarEventRow.user_id == user_id
+        )
+        if await session.scalar(imported) is not None:
+            raise ImportedCommitmentError(commitment_id)
+        raise CommitmentNotFoundError(commitment_id)
+    if row.deleted_at is not None:
+        raise CommitmentDeletedError(commitment_id)
+    return row
+
+
 def _commitment(row: CommitmentRow) -> Commitment:
     return Commitment(
         id=row.id,
@@ -164,6 +252,9 @@ def _commitment(row: CommitmentRow) -> Commitment:
         span=Span(row.starts_at, row.ends_at),
         timezone=row.timezone,
         repeats=row.repeats,
+        last_day=row.last_day,
+        skipped_days=row.skipped_days,
+        edited_at=row.edited_at,
         created_at=row.created_at,
         change_number=row.change_number,
         deleted_at=row.deleted_at,

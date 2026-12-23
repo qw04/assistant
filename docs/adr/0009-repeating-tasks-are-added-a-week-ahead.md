@@ -15,5 +15,5 @@ An occurrence waits from its own day until the next one's. If it still needs tim
 - Days that pass while the planner service is down get no task.
 - A plan may still put an occurrence on another day: the checks don't refuse it, because when to do it is for whoever makes the plan (ADR 0007).
 - Correcting a **Check-in** doesn't bring a lapsed one back; the owner can complete it.
-- A repeating task follows the time zone the owner has set now, unlike a weekly **Commitment**, which keeps the one it was added in. This is a default the owner hasn't confirmed. Deadlines are saved up to a week ahead, so changing the zone works those out again (ADR 0010).
+- A repeating task follows the time zone the owner has set now, unlike a weekly **Commitment**, which keeps the one it was added in, or made weekly in. This is a default the owner hasn't confirmed. Deadlines are saved up to a week ahead, so changing the zone works those out again (ADR 0010).
 - A repeating task can be stopped but not edited. Stopping deletes its open occurrences that nothing was done on.

@@ -41,7 +41,7 @@ async def change_settings(
     and which block breaks it.
 
     After a change of time zone, planning hours and the deadlines of repeating tasks
-    keep to the new clock. Weekly commitments keep to the clock they were added in.
+    keep to the new clock. Weekly commitments keep to their own clock.
     Everything else stays at the same moment, except that imported events without a
     time zone of their own are read again within about a minute.
     """

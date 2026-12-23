@@ -20,7 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
@@ -193,6 +193,10 @@ class CommitmentRow(Tracked, Base):
     __tablename__ = "commitments"
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="ck_commitments_ends_after_start"),
+        CheckConstraint(
+            "repeats IS NOT NULL OR (last_day IS NULL AND skipped_days = '{}')",
+            name="ck_commitments_days_if_repeats",
+        ),
         Index("ix_commitments_user_change_number", "user_id", "change_number"),
     )
 
@@ -203,6 +207,11 @@ class CommitmentRow(Tracked, Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str] = mapped_column(String(64))
     repeats: Mapped[Repeat | None] = mapped_column(text_enum(Repeat, "commitment_repeats"))
+    # Days on the clock of `timezone`, like the weeks themselves.
+    last_day: Mapped[date | None] = mapped_column(Date)
+    skipped_days: Mapped[list[date]] = mapped_column(ARRAY(Date), server_default="{}")
+    # Set by the first edit: a retried create can then no longer be compared with the row.
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -49,11 +49,11 @@ The kind of thing a **Task** is, such as "piano practice". The real times of tas
 _Avoid_: Type, category
 
 **Commitment**:
-A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar.
+A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar. A weekly one can have a last day.
 _Avoid_: Event, meeting, appointment
 
 **Occurrence**:
-One time a **Commitment** or a **Repeating task** happens. A weekly one has one each week.
+One time a **Commitment** or a **Repeating task** happens. A weekly one has one each week. One week of a weekly commitment can be skipped; editing the commitment changes every week.
 _Avoid_: Instance, repeat, copy
 
 **Imported calendar**:
