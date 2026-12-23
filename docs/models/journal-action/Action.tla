@@ -5,7 +5,9 @@
 \* (ADR 0002), so the two can't be saved together.
 EXTENDS Naturals, Sequences
 
-CONSTANTS Devices, Answers   \* Answers: what the owner may confirm, changes included
+CONSTANTS Devices,
+          Answers,    \* what the owner may confirm, changes included
+          Suggested   \* the one of them that the action was added with
 
 VARIABLES status,   \* "waiting" | "confirming" | "confirmed" | "dismissed"
           answer,   \* what was confirmed, or "none"
@@ -32,10 +34,16 @@ YouConfirm(d, a) == /\ pc[d] = "idle"
                     /\ pc' = [pc EXCEPT ![d] = "answered"]
                     /\ UNCHANGED <<made, edited, entry>>
 
+\* The same without details: confirm what the action holds now, whoever saved it.
+YouConfirmAsItIs(d) == YouConfirm(d, IF status = "waiting" THEN Suggested ELSE answer)
+
 \* Second transaction, in the other schema. The id comes from the action, so if
-\* it is there already nothing is added, even if the owner has changed it since.
+\* it is there already nothing is added, even if the owner has changed it since. Two
+\* answers may be a task and a reminder, which are in different tables, so only one
+\* made with the same answer counts as there already.
 Make(d) == /\ pc[d] = "answered"
-           /\ made' = IF made = <<>> THEN <<answer>> ELSE made
+           /\ made' = IF \E i \in 1..Len(made) : made[i] = answer
+                       THEN made ELSE Append(made, answer)
            /\ pc' = [pc EXCEPT ![d] = "made"]
            /\ UNCHANGED <<status, answer, edited, entry>>
 
@@ -65,7 +73,7 @@ Finished == /\ status \in {"confirmed", "dismissed"}
             /\ UNCHANGED vars
 
 Next == \/ \E d \in Devices, a \in Answers : YouConfirm(d, a)
-        \/ \E d \in Devices : Make(d) \/ Finish(d) \/ Crash(d)
+        \/ \E d \in Devices : YouConfirmAsItIs(d) \/ Make(d) \/ Finish(d) \/ Crash(d)
         \/ YouDismiss \/ YouEditWhatWasMade \/ YouDeleteTheEntry
         \/ Finished
 
@@ -86,7 +94,7 @@ AnsweredOnceAction ==
     /\ status = "confirming" => status' \in {"confirming", "confirmed"}
 AnsweredOnce == [][AnsweredOnceAction]_vars
 
-\* However it crashed, one more try can finish: a device that is idle can always confirm again.
+\* However it crashed, an idle device can always confirm again, without details.
 RetryCanFinish == status = "confirming" =>
-    \A d \in Devices : pc[d] = "idle" => ENABLED YouConfirm(d, answer)
+    \A d \in Devices : pc[d] = "idle" => ENABLED YouConfirmAsItIs(d)
 ====

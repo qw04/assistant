@@ -8,6 +8,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from assistant_journal.models import Importance as ActionImportance
+from assistant_planner.lifecycle import Importance as TaskImportance
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 
@@ -163,6 +165,22 @@ async def test_a_confirmed_action_cant_be_answered_again(
         again = await confirm(client, action, retry)
         assert (again.status_code, again.json()) == (200, confirmed.json())
     assert await made(client) == [suggested["details"]["title"]]
+
+
+async def test_an_old_view_cant_confirm_other_details(
+    client: httpx.AsyncClient, entry_id: str
+) -> None:
+    action = await suggest(client, entry_id, RING)
+    later = RING["details"] | {"due_at": "2027-01-11T10:00:00Z"}
+    confirmed = (await confirm(client, action, later)).json()
+    assert (await confirm(client, action, action["details"])).status_code == 409
+    assert (await confirm(client, action)).json() == confirmed  # what it holds now
+    [reminder] = await listed(client, "/reminders")
+    assert reminder["due_at"] == "2027-01-11T10:00:00Z"
+
+
+def test_an_action_can_have_every_importance_a_task_can() -> None:
+    assert [i.value for i in ActionImportance] == [i.value for i in TaskImportance]
 
 
 async def crash(*_: Any, **__: Any) -> None:

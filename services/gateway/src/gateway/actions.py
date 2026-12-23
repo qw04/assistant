@@ -48,7 +48,7 @@ _ANSWERED: dict[int | str, dict[str, Any]] = {
         409: {"description": "The entry is deleted, or the id is another action's"},
     },
 )
-async def suggest_action(
+async def add_action(
     entry_id: UUID,
     body: ActionIn,
     owner: Owner,
@@ -100,6 +100,8 @@ async def confirm_action(
     """Make the action's task or quick reminder, linked to its entry.
 
     Send `details` to change any of them first. Repeating this never makes a second one.
+    Without `details` it confirms what the action holds now, which another device may have
+    changed. Send the ones you show to be refused if it was confirmed with others.
     """
     details = body.details.to_details() if body and body.details else None
     with _action_errors(), entry_errors():

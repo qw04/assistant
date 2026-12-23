@@ -19,7 +19,7 @@ from assistant_journal import actions as journal_actions
 from assistant_journal.actions import Action
 from assistant_journal.lifecycle import ActionStatus
 from assistant_journal.models import EntryKind
-from assistant_journal.models import Importance as SuggestedImportance
+from assistant_journal.models import Importance as ActionImportance
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
@@ -216,7 +216,7 @@ class TaskDetails(BaseModel):
     title: Title
     duration_minutes: TaskMinutes | None = None
     deadline: UtcInstant | None = None
-    importance: SuggestedImportance | None = None
+    importance: ActionImportance | None = None
     activity: ActivityName | None = None
 
     def to_details(self) -> journal_actions.TaskDetails:
@@ -260,7 +260,7 @@ class ConfirmIn(BaseModel):
     details: ActionDetails | None = Field(
         default=None,
         description="All the details as you want them, of either kind; "
-        "left out, those of the action are used",
+        "left out, those the action holds now are used",
     )
 
 

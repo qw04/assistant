@@ -1,6 +1,6 @@
 # Journal action model
 
-`Action.tla` models one **Action** found in an entry, two devices that can confirm it at once and crash or retry at any step, and the owner dismissing it, deleting its entry and editing what was made. The answer and the task or reminder are in different schemas, so they are saved one after the other (ADR 0002). TLC checks that no second task or reminder is ever made, that a confirmed action has exactly the one that was confirmed, that a dismissed one has none, that an answer never changes, and that after a crash confirming again can always finish. All rules hold (132 states).
+`Action.tla` models one **Action** found in an entry, two devices that can confirm it at once and crash or retry at any step, and the owner dismissing it, deleting its entry and editing what was made. The answer and the task or reminder are in different schemas, so they are saved one after the other (ADR 0002). TLC checks that no second task or reminder is ever made, that a confirmed action has exactly the one that was confirmed, that a dismissed one has none, that an answer never changes, and that an action cut short by a crash can always be confirmed again. All rules hold (132 states).
 
 ```mermaid
 stateDiagram-v2

@@ -173,6 +173,8 @@ class ActionStore:
     ) -> Action:
         """Save that the owner wants it, with `details` if they changed any.
 
+        Without `details` it confirms what is saved, so it can finish one that was cut short.
+        With them, it is refused if other details were confirmed before.
         If it comes back as `confirming`, make its task or reminder and then call `finish`.
         """
         async with self._sessions.begin() as session:
