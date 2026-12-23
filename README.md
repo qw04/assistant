@@ -68,6 +68,15 @@ Change, cancel or delete one of its tasks under `/tasks` and the others stay as 
 
 Once a block has started, say what happened with `PUT /blocks/{id}/check-in`: `done`, `need_more_time` or `didnt_start`, and `actual_minutes` for how long it really took. Send it again to correct it; `GET /blocks/{id}/check-ins` keeps every answer. The day plan shows each block's planned minutes and how far over the real time was. A block that didn't start, or ran into the next one, makes its day say that it is out of date and why, until a new plan is submitted. `GET /real-times?activity=piano%20practice` lists how long each block of an activity really took.
 
+Write in your journal with `POST /entries`. `GET /entries` lists what you wrote, newest first and 50 at a time; for the next page, send the last entry's id as `before`. `first_day` and `last_day` limit it to days in your time zone. The one-line entries made for tasks you add directly are left out unless you send `include_quick=true`:
+
+```sh
+curl "localhost:8000/entries?first_day=2027-01-04&last_day=2027-01-10" \
+  -H "Authorization: Bearer $API_TOKEN"
+```
+
+`PATCH /entries/{id}` changes the text, and `DELETE /entries/{id}` takes an entry out of the list. Its tasks stay either way.
+
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
 
 ```sh
@@ -98,7 +107,7 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
-| `libs/journal` | The journal domain: entries (text only for now) |
+| `libs/journal` | The journal domain: entries (text only for now), by day |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |

@@ -84,6 +84,7 @@ async def create_task(
     owner: Owner,
     planner: Planner,
     journal: Journal,
+    request: Request,
     response: Response,
 ) -> TaskOut:
     """Add a task. It gets time once a submitted day plan includes it.
@@ -94,7 +95,9 @@ async def create_task(
     try:
         # A repeated id needs no entry: it is a retry, or add_task refuses it.
         is_new = await planner.get_task(owner, task_id) is None
-        entry_id = await entry_for(journal, owner, body.entry_id, task_id, body.title, is_new)
+        entry_id = await entry_for(
+            journal, owner, body.entry_id, task_id, body.title, is_new, _now(request)
+        )
         task, created = await planner.add_task(
             owner,
             NewTask(
