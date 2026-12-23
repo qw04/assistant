@@ -18,7 +18,7 @@ The quality bar for this repository. CI enforces every row; a pull request that 
 |-----------|------|-----------|---------|
 | Lint | Zero errors | `uv run ruff check .` | every edit, CI |
 | Format | No diff | `uv run ruff format --check .` | every edit, CI |
-| Types | Zero errors, strict mode | `uv run mypy libs services` | every edit, CI |
+| Types | Zero errors, strict mode | `uv run mypy libs services tests` | every edit, CI |
 | Tests | All pass against real Postgres, migrations applied from zero | `uv run pytest` | task end, CI |
 | Coverage | Total at least `fail_under` in `pyproject.toml` (98.9%, measured 2026-12-23) | `uv run pytest --cov` | task end, CI |
 | Secrets | No findings in the repository or its history | `gitleaks git . --redact` | CI |

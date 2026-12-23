@@ -66,7 +66,7 @@ curl -X POST localhost:8000/repeating-tasks \
 
 Change, cancel or delete one of its tasks under `/tasks` and the others stay as they are. One that still needs time when the next one's day comes gets the status `lapsed`, so missed ones don't pile up (ADR 0009). `DELETE /repeating-tasks/{id}` stops it.
 
-Once a block has started, say what happened with `PUT /blocks/{id}/check-in`: `done`, `need_more_time` or `didnt_start`, and `actual_minutes` for how long it really took. Send it again to correct it; `GET /blocks/{id}/check-ins` keeps every answer. A block that didn't start, or ran into the next one, makes its day say that it is out of date and why, until a new plan is submitted. `GET /real-times?activity=piano%20practice` lists how long each block of an activity really took.
+Once a block has started, say what happened with `PUT /blocks/{id}/check-in`: `done`, `need_more_time` or `didnt_start`, and `actual_minutes` for how long it really took. Send it again to correct it; `GET /blocks/{id}/check-ins` keeps every answer. The day plan shows each block's planned minutes and how far over the real time was. A block that didn't start, or ran into the next one, makes its day say that it is out of date and why, until a new plan is submitted. `GET /real-times?activity=piano%20practice` lists how long each block of an activity really took.
 
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
 

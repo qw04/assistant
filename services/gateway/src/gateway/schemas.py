@@ -412,6 +412,11 @@ class BlockOut(BaseModel):
     ends_at: datetime
     pinned: bool = Field(description="A submitted plan must keep this block as it is")
     check_in: CheckInOut | None = Field(description="What you last said happened to it")
+    planned_minutes: int
+    minutes_over: int | None = Field(
+        description="How much longer it really took than planned; below 0 if it was quicker. "
+        "Null if it didn't start or has no check-in"
+    )
     change_number: int
     deleted_at: datetime | None
 
@@ -425,6 +430,8 @@ class BlockOut(BaseModel):
             ends_at=block.ends_at,
             pinned=block.pinned,
             check_in=None if block.check_in is None else CheckInOut.of(block.check_in),
+            planned_minutes=block.span.minutes,
+            minutes_over=block.minutes_over,
             change_number=block.change_number,
             deleted_at=block.deleted_at,
         )

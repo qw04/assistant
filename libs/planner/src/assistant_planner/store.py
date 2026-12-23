@@ -188,6 +188,13 @@ class Block:
         return Span(self.starts_at, self.ends_at)
 
     @property
+    def minutes_over(self) -> int | None:
+        """How much longer it really took than planned, or None if that isn't known."""
+        if self.check_in is None or self.check_in.actual_minutes is None:
+            return None
+        return self.check_in.actual_minutes - self.span.minutes
+
+    @property
     def planned(self) -> PlannedBlock:
         """What makes it the same block to a plan: its task and its time."""
         return PlannedBlock(self.task_id, self.span)
