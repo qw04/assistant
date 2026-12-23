@@ -1,12 +1,10 @@
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
-from pydantic import ValidationError
 
 from assistant_journal.store import EntryIdConflictError
 from assistant_planner.checking import PlannedBlock
@@ -44,8 +42,8 @@ from gateway.schemas import (
     TaskIn,
     TaskOut,
 )
+from gateway.slots import ask, refused
 
-log = structlog.get_logger()
 router = APIRouter(tags=["planner"])
 
 
@@ -243,11 +241,6 @@ def _now(request: Request) -> datetime:
     return clock()
 
 
-def _refused(problems: Sequence[Mapping[str, Any]]) -> HTTPException:
-    """422 with every problem, in the same shape as FastAPI's own validation errors."""
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problems)
-
-
 async def _day_plan_out(
     day: date,
     owner: str,
@@ -341,7 +334,7 @@ async def submit_day_plan(
     made it out of date: then it says that the plan still holds.
     """
     if body.day != day:
-        raise _refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
+        raise refused([{"type": "day_plan", "loc": ["body", "day"], "msg": f"must be {day}"}])
     try:
         plan = await planner.submit_day_plan(
             owner,
@@ -361,7 +354,7 @@ async def submit_day_plan(
             }
             for p in exc.problems
         ]
-        raise _refused(problems) from None
+        raise refused(problems) from None
     return await _day_plan_out(day, owner, plan, planner, commitments, reminders, request)
 
 
@@ -407,7 +400,7 @@ async def restore_day_plan(
     except PlanRefusedError as exc:
         # The caller sent no blocks, so say which one each problem is about.
         starts = [f"the block at {b.span.start.isoformat()} " for b in exc.proposed]
-        raise _refused(
+        raise refused(
             [
                 {
                     "type": "day_plan",
@@ -447,15 +440,5 @@ async def plan_day(
             status.HTTP_503_SERVICE_UNAVAILABLE, "nothing is set up to plan days yet"
         )
     inputs = await get_planning_inputs(day, owner, planner, commitments, reminders, request)
-    try:
-        answer = await make_plan(inputs)
-    except Exception:
-        log.exception("day_planner.failed", day=day.isoformat())
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "the planning code failed") from None
-    try:
-        submitted = DayPlanIn.model_validate(answer)
-    except ValidationError as exc:
-        raise _refused(
-            [{"type": e["type"], "loc": ["body", *e["loc"]], "msg": e["msg"]} for e in exc.errors()]
-        ) from None
+    submitted = await ask(make_plan, inputs, DayPlanIn, "planning", day=day.isoformat())
     return await submit_day_plan(day, submitted, owner, planner, commitments, reminders, request)

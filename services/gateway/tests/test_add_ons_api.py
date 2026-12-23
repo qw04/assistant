@@ -282,6 +282,27 @@ async def test_an_actions_task_starts_with_its_entrys_priority(
     assert task["importance"] == expected
 
 
+async def test_a_task_added_by_a_reading_starts_with_its_entrys_priority(
+    client: httpx.AsyncClient,
+) -> None:
+    entry = await write(client, "Book the hall", "high")
+    details = {"kind": "task", "title": "Ring the hall"}
+    reading = {
+        "text_version": 1,
+        "category_ids": [],
+        "new_categories": [],
+        "actions": [{"sentence": "Book the hall", "details": details, "add_now": True}],
+    }
+    path = f"/entries/{entry['id']}/reading"
+    saved = await client.put(path, json=reading)
+    assert saved.status_code == 200, saved.text
+    [task] = (await client.get("/tasks")).json()
+    assert task["importance"] == "high"
+    inputs = (await client.get(f"{path}/inputs")).json()
+    for answer in (saved.json(), inputs):
+        assert answer["entry"]["add_ons"] == {"priority": {"level": "high"}}
+
+
 async def test_changing_a_priority_leaves_tasks_and_their_retries_alone(
     client: httpx.AsyncClient,
 ) -> None:

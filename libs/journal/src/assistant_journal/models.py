@@ -20,7 +20,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
 from assistant_database.columns import text_enum
-from assistant_journal.lifecycle import ActionStatus
+from assistant_journal.lifecycle import ActionStatus, SuggestionStatus
 
 
 class Base(DeclarativeBase):
@@ -74,6 +74,8 @@ class EntryRow(Tracked, Base):
     text: Mapped[str] = mapped_column(Text)
     text_version: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    filed_by_owner: Mapped[bool]
+    """Whether the owner set its categories, so that a reading leaves them alone."""
 
 
 class CategoryRow(Tracked, Base):
@@ -128,6 +130,7 @@ class ActionRow(Tracked, Base):
     __tablename__ = "actions"
     __table_args__ = (
         CheckConstraint("(kind = 'reminder') = (due_at IS NOT NULL)", name="ck_actions_due_at"),
+        CheckConstraint("from_reading OR NOT added_without_asking", name="ck_actions_added"),
         Index("ix_actions_user_change_number", "user_id", "change_number"),
         Index("ix_actions_entry_id", "entry_id"),
     )
@@ -138,6 +141,9 @@ class ActionRow(Tracked, Base):
     sentence: Mapped[str] = mapped_column(Text)
     status: Mapped[ActionStatus] = mapped_column(text_enum(ActionStatus, "action_status"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    from_reading: Mapped[bool]
+    """Only these are replaced when the entry is read again."""
+    added_without_asking: Mapped[bool]
     kind: Mapped[ActionKind] = mapped_column(text_enum(ActionKind, "action_kind"))
     title: Mapped[str] = mapped_column(String(200))
     duration_minutes: Mapped[int | None]
@@ -151,7 +157,7 @@ class ActionRow(Tracked, Base):
 
 
 class AddOnValueRow(Tracked, Base):
-    """What one add-on holds for an entry (ADR 0012). The entry doesn't change with it."""
+    """What one add-on holds for an entry (ADR 0013). The entry doesn't change with it."""
 
     __tablename__ = "add_on_values"
     __table_args__ = (Index("ix_add_on_values_user_change_number", "user_id", "change_number"),)
@@ -170,4 +176,38 @@ class AddOnSwitchRow(Base):
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     add_on: Mapped[str] = mapped_column(String(50), primary_key=True)
     is_on: Mapped[bool]
+    change_number: Mapped[int] = mapped_column(BigInteger)
+
+
+class CategorySuggestionRow(Tracked, Base):
+    """A new category that a reading suggests. `category_id` is the one it became."""
+
+    __tablename__ = "category_suggestions"
+    __table_args__ = (
+        CheckConstraint(
+            "(status = 'accepted') = (category_id IS NOT NULL)",
+            name="ck_category_suggestions_accepted",
+        ),
+        Index("ix_category_suggestions_user_change_number", "user_id", "change_number"),
+        Index("ix_category_suggestions_entry_id", "entry_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey(EntryRow.id))
+    name: Mapped[str] = mapped_column(String(50))
+    status: Mapped[SuggestionStatus] = mapped_column(
+        text_enum(SuggestionStatus, "suggestion_status")
+    )
+    category_id: Mapped[UUID | None] = mapped_column(ForeignKey(CategoryRow.id))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SettingsRow(Base):
+    """What the owner has set for the journal. There is none until something is changed."""
+
+    __tablename__ = "settings"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    always_ask: Mapped[bool]
     change_number: Mapped[int] = mapped_column(BigInteger)

@@ -53,8 +53,16 @@ How much an **Entry** matters: low, normal or high, or none until the **Owner** 
 _Avoid_: Importance (that is a **Task**'s), urgency
 
 **Action**:
-Something in an **Entry** that may need doing, kept with the sentence it comes from. It is for a **Task** or a **Quick reminder**, and waits until the **Owner** confirms it, with or without changes, or dismisses it. Only confirming makes the task or reminder. It is answered once.
+Something in an **Entry** that may need doing, kept with the sentence it comes from. It is for a **Task** or a **Quick reminder**, and waits until the **Owner** confirms it, with or without changes, or dismisses it. A **Reading** can add one without asking, unless the owner has set that every action asks first. Only a confirmed or added one has a task or reminder. Undoing takes that back and counts as dismissing it; otherwise an answer is final.
 _Avoid_: Action item, to-do
+
+**Reading**:
+Everything found in one version of an **Entry**'s text, submitted as a whole: its **Categories**, new ones to suggest, and its **Actions**. A newer one replaces only what a reading suggested and the **Owner** hasn't answered, and leaves categories the owner set alone.
+_Avoid_: Analysis, extraction, parse, scan
+
+**Suggested category**:
+A name a **Reading** proposes for the **Owner**'s list of **Categories**. It is only added if the owner accepts it, which also files the **Entry** in it.
+_Avoid_: Proposed category
 
 **Progress**:
 How far the **Owner** is with what an **Entry** led to. It is open while an **Action** waits for an answer, or one of its **Tasks** or **Quick reminders** is open, or a **Repeating task** isn't stopped. Otherwise it is all done if one was completed, and has nothing to do if none was. It is worked out when asked for, never set.
