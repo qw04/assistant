@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import ARRAY, Uuid, all_, any_, cast, delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -69,6 +69,14 @@ class Entry:
         quick entry a written one.
         """
         return self.text_version > 1 or self.text == new.text
+
+
+@dataclass(frozen=True)
+class PickedEntries:
+    """The entries with these ids, or with `leave_out` all the others."""
+
+    ids: Collection[UUID]
+    leave_out: bool = False
 
 
 class EntryIdConflictError(Exception):
@@ -134,12 +142,14 @@ class JournalStore:
         until: datetime | None = None,
         include_quick: bool = False,
         category_id: UUID | None = None,
+        picked: PickedEntries | None = None,
     ) -> Sequence[Entry]:
         """Entries that aren't deleted, newest first.
 
         `before` is the last entry of the page above, which may be deleted by now.
         They were written from `since` up to but not at `until`. Quick entries are
         left out unless asked for, but a category shows everything filed in it.
+        `picked` limits it further, by what the journal doesn't know.
         """
         place = tuple_(EntryRow.created_at, EntryRow.id)
         stmt = (
@@ -152,6 +162,11 @@ class JournalStore:
             stmt = stmt.where(EntryRow.created_at >= since)
         if until is not None:
             stmt = stmt.where(EntryRow.created_at < until)
+        if picked is not None:
+            ids = cast([*picked.ids], ARRAY(Uuid))
+            stmt = stmt.where(
+                EntryRow.id != all_(ids) if picked.leave_out else EntryRow.id == any_(ids)
+            )
         if not include_quick and category_id is None:
             stmt = stmt.where(EntryRow.kind != EntryKind.QUICK)
         async with self._sessions() as session:

@@ -4,7 +4,7 @@ Every write goes through a lifecycle rule and adds a history record in the same
 transaction. A repeated request that changes nothing adds no record.
 """
 
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -202,6 +202,22 @@ class ReminderStore:
         )
         async with self._sessions() as session:
             return [Reminder.from_row(r) for r in (await session.scalars(stmt)).all()]
+
+    async def entries_with_open_reminders(self, user_id: str) -> Set[UUID]:
+        """The entries that a scheduled or fired quick reminder comes from."""
+        return await self._entries_with(user_id, lifecycle.OPEN_STATUSES)
+
+    async def entries_with_completed_reminders(self, user_id: str) -> Set[UUID]:
+        return await self._entries_with(user_id, {ReminderStatus.COMPLETED})
+
+    async def _entries_with(self, user_id: str, statuses: Collection[ReminderStatus]) -> Set[UUID]:
+        stmt = select(ReminderRow.entry_id).where(
+            ReminderRow.user_id == user_id,
+            ReminderRow.entry_id.is_not(None),
+            ReminderRow.status.in_(statuses),
+        )
+        async with self._sessions() as session:
+            return {entry_id for entry_id in await session.scalars(stmt) if entry_id is not None}
 
     async def match_blocks(
         self,

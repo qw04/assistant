@@ -77,6 +77,8 @@ curl "localhost:8000/entries?first_day=2027-01-04&last_day=2027-01-10" \
 
 File entries under your own categories: add one with `POST /categories`, then send every category an entry should be in to `PUT /entries/{id}/categories`, such as `{"category_ids": ["..."]}`. `GET /entries?category_id=...` lists the entries in one. Deleting a category keeps its entries.
 
+`GET /entries?progress=open` lists the entries that still have something to do: an action waiting for your answer, an open task or quick reminder, or a repeating task you haven't stopped. `all_done` lists those where something was completed and nothing is open, and `nothing_to_do` the rest. A cancelled, lapsed or deleted task counts for nothing. It works together with the days and the category.
+
 `PATCH /entries/{id}` changes the text, and `DELETE /entries/{id}` takes an entry out of the list. Its tasks stay either way.
 
 Add an image to an entry by sending the file. JPEG, PNG, WebP and HEIC are accepted, up to 20 MB each and 20 to an entry. With your own `id`, sending it again after a dropped connection is safe:
