@@ -23,7 +23,7 @@ lint:
     uv run ruff format --check .
 
 typecheck:
-    uv run mypy libs services
+    uv run mypy libs services tests
 
 test *args:
     uv run pytest --cov --cov-report=term-missing {{args}}

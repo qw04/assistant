@@ -40,7 +40,7 @@ explicit_package_bases = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["libs/ical/tests", "libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
+testpaths = ["tests", "libs/ical/tests", "libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
 addopts = "--import-mode=importlib"
 
 [tool.coverage.run]

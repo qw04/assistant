@@ -40,7 +40,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Type check
-        run: uv run mypy libs services
+        run: uv run mypy libs services tests
       - name: Tests (migrations run from zero against real Postgres)
         run: uv run pytest --cov --cov-report=term-missing
 

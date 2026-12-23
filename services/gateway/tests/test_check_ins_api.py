@@ -89,12 +89,39 @@ async def test_a_check_in_shows_on_its_block(client: httpx.AsyncClient, clock: A
     }
     plan = await read(client, SATURDAY)
     assert plan["blocks"] == [
-        block | {"check_in": recorded, "change_number": recorded["change_number"]}
+        block
+        | {
+            "check_in": recorded,
+            "minutes_over": -5,
+            "change_number": recorded["change_number"],
+        }
     ]
     assert recorded["change_number"] > block["change_number"]
     assert (plan["version"], plan["out_of_date"]) == (1, False)
     # Only the owner closes a task: a check-in can be corrected, a closed task can't reopen.
     assert (await read(client, f"/tasks/{task['id']}"))["status"] == "open"
+
+
+async def test_a_day_shows_each_blocks_planned_and_real_time(
+    client: httpx.AsyncClient, clock: Any
+) -> None:
+    scales = await add(client, "Scales", duration_minutes=240)
+    starts = ("09:00", "11:00", "13:00", "15:00")
+    ends = ("10:00", "11:45", "14:00", "16:00")
+    blocks = [(scales, start, end) for start, end in zip(starts, ends, strict=True)]
+    longer, shorter, missed, _unanswered = (await submit(client, 0, *blocks))["blocks"]
+    clock.now = at(16)
+    await check_in(client, longer, "need_more_time", 70)
+    await check_in(client, shorter, "done", 30)
+    await check_in(client, missed, "didnt_start")
+
+    day = (await read(client, SATURDAY))["blocks"]
+    assert [(b["planned_minutes"], b["minutes_over"]) for b in day] == [
+        (60, 10),
+        (45, -15),
+        (60, None),
+        (60, None),
+    ]
 
 
 async def test_real_times_are_read_back_per_activity(client: httpx.AsyncClient, clock: Any) -> None:
