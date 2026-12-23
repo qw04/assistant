@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4, uuid5
@@ -135,12 +136,8 @@ async def get_entry(entry_id: UUID, owner: Owner, journal: Journal) -> EntryOut:
 @router.patch("/{entry_id}", responses=_DELETED)
 async def edit_entry(entry_id: UUID, body: EntryEditIn, owner: Owner, journal: Journal) -> EntryOut:
     """Replace an entry's text. Its tasks stay as they are."""
-    try:
+    with _entry_errors():
         return EntryOut.of(await journal.edit(owner, entry_id, body.text))
-    except EntryNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found") from None
-    except EntryDeletedError:
-        raise HTTPException(status.HTTP_409_CONFLICT, "the entry is deleted") from None
 
 
 @router.delete("/{entry_id}")
@@ -151,10 +148,18 @@ async def delete_entry(
 
     Its tasks stay, and it can still be read by its id.
     """
-    try:
+    with _entry_errors():
         return EntryOut.of(await journal.delete(owner, entry_id, _now(request)))
+
+
+@contextmanager
+def _entry_errors() -> Iterator[None]:
+    try:
+        yield
     except EntryNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found") from None
+    except EntryDeletedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the entry is deleted") from None
 
 
 def _now(request: Request) -> datetime:

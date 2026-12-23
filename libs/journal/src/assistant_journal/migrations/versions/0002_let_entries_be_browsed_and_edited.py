@@ -1,7 +1,8 @@
 """Give entries a kind and a text version, and index them for listing.
 
-Until now only quick tasks' entries had ids made from a name (UUID version 5), so
-that tells the existing ones apart.
+The gateway makes a quick task's entry id from a name (UUID version 5), which tells the
+existing ones apart. A written entry whose client chose such an id would be taken for one;
+editing it puts that right.
 
 Revision ID: 0002
 Revises: 0001

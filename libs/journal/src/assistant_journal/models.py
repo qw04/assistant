@@ -18,7 +18,7 @@ class Base(DeclarativeBase):
 class EntryKind(StrEnum):
     WRITTEN = "written"
     QUICK = "quick"
-    """The one line made for a task that was added directly."""
+    """The one line made for a task, or a repeating one, that was added directly."""
 
 
 class ChangeCounterRow(ChangeCounter, Base):

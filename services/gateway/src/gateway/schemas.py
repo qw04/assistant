@@ -145,7 +145,7 @@ class EntryEditIn(BaseModel):
 class EntryOut(BaseModel):
     id: UUID
     kind: EntryKind = Field(
-        description="quick for the one line made for a task that was added directly"
+        description="quick for the one line made for a task or repeating task added directly"
     )
     text: str
     text_version: int = Field(description="Starts at 1 and goes up each time the text changes")

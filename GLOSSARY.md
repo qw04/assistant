@@ -29,11 +29,11 @@ Moving an open **Reminder** to a later **Due time**, which lets it **Fire** agai
 _Avoid_: Postpone, reschedule
 
 **Entry**:
-Something the **Owner** wrote or saved in the journal, with text and optional images. Every **Task** comes from one entry. Its text can be edited, and each edit is a new version of the text. A deleted entry is only marked, and is no longer listed; its tasks stay.
+Something the **Owner** wrote or saved in the journal, with text and optional images. Every **Task** comes from one entry. Its text can be edited; the version of the text goes up, but the old text isn't kept. A deleted entry is only marked, and is no longer listed; its tasks stay.
 _Avoid_: Capture, note, post, item
 
 **Quick entry**:
-The one-line **Entry** made for a **Task** the **Owner** added directly. The journal leaves it out unless asked. Editing it makes it an ordinary entry.
+The one-line **Entry** made for a **Task** or **Repeating task** the **Owner** added directly. The journal leaves it out unless asked. Editing it makes it an ordinary entry.
 _Avoid_: Auto entry, stub, placeholder
 
 **Task**:
