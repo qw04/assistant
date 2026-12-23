@@ -136,7 +136,7 @@ async def get_entry(entry_id: UUID, owner: Owner, journal: Journal) -> EntryOut:
 @router.patch("/{entry_id}", responses=_DELETED)
 async def edit_entry(entry_id: UUID, body: EntryEditIn, owner: Owner, journal: Journal) -> EntryOut:
     """Replace an entry's text. Its tasks stay as they are."""
-    with _entry_errors():
+    with entry_errors():
         return EntryOut.of(await journal.edit(owner, entry_id, body.text))
 
 
@@ -148,12 +148,12 @@ async def delete_entry(
 
     Its tasks stay, and it can still be read by its id.
     """
-    with _entry_errors():
+    with entry_errors():
         return EntryOut.of(await journal.delete(owner, entry_id, _now(request)))
 
 
 @contextmanager
-def _entry_errors() -> Iterator[None]:
+def entry_errors() -> Iterator[None]:
     try:
         yield
     except EntryNotFoundError:

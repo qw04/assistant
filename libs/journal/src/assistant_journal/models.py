@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, MetaData, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, MetaData, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
@@ -19,6 +19,17 @@ class EntryKind(StrEnum):
     WRITTEN = "written"
     QUICK = "quick"
     """The one line made for a task, or a repeating one, that was added directly."""
+
+
+class ImageFormat(StrEnum):
+    JPEG = "jpeg"
+    PNG = "png"
+    WEBP = "webp"
+    HEIC = "heic"
+
+    @property
+    def media_type(self) -> str:
+        return f"image/{self.value}"
 
 
 class ChangeCounterRow(ChangeCounter, Base):
@@ -38,3 +49,21 @@ class EntryRow(Tracked, Base):
     text: Mapped[str] = mapped_column(Text)
     text_version: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ImageRow(Base):
+    """An image's details. A change to this counts as a change to its entry.
+
+    A removed one is only marked, so a late retry doesn't add it again.
+    """
+
+    __tablename__ = "images"
+    __table_args__ = (Index("ix_images_entry_id", "entry_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey(EntryRow.id))
+    format: Mapped[ImageFormat] = mapped_column(text_enum(ImageFormat, "image_format"))
+    size_bytes: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

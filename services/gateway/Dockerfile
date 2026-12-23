@@ -18,9 +18,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package gateway --no-editable
 
 FROM python:3.14-slim
-RUN useradd --system --uid 10001 app
+RUN useradd --system --uid 10001 app && install -d -o app -m 700 /data/images
 COPY --from=build --chown=app /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGES_FOLDER=/data/images
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \

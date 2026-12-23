@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
@@ -37,8 +38,12 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def settings() -> Settings:
-    return Settings(database_url=database_url_for_tests(), api_token=SecretStr(TOKEN))
+def settings(tmp_path: Path) -> Settings:
+    return Settings(
+        database_url=database_url_for_tests(),
+        api_token=SecretStr(TOKEN),
+        images_folder=tmp_path / "images",
+    )
 
 
 @pytest.fixture

@@ -77,6 +77,15 @@ curl "localhost:8000/entries?first_day=2027-01-04&last_day=2027-01-10" \
 
 `PATCH /entries/{id}` changes the text, and `DELETE /entries/{id}` takes an entry out of the list. Its tasks stay either way.
 
+Add an image to an entry by sending the file. JPEG, PNG, WebP and HEIC are accepted, up to 20 MB each and 20 to an entry. With your own `id`, sending it again after a dropped connection is safe:
+
+```sh
+curl -X POST "localhost:8000/entries/<entry id>/images?id=$(uuidgen)" \
+  -H "Authorization: Bearer $API_TOKEN" --data-binary @photo.heic
+```
+
+The entry lists its `images`. `GET /entries/{id}/images/{image_id}` gives the image, and `DELETE` on the same address removes it and its file for good. Deleting an entry stops its images being served but keeps their files, as it keeps the text. The files are in `IMAGES_FOLDER`, `data/images` unless you set it, or a volume of their own under `just up`.
+
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
 
 ```sh
@@ -107,7 +116,7 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
-| `libs/journal` | The journal domain: entries (text only for now), by day |
+| `libs/journal` | The journal domain: entries and their images, by day |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
