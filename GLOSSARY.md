@@ -36,6 +36,10 @@ _Avoid_: Capture, note, post, item
 The one-line **Entry** made for a **Task** or **Repeating task** the **Owner** added directly. The journal leaves it out unless asked. Editing it makes it an ordinary entry.
 _Avoid_: Auto entry, stub, placeholder
 
+**Category**:
+A name on the **Owner**'s own list that **Entries** are filed under. An entry can be in several, or none. Two can't have the same name, whatever the capitals. Deleting one keeps its entries.
+_Avoid_: Tag, label, folder, topic. An **Activity** is for a **Task**, and a **Context** is for a **Reminder**
+
 **Task**:
 Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline and an importance, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled, or has **Lapsed**; only an open task can be edited or planned. One that isn't open is closed. A deleted task is only marked, and is no longer listed.
 _Avoid_: Todo, job, action item

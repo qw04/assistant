@@ -75,6 +75,8 @@ curl "localhost:8000/entries?first_day=2027-01-04&last_day=2027-01-10" \
   -H "Authorization: Bearer $API_TOKEN"
 ```
 
+File entries under your own categories: add one with `POST /categories`, then send every category an entry should be in to `PUT /entries/{id}/categories`, such as `{"category_ids": ["..."]}`. `GET /entries?category_id=...` lists the entries in one. Deleting a category keeps its entries.
+
 `PATCH /entries/{id}` changes the text, and `DELETE /entries/{id}` takes an entry out of the list. Its tasks stay either way.
 
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
@@ -103,11 +105,11 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, repeating tasks, commitments, calendars, day plans and settings |
+| `services/gateway` | HTTP API: auth, reminders, journal entries and categories, tasks, repeating tasks, commitments, calendars, day plans and settings |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
-| `libs/journal` | The journal domain: entries (text only for now), by day |
+| `libs/journal` | The journal domain: entries (text only for now) and the owner's categories |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |

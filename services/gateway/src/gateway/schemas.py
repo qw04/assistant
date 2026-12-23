@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from assistant_journal.categories import Category
 from assistant_journal.models import EntryKind
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
@@ -126,6 +127,13 @@ class HistoryRecordOut(BaseModel):
         return cls(action=record.action, occurred_at=record.occurred_at, due_at=record.due_at)
 
 
+def _single_spaced(value: object) -> object:
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+CategoryName = Annotated[
+    Storable, Field(min_length=1, max_length=50), BeforeValidator(_single_spaced)
+]
 EntryText = Annotated[Storable, Field(min_length=1, max_length=20_000)]
 
 
@@ -142,6 +150,49 @@ class EntryEditIn(BaseModel):
     text: EntryText
 
 
+class EntryCategoriesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category_ids: list[UUID] = Field(
+        max_length=100, description="Every category it should be in; an empty list for none"
+    )
+
+
+class CategoryRenameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: CategoryName
+
+
+class CategoryIn(CategoryRenameIn):
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+
+
+class CategoryOut(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
+    change_number: int
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, category: Category) -> CategoryOut:
+        return cls(
+            id=category.id,
+            name=category.name,
+            created_at=category.created_at,
+            change_number=category.change_number,
+            deleted_at=category.deleted_at,
+        )
+
+
+class FiledUnder(BaseModel):
+    """A category that an entry is in."""
+
+    id: UUID
+    name: str
+
+
 class EntryOut(BaseModel):
     id: UUID
     kind: EntryKind = Field(
@@ -149,6 +200,7 @@ class EntryOut(BaseModel):
     )
     text: str
     text_version: int = Field(description="Starts at 1 and goes up each time the text changes")
+    categories: list[FiledUnder] = Field(description="Those it is in, by name")
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -160,6 +212,7 @@ class EntryOut(BaseModel):
             kind=entry.kind,
             text=entry.text,
             text_version=entry.text_version,
+            categories=[FiledUnder(id=c.id, name=c.name) for c in entry.categories],
             created_at=entry.created_at,
             change_number=entry.change_number,
             deleted_at=entry.deleted_at,
@@ -167,10 +220,6 @@ class EntryOut(BaseModel):
 
 
 Title = Annotated[Storable, Field(min_length=1, max_length=200)]
-
-
-def _single_spaced(value: object) -> object:
-    return " ".join(value.split()) if isinstance(value, str) else value
 
 
 ActivityName = Annotated[
