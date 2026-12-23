@@ -2,7 +2,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -252,7 +252,7 @@ class EntryOut(BaseModel):
     deleted_at: datetime | None
 
     @classmethod
-    def of(cls, entry: Entry, add_ons: Mapping[str, Mapping[str, Any]]) -> EntryOut:
+    def of(cls, entry: Entry, add_ons: Mapping[str, BaseModel]) -> EntryOut:
         return cls(
             id=entry.id,
             kind=entry.kind,
@@ -260,7 +260,7 @@ class EntryOut(BaseModel):
             text_version=entry.text_version,
             categories=[EntryCategoryOut(id=c.id, name=c.name) for c in entry.categories],
             images=[ImageOut.of(image) for image in entry.images],
-            add_ons={name: dict(fields) for name, fields in add_ons.items()},
+            add_ons={name: value.model_dump(mode="json") for name, value in add_ons.items()},
             created_at=entry.created_at,
             change_number=entry.change_number,
             deleted_at=entry.deleted_at,

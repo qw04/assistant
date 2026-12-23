@@ -50,10 +50,7 @@ class ActionKind(StrEnum):
 
 
 class Importance(StrEnum):
-    """An entry's priority, or what a suggested task's importance would be.
-
-    The planner has its own (ADR 0002).
-    """
+    """What a suggested task's importance would be. The planner has its own (ADR 0002)."""
 
     LOW = "low"
     NORMAL = "normal"

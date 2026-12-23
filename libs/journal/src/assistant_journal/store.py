@@ -151,8 +151,10 @@ class JournalStore:
         """Entries that aren't deleted, newest first.
 
         With `sort_by`, those that this add-on ranks highest come first, then the newest.
+        Those it holds nothing for come last.
 
-        `before` is the last entry of the page above, which may be deleted by now.
+        `before` is the last entry of the page above, which may be deleted by now. The next
+        page starts from where that entry is sorted now, not where it was.
         They were written from `since` up to but not at `until`. Quick entries are
         left out unless asked for, but a category shows everything filed in it.
         """
@@ -165,7 +167,8 @@ class JournalStore:
                 AddOnValueRow.deleted_at.is_(None),
             )
             source = outerjoin(EntryRow, AddOnValueRow, held)
-            place.insert(0, func.coalesce(sort_by.rank(AddOnValueRow.value), -1))
+            rank = func.coalesce(sort_by.rank(AddOnValueRow.value), 0)
+            place = [AddOnValueRow.entry_id.is_not(None), rank, *place]
         stmt = (
             select(EntryRow)
             .select_from(source)

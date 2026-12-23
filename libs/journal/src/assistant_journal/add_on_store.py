@@ -48,11 +48,11 @@ class AddOnStore:
             await self._check_on(session, user_id, name)
         return add_on
 
-    async def fields(
+    async def values(
         self, user_id: str, entry_ids: Collection[UUID]
-    ) -> Mapping[UUID, Mapping[str, Mapping[str, Any]]]:
+    ) -> Mapping[UUID, Mapping[str, BaseModel]]:
         """What the add-ons that are on hold for each entry, by their names."""
-        found = defaultdict[UUID, dict[str, Mapping[str, Any]]](dict)
+        found = defaultdict[UUID, dict[str, BaseModel]](dict)
         async with self._sessions() as session:
             on = await self._names_on(session, user_id)
             for row in await session.scalars(
@@ -65,15 +65,17 @@ class AddOnStore:
                 )
                 .order_by(AddOnValueRow.add_on)
             ):
-                found[row.entry_id][row.add_on] = row.value
+                found[row.entry_id][row.add_on] = self._add_ons[row.add_on].fields.model_validate(
+                    row.value
+                )
         return found
 
     async def value[Fields: BaseModel](
         self, user_id: str, entry_id: UUID, add_on: AddOn[Fields]
     ) -> Fields | None:
         """What one add-on holds for an entry. None if nothing, or if it is off."""
-        held = (await self.fields(user_id, [entry_id])).get(entry_id, {}).get(add_on.name)
-        return None if held is None else add_on.fields.model_validate(held)
+        held = (await self.values(user_id, [entry_id])).get(entry_id, {}).get(add_on.name)
+        return held if isinstance(held, add_on.fields) else None
 
     async def set(self, user_id: str, entry_id: UUID, name: str, fields: object) -> None:
         """Replace what one add-on holds for an entry.

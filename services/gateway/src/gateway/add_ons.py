@@ -35,7 +35,8 @@ async def starting_importance(
     """The importance a new task gets: the `given` one, or else its entry's priority.
 
     `earlier` is what the same request made before, if it is a retry. Its importance is
-    used again, because the priority may have changed since.
+    used again, because the priority may have changed since. So a retry that leaves out an
+    importance given the first time is accepted too.
     """
     if given is not None:
         return given
@@ -97,5 +98,5 @@ def _add_on_errors() -> Iterator[None]:
         raise HTTPException(status.HTTP_409_CONFLICT, "the add-on is turned off") from None
     except ValidationError as exc:
         raise RequestValidationError(
-            [error | {"loc": ("body", *error["loc"])} for error in exc.errors()]
+            [error | {"loc": ("body", *error["loc"])} for error in exc.errors(include_url=False)]
         ) from None

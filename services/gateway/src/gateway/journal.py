@@ -48,8 +48,8 @@ _DELETED: dict[int | str, dict[str, Any]] = {409: {"description": "The entry is 
 
 async def shown(owner: str, add_ons: AddOnStore, *entries: Entry) -> list[EntryOut]:
     """Entries as the owner sees them: with what the add-ons that are on hold for them."""
-    fields = await add_ons.fields(owner, [entry.id for entry in entries])
-    return [EntryOut.of(entry, fields.get(entry.id, {})) for entry in entries]
+    values = await add_ons.values(owner, [entry.id for entry in entries])
+    return [EntryOut.of(entry, values.get(entry.id, {})) for entry in entries]
 
 
 async def entry_for(
@@ -136,7 +136,11 @@ async def list_entries(
         ),
     ] = None,
     before: Annotated[
-        UUID | None, Query(description="For the next page, the id of the last entry you have")
+        UUID | None,
+        Query(
+            description="For the next page, the id of the last entry you have. If you sort and "
+            "changed that entry's value since, list from the start again instead"
+        ),
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[EntryOut]:

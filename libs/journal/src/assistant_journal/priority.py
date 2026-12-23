@@ -1,19 +1,26 @@
 """The priority add-on: how much an entry matters, set by the owner by hand."""
 
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import case
 
 from assistant_journal.add_ons import AddOn
-from assistant_journal.models import Importance
+
+
+class PriorityLevel(StrEnum):
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
 
 
 class Priority(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    level: Importance
+    level: PriorityLevel
 
 
-_RANKS = {Importance.LOW: 0, Importance.NORMAL: 1, Importance.HIGH: 2}
+_RANKS = {PriorityLevel.LOW: 0, PriorityLevel.NORMAL: 1, PriorityLevel.HIGH: 2}
 
 PRIORITY = AddOn(
     name="priority",

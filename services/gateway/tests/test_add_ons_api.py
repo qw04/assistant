@@ -205,6 +205,7 @@ async def test_a_bad_priority_is_refused(client: httpx.AsyncClient, body: Any) -
     refused = await client.put(f"/entries/{entry['id']}/add-ons/priority", json=body)
     assert refused.status_code == 422
     assert refused.json()["detail"][0]["loc"][0] == "body"
+    assert "url" not in refused.json()["detail"][0]
     assert await add_ons_on(client, entry) == {"priority": {"level": "high"}}
 
 
@@ -280,6 +281,8 @@ async def test_changing_a_priority_leaves_tasks_and_their_retries_alone(
     body = {"id": str(uuid4()), "title": "Ring the hall", "entry_id": entry["id"]}
     task = await make(client, "/tasks", **body)
     await prioritise(client, entry, "low")
+    assert await make(client, "/tasks", **body) == task
+    await turn(client, "priority", on=False)
     assert await make(client, "/tasks", **body) == task
     assert (await client.get("/tasks")).json() == [task]
 

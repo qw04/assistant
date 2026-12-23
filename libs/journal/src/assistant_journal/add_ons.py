@@ -19,10 +19,7 @@ class AddOn[Fields: BaseModel]:
     name: str
     fields: type[Fields]
     rank: Callable[[SQLColumnExpression[Any]], SQLColumnExpression[int]]
-    """Works out, from the saved fields, where an entry is sorted. Higher comes first.
-
-    It must be 0 or more: entries without a value come last.
-    """
+    """Works out, from the saved fields, where an entry is sorted. Higher comes first."""
 
 
 @dataclass(frozen=True)
