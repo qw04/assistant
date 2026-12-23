@@ -30,4 +30,4 @@ async def test_existing_entries_of_quick_tasks_are_told_apart(engine: AsyncEngin
     await upgrade(engine, "assistant_journal")
     async with engine.connect() as conn:
         rows = await conn.execute(text("SELECT id, kind, text_version FROM journal.entries"))
-        assert set(rows.tuples()) == {(quick, "quick", 1), (written, "written", 1)}
+        assert {tuple(row) for row in rows} == {(quick, "quick", 1), (written, "written", 1)}
