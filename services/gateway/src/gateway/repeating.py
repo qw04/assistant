@@ -48,7 +48,7 @@ async def create_repeating_task(
         new = NewRepeatingTask(
             id=repeating_id,
             entry_id=await entry_for(
-                journal, owner, body.entry_id, repeating_id, body.title, is_new
+                journal, owner, body.entry_id, repeating_id, body.title, is_new, _now(request)
             ),
             title=body.title,
             repeats=body.repeats,

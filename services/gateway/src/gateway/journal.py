@@ -1,11 +1,23 @@
-from typing import Annotated
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import date, datetime
+from typing import Annotated, Any
 from uuid import UUID, uuid4, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from assistant_journal.store import EntryIdConflictError, JournalStore, NewEntry
+from assistant_journal.models import EntryKind
+from assistant_journal.store import (
+    EntryDeletedError,
+    EntryIdConflictError,
+    EntryNotFoundError,
+    JournalStore,
+    NewEntry,
+)
+from assistant_planner.rules import whole_day
 from gateway.auth import Owner
-from gateway.schemas import EntryIn, EntryOut
+from gateway.owner_settings import OwnerSettings
+from gateway.schemas import EntryEditIn, EntryIn, EntryOut
 
 router = APIRouter(prefix="/entries", tags=["journal"])
 
@@ -19,10 +31,19 @@ def _journal(request: Request) -> JournalStore:
 
 
 Journal = Annotated[JournalStore, Depends(_journal)]
+# The first and last days have no midnight on one side in some time zones.
+ListedDay = Annotated[date | None, Query(gt=date.min, lt=date(9999, 12, 1))]
+_DELETED: dict[int | str, dict[str, Any]] = {409: {"description": "The entry is deleted"}}
 
 
 async def entry_for(
-    journal: JournalStore, owner: str, given: UUID | None, task_id: UUID, title: str, is_new: bool
+    journal: JournalStore,
+    owner: str,
+    given: UUID | None,
+    task_id: UUID,
+    title: str,
+    is_new: bool,
+    now: datetime,
 ) -> UUID:
     """The entry a task comes from: the `given` one, or else a one-line entry with its title.
 
@@ -33,12 +54,15 @@ async def entry_for(
     if given is None:
         entry_id = uuid5(_QUICK_ENTRY_NAMESPACE, f"{task_id}:{title}")
         if is_new:
-            await journal.add(owner, NewEntry(id=entry_id, text=title))
+            await journal.add(owner, NewEntry(entry_id, title, EntryKind.QUICK), now)
         return entry_id
-    if await journal.get(owner, given) is None:
+    entry = await journal.get(owner, given)
+    if entry is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "entry_id is not one of your entries"
         )
+    if is_new and entry.deleted_at is not None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "that entry is deleted")
     return given
 
 
@@ -48,10 +72,11 @@ async def entry_for(
     responses={200: {"description": "Repeat of an earlier create with the same id"}},
 )
 async def create_entry(
-    body: EntryIn, owner: Owner, journal: Journal, response: Response
+    body: EntryIn, owner: Owner, journal: Journal, request: Request, response: Response
 ) -> EntryOut:
     try:
-        entry, created = await journal.add(owner, NewEntry(id=body.id or uuid4(), text=body.text))
+        new = NewEntry(id=body.id or uuid4(), text=body.text)
+        entry, created = await journal.add(owner, new, _now(request))
     except EntryIdConflictError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "id was already used for a different entry"
@@ -62,9 +87,81 @@ async def create_entry(
     return EntryOut.of(entry)
 
 
+@router.get("")
+async def list_entries(
+    owner: Owner,
+    journal: Journal,
+    settings: OwnerSettings,
+    first_day: ListedDay = None,
+    last_day: ListedDay = None,
+    include_quick: Annotated[
+        bool, Query(description="Also list the one-line entries made for tasks added directly")
+    ] = False,
+    before: Annotated[
+        UUID | None, Query(description="For the next page, the id of the last entry you have")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[EntryOut]:
+    """Your entries, newest first, a page at a time.
+
+    `first_day` and `last_day` are days in your time zone, and both are included.
+    """
+    if first_day and last_day and last_day < first_day:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "last_day is before first_day")
+    zone = (await settings.get(owner)).zone
+    try:
+        entries = await journal.list(
+            owner,
+            limit=limit,
+            before=before,
+            since=whole_day(first_day, zone).start if first_day else None,
+            until=whole_day(last_day, zone).end if last_day else None,
+            include_quick=include_quick,
+        )
+    except EntryNotFoundError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "before is not one of your entries"
+        ) from None
+    return [EntryOut.of(entry) for entry in entries]
+
+
 @router.get("/{entry_id}")
 async def get_entry(entry_id: UUID, owner: Owner, journal: Journal) -> EntryOut:
     entry = await journal.get(owner, entry_id)
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found")
     return EntryOut.of(entry)
+
+
+@router.patch("/{entry_id}", responses=_DELETED)
+async def edit_entry(entry_id: UUID, body: EntryEditIn, owner: Owner, journal: Journal) -> EntryOut:
+    """Replace an entry's text. Its tasks stay as they are."""
+    with _entry_errors():
+        return EntryOut.of(await journal.edit(owner, entry_id, body.text))
+
+
+@router.delete("/{entry_id}")
+async def delete_entry(
+    entry_id: UUID, owner: Owner, journal: Journal, request: Request
+) -> EntryOut:
+    """Delete an entry. It is marked, not removed, and is no longer listed.
+
+    Its tasks stay, and it can still be read by its id.
+    """
+    with _entry_errors():
+        return EntryOut.of(await journal.delete(owner, entry_id, _now(request)))
+
+
+@contextmanager
+def _entry_errors() -> Iterator[None]:
+    try:
+        yield
+    except EntryNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found") from None
+    except EntryDeletedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the entry is deleted") from None
+
+
+def _now(request: Request) -> datetime:
+    clock: Callable[[], datetime] = request.app.state.planner_clock
+    return clock()

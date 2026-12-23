@@ -22,7 +22,7 @@ LIBRARIES = {
 
 
 class Clock:
-    """The time the gateway plans from. Tests set `now` to move it."""
+    """The time it is for the gateway. Tests set `now` to move it."""
 
     now = datetime(2027, 1, 9, 6, 0, tzinfo=UTC)  # a Saturday, before planning hours
 

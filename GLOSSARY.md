@@ -29,8 +29,12 @@ Moving an open **Reminder** to a later **Due time**, which lets it **Fire** agai
 _Avoid_: Postpone, reschedule
 
 **Entry**:
-Something the **Owner** wrote or saved in the journal, with text and optional images. Every **Task** comes from one entry; adding a task directly creates a one-line entry for it.
+Something the **Owner** wrote or saved in the journal, with text and optional images. Every **Task** comes from one entry. Its text can be edited; the version of the text goes up, but the old text isn't kept. A deleted entry is only marked, and is no longer listed; its tasks stay.
 _Avoid_: Capture, note, post, item
+
+**Quick entry**:
+The one-line **Entry** made for a **Task** or **Repeating task** the **Owner** added directly. The journal leaves it out unless asked. Editing it makes it an ordinary entry.
+_Avoid_: Auto entry, stub, placeholder
 
 **Task**:
 Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline and an importance, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled, or has **Lapsed**; only an open task can be edited or planned. One that isn't open is closed. A deleted task is only marked, and is no longer listed.

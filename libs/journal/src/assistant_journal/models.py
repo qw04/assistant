@@ -1,16 +1,24 @@
 """Tables in the `journal` schema. Only this package reads or writes them."""
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, MetaData, String, Text, func
+from sqlalchemy import DateTime, Index, MetaData, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
+from assistant_database.columns import text_enum
 
 
 class Base(DeclarativeBase):
     metadata = MetaData(schema="journal")
+
+
+class EntryKind(StrEnum):
+    WRITTEN = "written"
+    QUICK = "quick"
+    """The one line made for a task, or a repeating one, that was added directly."""
 
 
 class ChangeCounterRow(ChangeCounter, Base):
@@ -19,9 +27,14 @@ class ChangeCounterRow(ChangeCounter, Base):
 
 class EntryRow(Tracked, Base):
     __tablename__ = "entries"
-    __table_args__ = (Index("ix_entries_user_change_number", "user_id", "change_number"),)
+    __table_args__ = (
+        Index("ix_entries_user_change_number", "user_id", "change_number"),
+        Index("ix_entries_user_created_at", "user_id", "created_at", "id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[EntryKind] = mapped_column(text_enum(EntryKind, "entry_kind"))
     text: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    text_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

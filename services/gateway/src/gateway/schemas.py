@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from assistant_journal.models import EntryKind
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
@@ -125,16 +126,29 @@ class HistoryRecordOut(BaseModel):
         return cls(action=record.action, occurred_at=record.occurred_at, due_at=record.due_at)
 
 
+EntryText = Annotated[Storable, Field(min_length=1, max_length=20_000)]
+
+
 class EntryIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
-    text: Storable = Field(min_length=1, max_length=20_000)
+    text: EntryText
+
+
+class EntryEditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: EntryText
 
 
 class EntryOut(BaseModel):
     id: UUID
+    kind: EntryKind = Field(
+        description="quick for the one line made for a task or repeating task added directly"
+    )
     text: str
+    text_version: int = Field(description="Starts at 1 and goes up each time the text changes")
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -143,7 +157,9 @@ class EntryOut(BaseModel):
     def of(cls, entry: Entry) -> EntryOut:
         return cls(
             id=entry.id,
+            kind=entry.kind,
             text=entry.text,
+            text_version=entry.text_version,
             created_at=entry.created_at,
             change_number=entry.change_number,
             deleted_at=entry.deleted_at,
