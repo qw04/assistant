@@ -15,6 +15,7 @@ from assistant_reminders.store import (
     SnoozeInPastError,
 )
 from gateway.auth import Owner
+from gateway.journal import Journal, check_entry
 from gateway.schemas import HistoryRecordOut, ReminderIn, ReminderOut, SnoozeIn
 
 router = APIRouter(prefix="/reminders", tags=["reminders"])
@@ -37,10 +38,17 @@ async def create_reminder(
     body: ReminderIn,
     owner: Owner,
     store: Store,
+    journal: Journal,
     response: Response,
     idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
 ) -> ReminderOut:
-    new = NewReminder(title=body.title, notes=body.notes, due_at=body.due_at)
+    if body.entry_id is not None:
+        # A retry must work even if the entry was deleted after the first try.
+        is_new = idempotency_key is None or await store.created_with(owner, idempotency_key) is None
+        await check_entry(journal, owner, body.entry_id, is_new)
+    new = NewReminder(
+        title=body.title, notes=body.notes, due_at=body.due_at, entry_id=body.entry_id
+    )
     try:
         reminder, created = await store.create(owner, new, idempotency_key)
     except IdempotencyConflictError:

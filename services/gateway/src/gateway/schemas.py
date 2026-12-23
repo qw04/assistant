@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -14,7 +15,11 @@ from pydantic import (
     model_validator,
 )
 
+from assistant_journal import actions as journal_actions
+from assistant_journal.actions import Action
+from assistant_journal.lifecycle import ActionStatus
 from assistant_journal.models import EntryKind
+from assistant_journal.models import Importance as SuggestedImportance
 from assistant_journal.store import Entry
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
@@ -80,6 +85,9 @@ class ReminderIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     notes: str | None = Field(default=None, max_length=4000)
     due_at: AwareDatetime
+    entry_id: UUID | None = Field(
+        default=None, description="The journal entry it comes from; left out, it has none"
+    )
 
 
 class SnoozeIn(BaseModel):
@@ -96,8 +104,9 @@ class ReminderOut(BaseModel):
     status: ReminderStatus
     fired_at: datetime | None
     created_at: datetime
-    block_id: UUID | None = Field(
-        description="The block this announces; null for a quick reminder you made yourself"
+    block_id: UUID | None = Field(description="The block this announces; null for a quick reminder")
+    entry_id: UUID | None = Field(
+        description="The journal entry a quick reminder comes from; null if it has none"
     )
 
     @classmethod
@@ -111,6 +120,7 @@ class ReminderOut(BaseModel):
             fired_at=reminder.fired_at,
             created_at=reminder.created_at,
             block_id=reminder.block_id,
+            entry_id=reminder.entry_id,
         )
 
 
@@ -195,6 +205,91 @@ class TaskIn(BaseModel):
     entry_id: UUID | None = Field(
         default=None, description="The entry it comes from; left out, a one-line entry is made"
     )
+
+
+class TaskDetails(BaseModel):
+    """What an action's task is made with. Everything but the title can come later."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["task"]
+    title: Title
+    duration_minutes: TaskMinutes | None = None
+    deadline: UtcInstant | None = None
+    importance: SuggestedImportance | None = None
+    activity: ActivityName | None = None
+
+    def to_details(self) -> journal_actions.TaskDetails:
+        return journal_actions.TaskDetails(**self.model_dump(exclude={"kind"}))
+
+
+class ReminderDetails(BaseModel):
+    """What an action's quick reminder is made with."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["reminder"]
+    title: Title
+    notes: Annotated[Storable, Field(max_length=4000)] | None = None
+    due_at: UtcInstant
+
+    def to_details(self) -> journal_actions.ReminderDetails:
+        return journal_actions.ReminderDetails(**self.model_dump(exclude={"kind"}))
+
+
+type ActionDetails = Annotated[TaskDetails | ReminderDetails, Field(discriminator="kind")]
+
+
+def _action_details(details: journal_actions.ActionDetails) -> TaskDetails | ReminderDetails:
+    if isinstance(details, journal_actions.TaskDetails):
+        return TaskDetails(kind="task", **asdict(details))
+    return ReminderDetails(kind="reminder", **asdict(details))
+
+
+class ActionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID | None = Field(default=None, description="Send your own id to make retries safe")
+    sentence: EntryText = Field(description="The words it comes from, exactly as in the entry")
+    details: ActionDetails
+
+
+class ConfirmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    details: ActionDetails | None = Field(
+        default=None,
+        description="All the details as you want them, of either kind; "
+        "left out, those of the action are used",
+    )
+
+
+class ActionOut(BaseModel):
+    id: UUID
+    entry_id: UUID
+    sentence: str
+    details: ActionDetails = Field(description="As suggested, or once confirmed, as you wanted")
+    status: ActionStatus = Field(
+        description="confirming if making the task or reminder was cut short: confirm it again"
+    )
+    made_id: UUID | None = Field(
+        description="The task or reminder it became, as `details.kind` says; null until confirmed"
+    )
+    created_at: datetime
+    change_number: int
+
+    @classmethod
+    def of(cls, action: Action) -> ActionOut:
+        return cls(
+            id=action.id,
+            entry_id=action.entry_id,
+            sentence=action.sentence,
+            details=_action_details(action.details),
+            status=action.status,
+            made_id=action.made_id if action.status is ActionStatus.CONFIRMED else None,
+            created_at=action.created_at,
+            change_number=action.change_number,
+        )
 
 
 class TaskEditIn(BaseModel):

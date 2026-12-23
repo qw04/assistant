@@ -4,11 +4,12 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, MetaData, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, MetaData, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from assistant_database.changes import ChangeCounter, Tracked
 from assistant_database.columns import text_enum
+from assistant_journal.lifecycle import ActionStatus
 
 
 class Base(DeclarativeBase):
@@ -19,6 +20,19 @@ class EntryKind(StrEnum):
     WRITTEN = "written"
     QUICK = "quick"
     """The one line made for a task, or a repeating one, that was added directly."""
+
+
+class ActionKind(StrEnum):
+    TASK = "task"
+    REMINDER = "reminder"
+
+
+class Importance(StrEnum):
+    """What a suggested task's importance would be. The planner has its own (ADR 0002)."""
+
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
 
 
 class ChangeCounterRow(ChangeCounter, Base):
@@ -38,3 +52,35 @@ class EntryRow(Tracked, Base):
     text: Mapped[str] = mapped_column(Text)
     text_version: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ActionRow(Tracked, Base):
+    """A possible action found in an entry.
+
+    From `title` on are the details of its task or reminder. Those that the other kind
+    has are null.
+    """
+
+    __tablename__ = "actions"
+    __table_args__ = (
+        CheckConstraint("(kind = 'reminder') = (due_at IS NOT NULL)", name="ck_actions_due_at"),
+        Index("ix_actions_user_change_number", "user_id", "change_number"),
+        Index("ix_actions_entry_id", "entry_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey(EntryRow.id))
+    sentence: Mapped[str] = mapped_column(Text)
+    status: Mapped[ActionStatus] = mapped_column(text_enum(ActionStatus, "action_status"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[ActionKind] = mapped_column(text_enum(ActionKind, "action_kind"))
+    title: Mapped[str] = mapped_column(String(200))
+    duration_minutes: Mapped[int | None]
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    importance: Mapped[Importance | None] = mapped_column(
+        text_enum(Importance, "action_importance")
+    )
+    activity: Mapped[str | None] = mapped_column(String(100))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(Text)

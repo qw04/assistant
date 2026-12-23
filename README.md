@@ -77,6 +77,16 @@ curl "localhost:8000/entries?first_day=2027-01-04&last_day=2027-01-10" \
 
 `PATCH /entries/{id}` changes the text, and `DELETE /entries/{id}` takes an entry out of the list. Its tasks stay either way.
 
+An entry can hold actions: things in it that may need doing. Nothing finds them yet, so add one with `POST /entries/{id}/actions`: the sentence it comes from, word for word, and the task or quick reminder it could become. `GET /actions` lists the ones waiting for your answer:
+
+```sh
+curl -X POST localhost:8000/entries/<id>/actions \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"sentence": "The tuner opens at nine.", "details": {"kind": "reminder", "title": "Ring the tuner", "due_at": "2027-01-11T09:00:00Z"}}'
+```
+
+`POST /actions/{id}/confirm` makes the task or reminder, linked to the entry; send `details` to change them first. `POST /actions/{id}/dismiss` turns it down. Either can be repeated safely, but not changed afterwards. A reminder you make yourself can name an entry too, with `entry_id`.
+
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
 
 ```sh
@@ -103,18 +113,18 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, tasks, repeating tasks, commitments, calendars, day plans and settings |
+| `services/gateway` | HTTP API: auth, reminders, journal entries and their actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
-| `libs/journal` | The journal domain: entries (text only for now), by day |
+| `libs/journal` | The journal domain: entries (text only for now) and the possible actions in them |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
 | `libs/events` | Versioned event contracts |
 | `libs/observability` | Logging set-up shared by services |
 | `docs/adr` | Decisions and why |
-| `docs/models` | The reminder lifecycle, and day plans with check-ins, model-checked with TLA+ |
+| `docs/models` | The reminder lifecycle, day plans with check-ins, and the life of an action, model-checked with TLA+ |
 | `docs/deploy/aws.md` | The AWS target |
 
 Quality bar: [CONSTRAINTS.md](CONSTRAINTS.md). Terms: [GLOSSARY.md](GLOSSARY.md).

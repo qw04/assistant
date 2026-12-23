@@ -56,14 +56,19 @@ async def entry_for(
         if is_new:
             await journal.add(owner, NewEntry(entry_id, title, EntryKind.QUICK), now)
         return entry_id
-    entry = await journal.get(owner, given)
+    await check_entry(journal, owner, given, is_new)
+    return given
+
+
+async def check_entry(journal: JournalStore, owner: str, entry_id: UUID, is_new: bool) -> None:
+    """Refuse an entry that isn't the owner's, or a deleted one for something new."""
+    entry = await journal.get(owner, entry_id)
     if entry is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "entry_id is not one of your entries"
         )
     if is_new and entry.deleted_at is not None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "that entry is deleted")
-    return given
 
 
 @router.post(
@@ -136,7 +141,7 @@ async def get_entry(entry_id: UUID, owner: Owner, journal: Journal) -> EntryOut:
 @router.patch("/{entry_id}", responses=_DELETED)
 async def edit_entry(entry_id: UUID, body: EntryEditIn, owner: Owner, journal: Journal) -> EntryOut:
     """Replace an entry's text. Its tasks stay as they are."""
-    with _entry_errors():
+    with entry_errors():
         return EntryOut.of(await journal.edit(owner, entry_id, body.text))
 
 
@@ -148,12 +153,13 @@ async def delete_entry(
 
     Its tasks stay, and it can still be read by its id.
     """
-    with _entry_errors():
+    with entry_errors():
         return EntryOut.of(await journal.delete(owner, entry_id, _now(request)))
 
 
 @contextmanager
-def _entry_errors() -> Iterator[None]:
+def entry_errors() -> Iterator[None]:
+    """Turn domain errors about an entry into HTTP answers."""
     try:
         yield
     except EntryNotFoundError:

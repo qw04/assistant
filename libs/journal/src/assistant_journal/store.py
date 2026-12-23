@@ -143,11 +143,7 @@ class JournalStore:
         """Replace the text. A quick entry becomes a written one, so what was added shows."""
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
-            row = await _row(session, user_id, entry_id)
-            if row is None:
-                raise EntryNotFoundError(entry_id)
-            if row.deleted_at is not None:
-                raise EntryDeletedError(entry_id)
+            row = await editable_row(session, user_id, entry_id)
             if row.text != text:
                 row.text = text
                 row.text_version += 1
@@ -171,3 +167,12 @@ class JournalStore:
 async def _row(session: AsyncSession, user_id: str, entry_id: UUID) -> EntryRow | None:
     row = await session.get(EntryRow, entry_id)
     return row if row is not None and row.user_id == user_id else None
+
+
+async def editable_row(session: AsyncSession, user_id: str, entry_id: UUID) -> EntryRow:
+    row = await _row(session, user_id, entry_id)
+    if row is None:
+        raise EntryNotFoundError(entry_id)
+    if row.deleted_at is not None:
+        raise EntryDeletedError(entry_id)
+    return row

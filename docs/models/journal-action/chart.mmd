@@ -1,0 +1,31 @@
+---
+title: "An action in a journal entry (two devices)"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: waiting
+    lg1: confirming
+    lg2: answered
+  }
+  class lg0 blue
+  class lg1 orange
+  class lg2 teal
+  s0: Waiting for your answer
+  s1: Confirmed, nothing made yet
+  s2: Waiting, but its entry is deleted
+  s3: Dismissed
+  s4: Confirmed and made, not yet noted
+  s5: Confirmed
+  [*] --> s0
+  s0 --> s1: you confirm it, with or without changes
+  s0 --> s2: you delete the entry
+  s0 --> s3: you dismiss it
+  s1 --> s4: the task or reminder is made
+  s2 --> s3: you dismiss it
+  s4 --> s5: the action is marked as confirmed
+  class s0 blue
+  class s1 orange
+  class s2 blue
+  class s3 teal
+  class s4 orange
+  class s5 teal

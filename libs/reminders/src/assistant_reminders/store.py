@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Uuid, any_, cast, select, update
+from sqlalchemy import ARRAY, Select, Uuid, any_, cast, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -26,6 +26,7 @@ class NewReminder:
     title: str
     notes: str | None
     due_at: datetime
+    entry_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Reminder:
     fired_at: datetime | None
     created_at: datetime
     block_id: UUID | None
+    entry_id: UUID | None
 
     @classmethod
     def from_row(cls, row: ReminderRow) -> Reminder:
@@ -69,10 +71,16 @@ class Reminder:
             fired_at=row.fired_at,
             created_at=row.created_at,
             block_id=row.block_id,
+            entry_id=row.entry_id,
         )
 
     def matches(self, new: NewReminder) -> bool:
-        return (self.title, self.notes, self.due_at) == (new.title, new.notes, new.due_at)
+        return (self.title, self.notes, self.due_at, self.entry_id) == (
+            new.title,
+            new.notes,
+            new.due_at,
+            new.entry_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -114,6 +122,7 @@ class ReminderStore:
                     title=new.title,
                     notes=new.notes,
                     due_at=new.due_at,
+                    entry_id=new.entry_id,
                     idempotency_key=idempotency_key,
                 )
                 .on_conflict_do_nothing(constraint="uq_reminders_user_idempotency_key")
@@ -124,18 +133,42 @@ class ReminderStore:
                 session.add(_history_row(row, HistoryAction.CREATED, row.created_at))
                 return Reminder.from_row(row), True
             existing = Reminder.from_row(
-                (
-                    await session.execute(
-                        select(ReminderRow).where(
-                            ReminderRow.user_id == user_id,
-                            ReminderRow.idempotency_key == idempotency_key,
-                        )
-                    )
-                ).scalar_one()
+                (await session.scalars(_with_key(user_id, idempotency_key))).one()
             )
             if not existing.matches(new):
                 raise IdempotencyConflictError(idempotency_key)
             return existing, False
+
+    async def make(self, user_id: str, reminder_id: UUID, new: NewReminder) -> Reminder:
+        """Create a reminder with an id the caller worked out, unless it exists already.
+
+        One that exists is left as it is, because the owner may have snoozed or
+        finished it since.
+        """
+        async with self._sessions.begin() as session:
+            row = await session.scalar(
+                insert(ReminderRow)
+                .values(
+                    id=reminder_id,
+                    user_id=user_id,
+                    title=new.title,
+                    notes=new.notes,
+                    due_at=new.due_at,
+                    entry_id=new.entry_id,
+                )
+                .on_conflict_do_nothing(index_elements=["id"])
+                .returning(ReminderRow)
+            )
+            if row is None:
+                return Reminder.from_row(await session.get_one(ReminderRow, reminder_id))
+            session.add(_history_row(row, HistoryAction.CREATED, row.created_at))
+            return Reminder.from_row(row)
+
+    async def created_with(self, user_id: str, idempotency_key: str) -> Reminder | None:
+        """The reminder an earlier create with this key made, if there was one."""
+        async with self._sessions() as session:
+            row = await session.scalar(_with_key(user_id, idempotency_key))
+            return None if row is None else Reminder.from_row(row)
 
     async def get(self, user_id: str, reminder_id: UUID) -> Reminder | None:
         async with self._sessions() as session:
@@ -338,6 +371,12 @@ class ReminderStore:
             await session.flush()
             await session.refresh(row)
             return Reminder.from_row(row)
+
+
+def _with_key(user_id: str, idempotency_key: str | None) -> Select[ReminderRow]:
+    return select(ReminderRow).where(
+        ReminderRow.user_id == user_id, ReminderRow.idempotency_key == idempotency_key
+    )
 
 
 def _set_status(row: ReminderRow, rule: Callable[[ReminderStatus], ReminderStatus]) -> bool:
