@@ -203,11 +203,11 @@ class ReminderStore:
         async with self._sessions() as session:
             return [Reminder.from_row(r) for r in (await session.scalars(stmt)).all()]
 
-    async def entries_with_open(self, user_id: str) -> Set[UUID]:
+    async def entries_with_open_reminders(self, user_id: str) -> Set[UUID]:
         """The entries that a scheduled or fired quick reminder comes from."""
         return await self._entries_with(user_id, lifecycle.OPEN_STATUSES)
 
-    async def entries_with_completed(self, user_id: str) -> Set[UUID]:
+    async def entries_with_completed_reminders(self, user_id: str) -> Set[UUID]:
         return await self._entries_with(user_id, {ReminderStatus.COMPLETED})
 
     async def _entries_with(self, user_id: str, statuses: Collection[ReminderStatus]) -> Set[UUID]:

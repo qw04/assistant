@@ -4,15 +4,13 @@ Tasks, reminders and actions are kept by three libraries, so they are joined her
 (ADR 0001, 0002). Nothing is saved: it always follows from what they hold.
 """
 
-from collections.abc import Collection
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import Depends, Request
 
 from assistant_journal.actions import ActionStore
+from assistant_journal.store import PickedEntries
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 
@@ -25,14 +23,6 @@ class Progress(StrEnum):
     ALL_DONE = "all_done"
 
 
-@dataclass(frozen=True)
-class EntryFilter:
-    """Only entries in `among`, if it is given, and none in `not_among`."""
-
-    among: Collection[UUID] | None = None
-    not_among: Collection[UUID] = frozenset()
-
-
 class ProgressReader:
     def __init__(
         self, actions: ActionStore, planner: PlannerStore, reminders: ReminderStore
@@ -41,7 +31,7 @@ class ProgressReader:
         self._planner = planner
         self._reminders = reminders
 
-    async def entries_with(self, user_id: str, progress: Progress) -> EntryFilter:
+    async def entries_with(self, user_id: str, progress: Progress) -> PickedEntries:
         """Which entries have this progress.
 
         The order of reading matters, because things can change in between: an action
@@ -52,16 +42,16 @@ class ProgressReader:
         still_open = (
             {action.entry_id for action in unfinished}
             | await self._planner.entries_with_open_tasks(user_id)
-            | await self._reminders.entries_with_open(user_id)
+            | await self._reminders.entries_with_open_reminders(user_id)
         )
         if progress is Progress.OPEN:
-            return EntryFilter(among=still_open)
+            return PickedEntries(still_open)
         completed = await self._planner.entries_with_completed_tasks(
             user_id
-        ) | await self._reminders.entries_with_completed(user_id)
+        ) | await self._reminders.entries_with_completed_reminders(user_id)
         if progress is Progress.ALL_DONE:
-            return EntryFilter(among=completed - still_open)
-        return EntryFilter(not_among=completed | still_open)
+            return PickedEntries(completed - still_open)
+        return PickedEntries(completed | still_open, leave_out=True)
 
 
 def _progress_reader(request: Request) -> ProgressReader:
@@ -69,4 +59,4 @@ def _progress_reader(request: Request) -> ProgressReader:
     return ProgressReader(state.actions, state.planner, state.store)
 
 
-EntryProgress = Annotated[ProgressReader, Depends(_progress_reader)]
+Progresses = Annotated[ProgressReader, Depends(_progress_reader)]

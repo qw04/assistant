@@ -18,7 +18,7 @@ from assistant_journal.store import (
 from assistant_planner.rules import whole_day
 from gateway.auth import Owner
 from gateway.owner_settings import OwnerSettings
-from gateway.progress import EntryFilter, EntryProgress, Progress
+from gateway.progress import Progress, Progresses
 from gateway.schemas import EntryCategoriesIn, EntryEditIn, EntryIn, EntryOut
 
 router = APIRouter(prefix="/entries", tags=["journal"])
@@ -99,7 +99,7 @@ async def list_entries(
     owner: Owner,
     journal: Journal,
     settings: OwnerSettings,
-    entry_progress: EntryProgress,
+    progresses: Progresses,
     first_day: ListedDay = None,
     last_day: ListedDay = None,
     category_id: Annotated[
@@ -108,9 +108,9 @@ async def list_entries(
     progress: Annotated[
         Progress | None,
         Query(
-            description="Only entries that are `open`: an action waits for your answer, or a task"
-            " or quick reminder is still open. Or `all_done`: something was completed and nothing"
-            " is open. Or `nothing_to_do`: neither"
+            description="Only entries that are `open`: an action waits for your answer, a task or"
+            " quick reminder is open, or a repeating task isn't stopped. Or `all_done`: something"
+            " was completed and nothing is open. Or `nothing_to_do`: neither"
         ),
     ] = None,
     include_quick: Annotated[
@@ -128,7 +128,7 @@ async def list_entries(
     if first_day and last_day and last_day < first_day:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "last_day is before first_day")
     zone = (await settings.get(owner)).zone
-    wanted = await entry_progress.entries_with(owner, progress) if progress else EntryFilter()
+    picked = await progresses.entries_with(owner, progress) if progress else None
     try:
         entries = await journal.list(
             owner,
@@ -138,8 +138,7 @@ async def list_entries(
             until=whole_day(last_day, zone).end if last_day else None,
             include_quick=include_quick,
             category_id=category_id,
-            among=wanted.among,
-            not_among=wanted.not_among,
+            picked=picked,
         )
     except EntryNotFoundError:
         raise HTTPException(
