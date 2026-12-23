@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import ARRAY, Uuid, all_, any_, cast, delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -134,12 +134,15 @@ class JournalStore:
         until: datetime | None = None,
         include_quick: bool = False,
         category_id: UUID | None = None,
+        among: Collection[UUID] | None = None,
+        not_among: Collection[UUID] = (),
     ) -> Sequence[Entry]:
         """Entries that aren't deleted, newest first.
 
         `before` is the last entry of the page above, which may be deleted by now.
         They were written from `since` up to but not at `until`. Quick entries are
         left out unless asked for, but a category shows everything filed in it.
+        `among` and `not_among` limit it to entries the caller picked in another way.
         """
         place = tuple_(EntryRow.created_at, EntryRow.id)
         stmt = (
@@ -152,6 +155,10 @@ class JournalStore:
             stmt = stmt.where(EntryRow.created_at >= since)
         if until is not None:
             stmt = stmt.where(EntryRow.created_at < until)
+        if among is not None:
+            stmt = stmt.where(EntryRow.id == any_(cast([*among], ARRAY(Uuid))))
+        if not_among:
+            stmt = stmt.where(EntryRow.id != all_(cast([*not_among], ARRAY(Uuid))))
         if not include_quick and category_id is None:
             stmt = stmt.where(EntryRow.kind != EntryKind.QUICK)
         async with self._sessions() as session:
