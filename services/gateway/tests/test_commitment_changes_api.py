@@ -376,14 +376,14 @@ async def test_a_week_it_doesnt_happen_in_cant_be_skipped(
 @pytest.mark.parametrize(
     ("start", "end", "skipped"),
     [
-        # Moved within the week: its skipped week stays the skipped one.
-        ("2027-01-11T09:00:00Z", "2027-01-11T10:00:00Z", "2027-01-18"),
+        # Another weekday, whichever week it now begins in: 11 to 17 January stays skipped.
+        ("2027-01-10T09:00:00Z", "2027-01-10T10:00:00Z", "2027-01-17"),
+        ("2027-01-06T09:00:00Z", "2027-01-06T10:00:00Z", "2027-01-13"),
+        ("2027-01-13T09:00:00Z", "2027-01-13T10:00:00Z", "2027-01-13"),
         ("2027-01-05T09:00:00Z", "2027-01-05T10:00:00Z", "2027-01-12"),
         # It begins some weeks earlier or later: the same date stays skipped.
         ("2026-12-26T09:00:00Z", "2026-12-26T10:00:00Z", "2027-01-16"),
         ("2027-01-16T14:00:00Z", "2027-01-16T15:00:00Z", "2027-01-16"),
-        # Both.
-        ("2027-01-18T09:00:00Z", "2027-01-18T10:00:00Z", "2027-01-18"),
     ],
 )
 async def test_a_skipped_week_stays_skipped_when_the_weekday_changes(
@@ -397,6 +397,21 @@ async def test_a_skipped_week_stays_skipped_when_the_weekday_changes(
     assert await edit(client, made, starts_at=start, ends_at=end) == edited
     back = await edit(client, made, starts_at=LECTURE["starts_at"], ends_at=LECTURE["ends_at"])
     assert back["skipped_days"] == ["2027-01-16"]
+
+
+async def test_a_skipped_week_stays_the_same_after_several_moves(
+    client: httpx.AsyncClient,
+) -> None:
+    made = await commit(client)
+    await skip(client, made, "2027-01-16")
+    moves = [
+        ("2027-01-13", "2027-01-13"),
+        ("2027-01-17", "2027-01-17"),
+        ("2027-01-09", "2027-01-16"),
+    ]
+    for first, skipped in moves:
+        times = {"starts_at": f"{first}T09:00:00Z", "ends_at": f"{first}T10:00:00Z"}
+        assert (await edit(client, made, **times))["skipped_days"] == [skipped]
 
 
 async def test_a_commitment_that_stops_repeating_has_no_skipped_days(

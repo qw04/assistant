@@ -93,8 +93,8 @@ def edited(before: Commitment, edit: CommitmentEdit, timezone: str) -> Commitmen
     """The commitment with every week changed, or InvalidCommitmentError.
 
     One that becomes weekly keeps to the clock of `timezone`, the owner's now. One that
-    stops being weekly loses its last day and skipped days. If the weekday changes, a
-    skipped week stays skipped.
+    stops being weekly loses its last day and skipped days. If the weekday changes, the
+    same calendar weeks stay skipped.
     """
     repeats = edit.get("repeats", before.repeats)
     becomes_weekly = repeats is not None and before.repeats is None
@@ -111,14 +111,13 @@ def edited(before: Commitment, edit: CommitmentEdit, timezone: str) -> Commitmen
 
 
 def _moved_skips(before: Commitment, after: Commitment) -> Sequence[date]:
-    """The skipped days, moved as far as the weekday did.
+    """The skipped days, each on the new weekday of the same Monday-to-Sunday week.
 
-    Whole weeks between the first days don't count: they only change when it begins.
+    So the same weeks stay skipped, however often it is moved.
     """
     if after.repeats is None:
         return []
-    days = (after.first_day - before.first_day).days
-    moved = timedelta(days=days % 7 if days >= 0 else -(-days % 7))
+    moved = timedelta(days=after.first_day.weekday() - before.first_day.weekday())
     return [day + moved for day in before.skipped_days]
 
 

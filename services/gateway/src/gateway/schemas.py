@@ -506,6 +506,7 @@ class CommitmentEditIn(BaseModel):
     """What to change about a commitment. A field you leave out stays as it is.
 
     Send null for `repeats` to make it happen once, or for `last_day` to give it no end.
+    One that becomes weekly keeps to the clock you use then.
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

@@ -99,7 +99,8 @@ async def edit_commitment(
 ) -> CommitmentOut:
     """Change a commitment's title, times, weekly repeat or last day.
 
-    This changes every week, past ones included. No plan is changed: a day whose
+    This changes every week, past ones included. If the weekday changes, a skipped
+    week stays skipped, but the last day stays the date it is. No plan is changed: a day whose
     block it now overlaps says that it is out of date, until they no longer overlap.
     """
     with _commitment_errors("body"):
