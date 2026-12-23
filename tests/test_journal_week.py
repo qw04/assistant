@@ -16,7 +16,7 @@ from tests.simulated_week import DATES, DAYS, Assistant, Json, at, day_view, pla
 PHOTO = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00 the marked page"
 
 
-def found(sentence: str, title: str, *, add_now: bool = False, **details: Any) -> Json:
+def found_action(sentence: str, title: str, *, add_now: bool = False, **details: Any) -> Json:
     """One action of a reading: a quick reminder if it has a `due_at`, or else a task."""
     kind = "reminder" if "due_at" in details else "task"
     return {
@@ -65,9 +65,12 @@ class JournalOwner(Assistant):
         if action["details"]["kind"] == "task" and action["made_id"] is not None:
             self.tasks[action["details"]["title"]] = action["made_id"]
 
+    def entry_names(self) -> dict[str, str]:
+        return {entry_id: name for name, entry_id in self.entries.items()}
+
     async def names(self, query: str = "") -> list[str]:
         """The entries that a list shows, in its order."""
-        known = {entry_id: name for name, entry_id in self.entries.items()}
+        known = self.entry_names()
         return [known[entry["id"]] for entry in await self.read(f"/entries{query}")]
 
     async def waiting(self) -> list[str]:
@@ -108,7 +111,7 @@ async def monday_an_entry_becomes_a_task(me: JournalOwner) -> None:
     assert (await me.client.post(photos, content=PHOTO)).status_code == 201
     # Nothing is plugged in to read entries, so every reading is written by hand.
     await me.send("POST", f"/entries/{me.entries['lesson']}/read", expect=503)
-    practise = found(
+    practise = found_action(
         "I should practise the slow movement before Friday.",
         "Practise slow movement",
         duration_minutes=45,
@@ -122,6 +125,10 @@ async def monday_an_entry_becomes_a_task(me: JournalOwner) -> None:
     [lessons] = saved["suggested_categories"]
     accepted = await me.send("POST", f"/category-suggestions/{lessons['id']}/accept")
     me.categories["Lessons"] = accepted["category_id"]
+
+    # Accepting one made the categories the owner's own, so a new reading leaves them alone.
+    again = await me.submit_reading("lesson", practise)
+    assert [c["name"] for c in again["entry"]["categories"]] == ["Lessons", "Piano"]
 
     assert await me.waiting() == ["Practise slow movement"]
     assert set(await me.attention()) == {"Essay"}  # it is no task until the owner says so
@@ -144,9 +151,9 @@ async def tuesday_it_gets_a_time(me: JournalOwner) -> None:
     # One action is added without asking. The other asks, and the owner changes its time.
     text = "The A string is fraying, so buy a new set. Ring the shop first."
     await me.write("strings", text, priority="low")
-    buy = found("buy a new set", "Buy strings", add_now=True, duration_minutes=30)
+    buy = found_action("buy a new set", "Buy strings", add_now=True, duration_minutes=30)
     due = at("Wed", "09:00").isoformat()
-    ring = found("Ring the shop first.", "Ring the shop", due_at=due)
+    ring = found_action("Ring the shop first.", "Ring the shop", due_at=due)
     await me.submit_reading("strings", buy, ring, category_ids=[me.categories["Piano"]])
     assert await me.waiting() == ["Ring the shop"]
     later = ring["details"] | {"due_at": at("Wed", "10:30").isoformat()}
@@ -157,8 +164,8 @@ async def wednesday_an_entry_is_edited_after_a_reading(me: JournalOwner) -> None
     await me.wait_until("Wed", "08:00")
     text = "Recital on Saturday. I should book a room. Maybe bake a cake."
     await me.write("recital", text, priority="normal")
-    book = found("I should book a room.", "Book a room", duration_minutes=15)
-    cake = found("Maybe bake a cake.", "Bake a cake", duration_minutes=90)
+    book = found_action("I should book a room.", "Book a room", duration_minutes=15)
+    cake = found_action("Maybe bake a cake.", "Bake a cake", duration_minutes=90)
     await me.submit_reading("recital", book, cake)
     await me.answer("Book a room", "confirm")
 
@@ -170,8 +177,10 @@ async def wednesday_an_entry_is_edited_after_a_reading(me: JournalOwner) -> None
     assert await me.waiting() == ["Bake a cake"]
 
     # The new one words the room differently, which doesn't add it again.
-    reworded = found("I should book a room.", "Reserve the hall", duration_minutes=20)
-    programmes = found("I need to print programmes.", "Print programmes", duration_minutes=30)
+    reworded = found_action("I should book a room.", "Reserve the hall", duration_minutes=20)
+    programmes = found_action(
+        "I need to print programmes.", "Print programmes", duration_minutes=30
+    )
     saved = await me.submit_reading("recital", reworded, programmes, version=2)
     assert saved["left_out"] == [0]
     assert await me.waiting() == ["Print programmes"]  # the cake went with the old text
@@ -193,7 +202,7 @@ async def thursday_an_action_is_undone(me: JournalOwner) -> None:
     assert await day_view(me, "Thu") == ["14:00-14:30 Print programmes: no answer"]
 
     # Reading the entry again doesn't bring it back.
-    buy = found("buy a new set", "Buy strings", add_now=True, duration_minutes=30)
+    buy = found_action("buy a new set", "Buy strings", add_now=True, duration_minutes=30)
     assert (await me.submit_reading("strings", buy))["left_out"] == []
     assert (await me.read(f"/actions/{me.actions['Buy strings']}"))["status"] == "dismissed"
     assert "Buy strings" not in {task["title"] for task in await me.read("/tasks")}
@@ -205,27 +214,34 @@ async def thursday_an_action_is_undone(me: JournalOwner) -> None:
 
 async def friday_an_action_is_dismissed(me: JournalOwner) -> None:
     await me.wait_until("Fri", "20:00")
-    await me.write("tired", "Tired today. Maybe I should go for a run.")
-    run = found("Maybe I should go for a run.", "Go for a run", duration_minutes=30)
-    await me.submit_reading("tired", run)
+    await me.write("tired", "Tired today. Maybe I should go for a run. Bed by ten.")
+    run = found_action("Maybe I should go for a run.", "Go for a run", duration_minutes=30)
+    due = at("Fri", "22:00").isoformat()
+    bed = found_action("Bed by ten.", "Go to bed", add_now=True, due_at=due)
+    await me.submit_reading("tired", run, bed)
     assert "tired" in await me.names("?progress=open")
     await me.answer("Go for a run", "dismiss")
-    await me.submit_reading("tired", run | {"add_now": True})
+    await me.answer("Go to bed", "undo")
+    await me.submit_reading("tired", run | {"add_now": True}, bed)
     assert await me.waiting() == []
     assert await me.names("?progress=nothing_to_do") == ["tired"]
 
 
 async def saturday_an_entry_is_deleted(me: JournalOwner) -> None:
     await me.wait_until("Sat", "10:00")
-    await me.write("birthday", "Grandma turns 80 tomorrow. Call her. Send flowers.", "high")
-    call = found("Call her.", "Call grandma", add_now=True, duration_minutes=45)
-    flowers = found("Send flowers.", "Send flowers", duration_minutes=10)
-    await me.submit_reading("birthday", call, flowers, category_ids=[me.categories["Home"]])
+    await me.write("birthday", "Grandma turns 80. Call her. Cake at two. Send flowers.", "high")
+    call = found_action("Call her.", "Call grandma", add_now=True, duration_minutes=45)
+    flowers = found_action("Send flowers.", "Send flowers", duration_minutes=10)
+    due = at("Sun", "14:00").isoformat()
+    cake = found_action("Cake at two.", "Cake at Grandma's", add_now=True, due_at=due)
+    home = me.categories["Home"]
+    await me.submit_reading("birthday", call, cake, flowers, category_ids=[home])
+    assert await me.names(f"?category_id={home}") == ["birthday"]
     await me.plan("Sun", ("Call grandma", "15:00", "15:45"))
     assert await me.names("?sort=priority") == ["birthday", "lesson", "recital", "strings", "tired"]
 
     await me.send("DELETE", f"/entries/{me.entries['birthday']}")
-    # The task and its time stay. What still waited can't be added any more.
+    # The task, its time and the reminder stay. What still waited can't be added any more.
     assert [block["title"] for block in (await me.day("Sun"))["blocks"]] == ["Call grandma"]
     assert await me.waiting() == []
     await me.send("POST", f"/actions/{me.actions['Send flowers']}/confirm", expect=409)
@@ -239,7 +255,9 @@ async def sunday_everything_asks_first(me: JournalOwner) -> None:
     await me.send("PATCH", "/settings/journal", {"always_ask": True})
     await me.wait_until("Sun", "20:00")
     await me.write("concert", "The recital went well. Thank the teacher.")
-    thank = found("Thank the teacher.", "Thank the teacher", add_now=True, duration_minutes=10)
+    thank = found_action(
+        "Thank the teacher.", "Thank the teacher", add_now=True, duration_minutes=10
+    )
     await me.submit_reading("concert", thank, category_ids=[me.categories["Piano"]])
     # The owner leaves it at that, so it still waits.
 
@@ -273,8 +291,9 @@ async def test_entries_are_listed_by_date_and_by_priority(lived: JournalOwner) -
     # High, normal, low, and then those without one, newest first.
     by_priority = ["lesson", "recital", "strings", "concert", "tired"]
     assert await lived.names("?sort=priority") == by_priority
-    midweek = f"?first_day={DATES['Tue']}&last_day={DATES['Wed']}&sort=priority"
-    assert await lived.names(midweek) == ["recital", "strings"]
+    some_days = f"?first_day={DATES['Tue']}&last_day={DATES['Fri']}"
+    assert await lived.names(some_days) == ["tired", "recital", "strings"]
+    assert await lived.names(f"{some_days}&sort=priority") == ["recital", "strings", "tired"]
 
 
 async def test_entries_are_listed_by_category(lived: JournalOwner) -> None:
@@ -312,7 +331,9 @@ async def test_each_action_ended_as_the_owner_answered(lived: JournalOwner) -> N
         "Bake a cake": ("replaced", False),
         "Print programmes": ("confirmed", False),
         "Go for a run": ("dismissed", False),
+        "Go to bed": ("dismissed", True),  # undone
         "Call grandma": ("confirmed", True),
+        "Cake at Grandma's": ("confirmed", True),
         "Send flowers": ("waiting", False),  # but its entry is deleted, so it isn't asked about
         "Thank the teacher": ("waiting", False),
     }
@@ -320,7 +341,7 @@ async def test_each_action_ended_as_the_owner_answered(lived: JournalOwner) -> N
 
 
 async def test_each_task_comes_from_its_entry_with_its_priority(lived: JournalOwner) -> None:
-    known = {entry_id: name for name, entry_id in lived.entries.items()}
+    known = lived.entry_names()
     tasks = await lived.read("/tasks")
     made = [(t["title"], known.get(t["entry_id"]), t["importance"], t["status"]) for t in tasks]
     assert made == [
@@ -359,6 +380,7 @@ async def test_each_day_shows_what_came_from_the_journal(lived: JournalOwner) ->
         "Fri": [],
         "Sat": [],
         "Sun": [
+            "14:00-14:00 Cake at Grandma's: reminder",
             "15:00-15:45 Call grandma: planned 45 min, took 60",
             "17:00-18:30 Choir: fixed",
         ],
@@ -381,5 +403,6 @@ async def test_each_reminder_came_once_and_none_for_what_was_undone(lived: Journ
         ("Ring the shop", at("Wed", "10:30")),
         ("Print programmes", at("Wed", "14:00")),
         ("Print programmes", at("Thu", "14:00")),
+        ("Cake at Grandma's", at("Sun", "14:00")),
         ("Call grandma", at("Sun", "15:00")),
     ]

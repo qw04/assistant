@@ -190,9 +190,9 @@ class Assistant:
 
     async def live(self, *days: Callable[[Self], Awaitable[None]]) -> None:
         """Live each day of the week, up to the Monday morning after it."""
-        for day, live in zip(DAYS, days, strict=True):
+        for day, live_day in zip(DAYS, days, strict=True):
             self.start_services()  # they were restarted overnight
-            await live(self)
+            await live_day(self)
             await self.end_day(day)
         await self.wait_until("Mon after", "08:00")
 
