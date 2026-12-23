@@ -6,13 +6,12 @@ from uuid import UUID
 
 from assistant_journal.models import ImageFormat, ImageRow
 
-MAX_IMAGE_BYTES = (
-    20 * 1024 * 1024
-)  # enforced while an upload is read, before all of it is in memory
+MAX_IMAGE_BYTES = 20 * 1024 * 1024  # the gateway stops reading an upload past this
 MAX_IMAGES_PER_ENTRY = 20
 
 # HEIC is one use of a container that video and AVIF use too. These brands say it holds HEIC.
 _HEIC_BRANDS = {b"heic", b"heix", b"heim", b"heis"}
+_MAX_BRANDS_BYTES = 256  # real lists are far shorter; the file's own word can't be trusted
 
 
 @dataclass(frozen=True)
@@ -51,5 +50,5 @@ def image_format(content: bytes) -> ImageFormat | None:
 
 def _brands(content: bytes) -> set[bytes]:
     """The main brand, and the compatible ones that fill the rest of the first box."""
-    end = min(int.from_bytes(content[:4]), len(content))
+    end = min(int.from_bytes(content[:4]), len(content), _MAX_BRANDS_BYTES)
     return {content[8:12], *(content[at : at + 4] for at in range(16, end, 4))}

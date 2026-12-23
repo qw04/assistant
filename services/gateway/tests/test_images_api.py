@@ -1,5 +1,6 @@
 """Adding images to an entry, viewing them and removing them, as a client does."""
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 from uuid import uuid4
@@ -102,6 +103,7 @@ async def test_an_entry_shows_its_images_in_the_order_they_were_added(
         b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00mif1avif a picture",
         b"\x00\x00\x00\x10ftypisom\x00\x00\x00\x00heic after its list of brands",
         b"\x00\x00\x00\x00ftyp",
+        b"\xff\xff\xff\xffftypisom" + b"\x00" * 1000 + b"heic",
         b"\xff\xd8",
     ],
 )
@@ -141,6 +143,16 @@ async def test_an_entry_can_have_twenty_images(client: httpx.AsyncClient) -> Non
     assert retried.status_code == 200
     await client.delete(f"{path}/{added[0]['id']}")
     assert (await client.post(path, content=JPEG)).status_code == 201
+
+
+async def test_uploads_at_the_same_time_dont_go_over_the_limit(client: httpx.AsyncClient) -> None:
+    entry = await write(client)
+    for _ in range(18):
+        await upload(client, entry["id"])
+    path = f"/entries/{entry['id']}/images"
+    answers = await asyncio.gather(*(client.post(path, content=JPEG) for _ in range(4)))
+    assert sorted(answer.status_code for answer in answers) == [201, 201, 409, 409]
+    assert len(await images_of(client, entry["id"])) == 20
 
 
 async def test_retrying_an_upload_adds_nothing(client: httpx.AsyncClient) -> None:
@@ -232,7 +244,7 @@ async def test_unknown_entries_and_images_are_not_found(client: httpx.AsyncClien
     assert await images_of(client, entry["id"]) == [image["id"]]
 
 
-async def test_an_image_whose_file_was_lost_is_not_found(
+async def test_an_image_whose_file_was_lost_is_not_found_until_it_is_uploaded_again(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
     entry = await write(client)
@@ -241,6 +253,11 @@ async def test_an_image_whose_file_was_lost_is_not_found(
         file.unlink()
     viewed = await client.get(f"/entries/{entry['id']}/images/{image['id']}")
     assert (viewed.status_code, viewed.json()["detail"]) == (404, "the image's file is missing")
+
+    path = f"/entries/{entry['id']}/images"
+    again = await client.post(path, content=JPEG, params={"id": image["id"]})
+    assert (again.status_code, again.json()) == (200, image)
+    assert (await client.get(f"{path}/{image['id']}")).content == JPEG
 
 
 async def test_images_need_the_token(anon: httpx.AsyncClient) -> None:

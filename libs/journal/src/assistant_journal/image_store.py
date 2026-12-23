@@ -2,7 +2,7 @@
 
 An image is there once its details are saved, so its file is saved first and removed
 last. A crash between the two can leave a file nobody sees, never an image without a
-file. Repeating the request finishes the job.
+file. Repeating the request finishes the job; for an upload, with the same id.
 """
 
 from dataclasses import dataclass
@@ -58,7 +58,8 @@ class ImageStore:
     ) -> tuple[Image, bool]:
         """Add an image to an entry. Returns it and whether it is new.
 
-        A quick entry becomes a written one, so the image shows in the journal.
+        A quick entry becomes a written one, so the image shows in the journal. Adding
+        an image again also puts back its file, should that have been lost.
         """
         found_format = image_format(new.content)
         if found_format is None:
@@ -74,6 +75,8 @@ class ImageStore:
             if existing is not None:
                 if (existing.entry_id, existing.sha256) != (entry_id, digest):
                     raise ImageIdConflictError(new.id)
+                if existing.deleted_at is None:
+                    await self._files.save(new.id, new.content)
                 return Image.from_row(existing), False
             if entry.deleted_at is not None:
                 raise EntryDeletedError(entry_id)

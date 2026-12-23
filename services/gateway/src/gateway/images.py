@@ -33,12 +33,13 @@ def _images(request: Request) -> ImageStore:
 
 Images = Annotated[ImageStore, Depends(_images)]
 _MEDIA_TYPES = [image_format.media_type for image_format in ImageFormat]
+_UNSUPPORTED = "the file is not a JPEG, PNG, WebP or HEIC image"
 _TOO_BIG = f"the image is over {MAX_IMAGE_BYTES // 1024**2} MB"
-_REFUSALS: dict[int | str, dict[str, Any]] = {
+_UPLOAD_ANSWERS: dict[int | str, dict[str, Any]] = {
     200: {"description": "Repeat of an earlier upload with the same id; nothing is added"},
     409: {"description": "The entry is deleted or has too many images, or the id is taken"},
     413: {"description": "The image is too big"},
-    415: {"description": "The file is not a JPEG, PNG, WebP or HEIC image"},
+    415: {"description": _UNSUPPORTED},
 }
 _IMAGE_FILE: dict[int | str, dict[str, Any]] = {
     200: {
@@ -51,7 +52,7 @@ _IMAGE_FILE: dict[int | str, dict[str, Any]] = {
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    responses=_REFUSALS,
+    responses=_UPLOAD_ANSWERS,
     openapi_extra=file_body(*_MEDIA_TYPES),
 )
 async def add_image(
@@ -74,10 +75,7 @@ async def add_image(
                 owner, entry_id, NewImage(id or uuid4(), content), _now(request)
             )
     except UnsupportedImageError:
-        raise HTTPException(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            "the file is not a JPEG, PNG, WebP or HEIC image",
-        ) from None
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, _UNSUPPORTED) from None
     except TooManyImagesError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"an entry can have at most {MAX_IMAGES_PER_ENTRY} images"

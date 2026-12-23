@@ -12,7 +12,7 @@ from assistant_database.testing import truncate
 from assistant_journal.files import LocalFolder
 from assistant_journal.image_store import ImageNotFoundError, ImageStore, NewImage
 from assistant_journal.models import Base
-from assistant_journal.store import JournalStore, NewEntry
+from assistant_journal.store import EntryNotFoundError, JournalStore, NewEntry
 
 NOW = datetime(2027, 1, 9, 6, 0, tzinfo=UTC)
 PNG = b"\x89PNG\r\n\x1a\n a screenshot"
@@ -85,3 +85,7 @@ async def test_images_belong_to_one_owner(
     image, _ = await images.add("owner", entry.id, NewImage(uuid4(), PNG), NOW)
     with pytest.raises(ImageNotFoundError):
         await images.view("someone else", entry.id, image.id)
+    with pytest.raises(ImageNotFoundError):
+        await images.remove("someone else", entry.id, image.id, NOW)
+    with pytest.raises(EntryNotFoundError):
+        await images.add("someone else", entry.id, NewImage(uuid4(), PNG), NOW)
