@@ -24,6 +24,7 @@ class NewCategory:
 class Category:
     id: UUID
     name: str
+    edited_at: datetime | None
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -33,10 +34,18 @@ class Category:
         return cls(
             id=row.id,
             name=row.name,
+            edited_at=row.edited_at,
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
         )
+
+    def matches(self, new: NewCategory) -> bool:
+        """Whether adding `new` would be a repeat of adding this category.
+
+        Its name can only tell until it is changed.
+        """
+        return self.edited_at is not None or self.name == new.name
 
 
 class CategoryIdConflictError(Exception):
@@ -66,11 +75,10 @@ class CategoryStore:
             change = await next_change(session, ChangeCounterRow, user_id)
             existing = await session.get(CategoryRow, new.id)
             if existing is not None:
-                # Its name can only tell until it is changed.
-                same = existing.edited_at is not None or existing.name == new.name
-                if existing.user_id != user_id or not same:
+                category = Category.from_row(existing)
+                if existing.user_id != user_id or not category.matches(new):
                     raise CategoryIdConflictError(new.id)
-                return Category.from_row(existing), False
+                return category, False
             await _refuse_taken_name(session, user_id, new.id, new.name)
             row = CategoryRow(
                 id=new.id, user_id=user_id, name=new.name, created_at=now, change_number=change
@@ -78,6 +86,10 @@ class CategoryStore:
             session.add(row)
             await session.flush()
             return Category.from_row(row), True
+
+    async def get(self, user_id: str, category_id: UUID) -> Category:
+        async with self._sessions() as session:
+            return Category.from_row(await _category(session, user_id, category_id))
 
     async def list(self, user_id: str) -> Sequence[Category]:
         """Categories that aren't deleted, by name."""
@@ -87,7 +99,7 @@ class CategoryStore:
     async def rename(self, user_id: str, category_id: UUID, name: str, now: datetime) -> Category:
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
-            row = await _row(session, user_id, category_id)
+            row = await _category(session, user_id, category_id)
             if row.deleted_at is not None:
                 raise CategoryDeletedError(category_id)
             if row.name != name:
@@ -101,7 +113,7 @@ class CategoryStore:
         """Mark a category as deleted. Its entries stay and are no longer shown in it."""
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
-            row = await _row(session, user_id, category_id)
+            row = await _category(session, user_id, category_id)
             if row.deleted_at is None:
                 row.deleted_at = now
                 row.change_number = change
@@ -119,7 +131,7 @@ async def _current(session: AsyncSession, user_id: str) -> Sequence[CategoryRow]
     return rows.all()
 
 
-async def _row(session: AsyncSession, user_id: str, category_id: UUID) -> CategoryRow:
+async def _category(session: AsyncSession, user_id: str, category_id: UUID) -> CategoryRow:
     row = await session.get(CategoryRow, category_id)
     if row is None or row.user_id != user_id:
         raise CategoryNotFoundError(category_id)

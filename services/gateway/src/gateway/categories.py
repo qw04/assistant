@@ -44,6 +44,7 @@ async def create_category(
         category, created = await categories.add(owner, new, _now(request))
     if not created:
         response.status_code = status.HTTP_200_OK
+    response.headers["Location"] = f"/categories/{category.id}"
     return CategoryOut.of(category)
 
 
@@ -51,6 +52,12 @@ async def create_category(
 async def list_categories(owner: Owner, categories: Categories) -> list[CategoryOut]:
     """Your categories, by name."""
     return [CategoryOut.of(category) for category in await categories.list(owner)]
+
+
+@router.get("/{category_id}")
+async def get_category(category_id: UUID, owner: Owner, categories: Categories) -> CategoryOut:
+    with _category_errors():
+        return CategoryOut.of(await categories.get(owner, category_id))
 
 
 @router.patch("/{category_id}", responses=_TAKEN)

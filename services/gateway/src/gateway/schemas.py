@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal, Self
@@ -127,12 +128,20 @@ class HistoryRecordOut(BaseModel):
         return cls(action=record.action, occurred_at=record.occurred_at, due_at=record.due_at)
 
 
+def _composed(value: str) -> str:
+    """So that an é typed as one character or as two is the same."""
+    return unicodedata.normalize("NFC", value)
+
+
 def _single_spaced(value: object) -> object:
     return " ".join(value.split()) if isinstance(value, str) else value
 
 
 CategoryName = Annotated[
-    Storable, Field(min_length=1, max_length=50), BeforeValidator(_single_spaced)
+    Storable,
+    Field(min_length=1, max_length=50),
+    AfterValidator(_composed),
+    BeforeValidator(_single_spaced),
 ]
 EntryText = Annotated[Storable, Field(min_length=1, max_length=20_000)]
 
@@ -186,7 +195,7 @@ class CategoryOut(BaseModel):
         )
 
 
-class FiledUnder(BaseModel):
+class EntryCategoryOut(BaseModel):
     """A category that an entry is in."""
 
     id: UUID
@@ -200,7 +209,7 @@ class EntryOut(BaseModel):
     )
     text: str
     text_version: int = Field(description="Starts at 1 and goes up each time the text changes")
-    categories: list[FiledUnder] = Field(description="Those it is in, by name")
+    categories: list[EntryCategoryOut] = Field(description="Those it is in, by name")
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -212,7 +221,7 @@ class EntryOut(BaseModel):
             kind=entry.kind,
             text=entry.text,
             text_version=entry.text_version,
-            categories=[FiledUnder(id=c.id, name=c.name) for c in entry.categories],
+            categories=[EntryCategoryOut(id=c.id, name=c.name) for c in entry.categories],
             created_at=entry.created_at,
             change_number=entry.change_number,
             deleted_at=entry.deleted_at,

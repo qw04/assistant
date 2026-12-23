@@ -61,6 +61,9 @@ async def test_two_categories_cant_have_the_same_name(client: httpx.AsyncClient)
     assert (await client.patch(path, json={"name": "piano"})).status_code == 409
     assert await names(client) == ["Piano", "Work"]
 
+    await add(client, "Caf\u00e9")
+    assert (await client.post("/categories", json={"name": "Cafe\u0301"})).status_code == 409
+
     recapitalised = await client.patch(f"/categories/{piano['id']}", json={"name": "piano"})
     assert recapitalised.status_code == 200
 
@@ -79,6 +82,8 @@ async def test_adding_a_category_can_be_retried(client: httpx.AsyncClient) -> No
     second = await client.post("/categories", json=body)
     assert (first.status_code, second.status_code) == (201, 200)
     assert first.json() == second.json()
+    assert first.headers["location"] == f"/categories/{body['id']}"
+    assert (await client.get(first.headers["location"])).json() == first.json()
     assert (await client.post("/categories", json=body | {"name": "Work"})).status_code == 409
 
     renamed = await client.patch(f"/categories/{body['id']}", json={"name": "Music"})
@@ -114,6 +119,16 @@ async def test_entries_are_listed_by_category(client: httpx.AsyncClient, clock: 
     assert await texts_in(client, work) == ["Concert for work", "Meeting"]
     assert await texts_in(client, piano, last_day="2027-01-10") == ["Scales"]
     assert await texts_in(client, piano, limit=1) == ["Concert for work"]
+
+
+async def test_a_quick_tasks_entry_shows_in_the_category_it_is_filed_in(
+    client: httpx.AsyncClient,
+) -> None:
+    piano = await add(client, "Piano")
+    task = (await client.post("/tasks", json={"title": "Practise scales"})).json()
+    await file(client, {"id": task["entry_id"]}, piano)
+    assert await texts_in(client, piano) == ["Practise scales"]
+    assert (await client.get("/entries")).json() == []
 
 
 async def test_renaming_a_category_shows_on_its_entries(client: httpx.AsyncClient) -> None:
@@ -164,6 +179,7 @@ async def test_only_real_categories_and_entries_can_be_filed(client: httpx.Async
 
 async def test_unknown_categories_are_not_found(client: httpx.AsyncClient) -> None:
     path = f"/categories/{uuid4()}"
+    assert (await client.get(path)).status_code == 404
     assert (await client.patch(path, json={"name": "Piano"})).status_code == 404
     assert (await client.delete(path)).status_code == 404
 

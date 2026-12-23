@@ -131,7 +131,8 @@ class JournalStore:
         """Entries that aren't deleted, newest first.
 
         `before` is the last entry of the page above, which may be deleted by now.
-        They were written from `since` up to but not at `until`.
+        They were written from `since` up to but not at `until`. Quick entries are
+        left out unless asked for, but a category shows everything filed in it.
         """
         place = tuple_(EntryRow.created_at, EntryRow.id)
         stmt = (
@@ -144,7 +145,7 @@ class JournalStore:
             stmt = stmt.where(EntryRow.created_at >= since)
         if until is not None:
             stmt = stmt.where(EntryRow.created_at < until)
-        if not include_quick:
+        if not include_quick and category_id is None:
             stmt = stmt.where(EntryRow.kind != EntryKind.QUICK)
         async with self._sessions() as session:
             if before is not None:
@@ -179,13 +180,17 @@ class JournalStore:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _editable_row(session, user_id, entry_id)
             await _check_categories(session, user_id, wanted)
-            if {category.id for category in (await _entry(session, row)).categories} != wanted:
+            filed = {category.id for category in (await _entry(session, row)).categories}
+            if filed != wanted:
                 await session.execute(
-                    delete(EntryCategoryRow).where(EntryCategoryRow.entry_id == entry_id)
+                    delete(EntryCategoryRow).where(
+                        EntryCategoryRow.entry_id == entry_id,
+                        EntryCategoryRow.category_id.in_(filed - wanted),
+                    )
                 )
                 session.add_all(
                     EntryCategoryRow(entry_id=entry_id, category_id=category_id)
-                    for category_id in wanted
+                    for category_id in wanted - filed
                 )
                 row.change_number = change
                 await session.flush()

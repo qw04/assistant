@@ -54,7 +54,7 @@ class CategoryRow(Tracked, Base):
 class EntryCategoryRow(Base):
     """An entry is in a category. A change to this counts as a change to the entry.
 
-    Rows for a deleted category stay, and are ignored.
+    Deleting a category leaves these behind, so ignore those of a deleted one.
     """
 
     __tablename__ = "entry_categories"

@@ -95,7 +95,9 @@ async def list_entries(
     settings: OwnerSettings,
     first_day: ListedDay = None,
     last_day: ListedDay = None,
-    category_id: UUID | None = None,
+    category_id: Annotated[
+        UUID | None, Query(description="Only entries in this category, quick ones included")
+    ] = None,
     include_quick: Annotated[
         bool, Query(description="Also list the one-line entries made for tasks added directly")
     ] = False,
