@@ -45,8 +45,16 @@ A name on the **Owner**'s own list that **Entries** are filed under. An entry ca
 _Avoid_: Tag, label, folder, topic. An **Activity** is for a **Task**, and a **Context** is for a **Reminder**
 
 **Action**:
-Something in an **Entry** that may need doing, kept with the sentence it comes from. It is for a **Task** or a **Quick reminder**, and waits until the **Owner** confirms it, with or without changes, or dismisses it. Only confirming makes the task or reminder. It is answered once.
+Something in an **Entry** that may need doing, kept with the sentence it comes from. It is for a **Task** or a **Quick reminder**, and waits until the **Owner** confirms it, with or without changes, or dismisses it. A **Reading** can add one without asking, unless the owner has set that every action asks first. Only a confirmed or added one has a task or reminder. Undoing takes that back and counts as dismissing it; otherwise an answer is final.
 _Avoid_: Action item, to-do
+
+**Reading**:
+Everything found in one version of an **Entry**'s text, submitted as a whole: its **Categories**, new ones to suggest, and its **Actions**. A newer one replaces only what a reading suggested and the **Owner** hasn't answered, and leaves categories the owner set alone.
+_Avoid_: Analysis, extraction, parse, scan
+
+**Suggested category**:
+A name a **Reading** proposes for the **Owner**'s list of **Categories**. It is only added if the owner accepts it, which also files the **Entry** in it.
+_Avoid_: New category (until it is accepted)
 
 **Task**:
 Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline and an importance, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled, or has **Lapsed**; only an open task can be edited or planned. One that isn't open is closed. A deleted task is only marked, and is no longer listed.

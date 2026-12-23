@@ -17,7 +17,10 @@ from assistant_journal.actions import ActionStore
 from assistant_journal.categories import CategoryStore
 from assistant_journal.files import LocalFolder
 from assistant_journal.image_store import ImageStore
+from assistant_journal.readings import ReadingStore
+from assistant_journal.settings import JournalSettingsStore
 from assistant_journal.store import JournalStore
+from assistant_journal.suggestions import CategorySuggestionStore
 from assistant_observability import configure_logging
 from assistant_planner.calendars import CalendarStore, FetchCalendar
 from assistant_planner.check_in_store import CheckInStore
@@ -36,8 +39,10 @@ from gateway import (
     journal,
     owner_settings,
     planner,
+    readings,
     reminders,
     repeating,
+    suggestions,
 )
 from gateway.settings import Settings
 
@@ -53,6 +58,7 @@ def create_app(
     engine: AsyncEngine | None = None,
     planner_clock: Callable[[], datetime] = _utc_now,
     day_planner: planner.DayPlanner | None = None,
+    entry_reader: readings.EntryReader | None = None,
     fetch_calendar: FetchCalendar = fetch_calendar,
 ) -> FastAPI:
     settings = settings or Settings.model_validate({})  # fields come from the environment
@@ -76,6 +82,9 @@ def create_app(
     app.state.categories = CategoryStore(sessions)
     app.state.images = ImageStore(sessions, LocalFolder(settings.images_folder))
     app.state.actions = ActionStore(sessions)
+    app.state.readings = ReadingStore(sessions)
+    app.state.suggestions = CategorySuggestionStore(sessions)
+    app.state.journal_settings = JournalSettingsStore(sessions)
     app.state.planner = PlannerStore(sessions)
     app.state.commitments = CommitmentStore(sessions)
     app.state.repeating = RepeatingTaskStore(sessions)
@@ -84,12 +93,15 @@ def create_app(
     app.state.calendars = CalendarStore(sessions, fetch_calendar)
     app.state.planner_clock = planner_clock
     app.state.day_planner = day_planner
+    app.state.entry_reader = entry_reader
     for module in (
         reminders,
         journal,
         categories,
         images,
         actions,
+        readings,
+        suggestions,
         planner,
         repeating,
         commitments,

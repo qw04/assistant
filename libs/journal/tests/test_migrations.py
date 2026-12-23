@@ -31,3 +31,35 @@ async def test_existing_entries_of_quick_tasks_are_told_apart(engine: AsyncEngin
     async with engine.connect() as conn:
         rows = await conn.execute(text("SELECT id, kind, text_version FROM journal.entries"))
         assert {tuple(row) for row in rows} == {(quick, "quick", 1), (written, "written", 1)}
+
+
+async def test_categories_set_before_readings_existed_are_the_owners(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP SCHEMA journal CASCADE"))
+    await upgrade(engine, "assistant_journal", "0005")
+    filed, unfiled, category = uuid4(), uuid4(), uuid4()
+    async with engine.begin() as conn:
+        for entry_id in (filed, unfiled):
+            await conn.execute(
+                text(
+                    "INSERT INTO journal.entries"
+                    " (id, user_id, kind, text, text_version, created_at, change_number)"
+                    " VALUES (:id, 'owner', 'written', 'Practise scales', 1, now(), 1)"
+                ),
+                {"id": entry_id},
+            )
+        await conn.execute(
+            text(
+                "INSERT INTO journal.categories (id, user_id, name, created_at, change_number)"
+                " VALUES (:id, 'owner', 'Piano', now(), 1)"
+            ),
+            {"id": category},
+        )
+        await conn.execute(
+            text("INSERT INTO journal.entry_categories VALUES (:entry, :category)"),
+            {"entry": filed, "category": category},
+        )
+    await upgrade(engine, "assistant_journal")
+    async with engine.connect() as conn:
+        rows = await conn.execute(text("SELECT id, filed_by_owner FROM journal.entries"))
+        assert {tuple(row) for row in rows} == {(filed, True), (unfiled, False)}

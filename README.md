@@ -88,7 +88,7 @@ curl -X POST "localhost:8000/entries/<entry id>/images?id=$(uuidgen)" \
 
 The entry lists its `images`. `GET /entries/{id}/images/{image_id}` gives the image, and `DELETE` on the same address removes it and its file for good. Deleting an entry stops its images being served but keeps their files, as it keeps the text. The files are in `IMAGES_FOLDER`, `data/images` unless you set it, or a volume of their own under `just up`.
 
-An entry can hold actions: things in it that may need doing. Nothing finds them yet, so add one with `POST /entries/{id}/actions`: the sentence it comes from, word for word, and the task or quick reminder it could become. `GET /actions` lists the ones waiting for your answer:
+An entry can hold actions: things in it that may need doing. Add one by hand with `POST /entries/{id}/actions`: the sentence it comes from, word for word, and the task or quick reminder it could become. `GET /actions` lists the ones waiting for your answer:
 
 ```sh
 curl -X POST localhost:8000/entries/<id>/actions \
@@ -96,7 +96,17 @@ curl -X POST localhost:8000/entries/<id>/actions \
   -d '{"sentence": "The tuner opens at nine.", "details": {"kind": "reminder", "title": "Ring the tuner", "due_at": "2027-01-11T09:00:00Z"}}'
 ```
 
-`POST /actions/{id}/confirm` makes the task or reminder, linked to the entry; send `details` to change them first. `POST /actions/{id}/dismiss` turns it down. Either can be repeated safely, but not changed afterwards. A reminder you make yourself can name an entry too, with `entry_id`.
+`POST /actions/{id}/confirm` makes the task or reminder, linked to the entry; send `details` to change them first. `POST /actions/{id}/dismiss` turns it down. Either can be repeated safely. `POST /actions/{id}/undo` takes back a confirmed one: its task is deleted or its reminder cancelled, and it counts as dismissed. A reminder you make yourself can name an entry too, with `entry_id`.
+
+`PUT /entries/{id}/reading` takes everything found in an entry at once: its categories, new ones to suggest, and its actions, each of which is added now or asks first. `GET /entries/{id}/reading/inputs` gives everything needed to make one:
+
+```sh
+curl -X PUT localhost:8000/entries/<id>/reading \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"text_version": 1, "category_ids": [], "new_categories": ["Piano"], "actions": [{"sentence": "The tuner opens at nine.", "details": {"kind": "reminder", "title": "Ring the tuner", "due_at": "2027-01-11T09:00:00Z"}, "add_now": false}]}'
+```
+
+A reading that breaks a rule, or is of older text, is refused with every problem listed. Reading again replaces only what you haven't answered. `GET /category-suggestions` lists the new categories to `/accept` or `/dismiss`. `PATCH /settings/journal` with `{"always_ask": true}` makes every action ask first. `POST /entries/{id}/read` is the slot for code that reads the entry; none exists yet, so it answers 503 (ADR 0012).
 
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
 
@@ -124,11 +134,11 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, categories and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
+| `services/gateway` | HTTP API: auth, reminders, journal entries, their readings, categories and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
-| `libs/journal` | The journal domain: entries, their images, categories and possible actions |
+| `libs/journal` | The journal domain: entries, their images, categories and possible actions, and the checks on a reading |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |

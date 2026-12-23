@@ -6,10 +6,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+from assistant_journal.settings import JournalSettingsStore
 from assistant_planner.rules import InvalidRulesError
 from assistant_planner.settings_store import SettingsStore
 from gateway.auth import Owner
-from gateway.schemas import SettingsEditIn, SettingsOut
+from gateway.schemas import JournalSettingsIn, JournalSettingsOut, SettingsEditIn, SettingsOut
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -19,7 +20,13 @@ def _owner_settings(request: Request) -> SettingsStore:
     return store
 
 
+def _journal_settings(request: Request) -> JournalSettingsStore:
+    store: JournalSettingsStore = request.app.state.journal_settings
+    return store
+
+
 OwnerSettings = Annotated[SettingsStore, Depends(_owner_settings)]
+JournalSettings = Annotated[JournalSettingsStore, Depends(_journal_settings)]
 _REFUSED: dict[int | str, dict[str, Any]] = {
     422: {"description": "A value is wrong, or they don't make sense together. Nothing is saved"}
 }
@@ -60,3 +67,17 @@ async def change_settings(
             [{"type": "settings", "loc": ["body"], "msg": str(exc)}],
         ) from None
     return SettingsOut.of(changed)
+
+
+@router.get("/journal")
+async def get_journal_settings(owner: Owner, settings: JournalSettings) -> JournalSettingsOut:
+    """Whether actions found in your journal always ask before they are added."""
+    return JournalSettingsOut.of(await settings.get(owner))
+
+
+@router.patch("/journal")
+async def change_journal_settings(
+    body: JournalSettingsIn, owner: Owner, settings: JournalSettings
+) -> JournalSettingsOut:
+    """Change it for readings from now on. Actions already added stay."""
+    return JournalSettingsOut.of(await settings.change(owner, always_ask=body.always_ask))
