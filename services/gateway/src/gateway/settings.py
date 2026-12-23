@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
@@ -13,4 +14,6 @@ class Settings(BaseSettings):
     api_token: SecretStr
     # Single-user for now (ADR 0004): every request acts as this user.
     owner_user_id: str = "me"
+    # Where images added to entries are kept, until S3 when the assistant is hosted.
+    images_folder: Path = Path("data/images")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

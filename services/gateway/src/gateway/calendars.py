@@ -19,6 +19,7 @@ from assistant_planner.calendars import (
 )
 from gateway.auth import Owner
 from gateway.schemas import CalendarLinkIn, CalendarName, CalendarOut
+from gateway.uploads import file_body, read_upload
 
 router = APIRouter(prefix="/calendars", tags=["calendars"])
 
@@ -29,24 +30,11 @@ def _calendars(request: Request) -> CalendarStore:
 
 
 async def _uploaded(request: Request) -> bytes:
-    """The request's body, given up on as soon as it is too big."""
-    content = bytearray()
-    async for chunk in request.stream():
-        content += chunk
-        if len(content) > MAX_CALENDAR_BYTES:
-            raise HTTPException(
-                status.HTTP_413_CONTENT_TOO_LARGE, "the calendar is too big to import"
-            )
-    return bytes(content)
+    return await read_upload(request, MAX_CALENDAR_BYTES, "the calendar is too big to import")
 
 
 Calendars = Annotated[CalendarStore, Depends(_calendars)]
-_FILE_BODY: dict[str, Any] = {
-    "requestBody": {
-        "required": True,
-        "content": {"text/calendar": {"schema": {"type": "string", "format": "binary"}}},
-    }
-}
+_FILE_BODY = file_body("text/calendar")
 _REPEAT: dict[int | str, dict[str, Any]] = {
     200: {"description": "This calendar was imported before; nothing is added"}
 }
