@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
 from assistant_journal.categories import NewCategory, current_categories, insert_category
-from assistant_journal.lifecycle import SuggestionStatus, answer_suggestion
+from assistant_journal.lifecycle import SuggestionStatus, settle_suggestion
 from assistant_journal.models import CategorySuggestionRow, ChangeCounterRow, EntryRow
-from assistant_journal.store import editable_row, entry_of, set_categories
+from assistant_journal.store import editable_row, entry_of, file_as_owner
 
 
 @dataclass(frozen=True)
@@ -66,15 +66,13 @@ class CategorySuggestionStore:
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _row(session, user_id, suggestion_id)
-            before = row.status
-            row.status = answer_suggestion(before, SuggestionStatus.ACCEPTED)
-            if row.status is not before:
+            accepted = settle_suggestion(row.status, SuggestionStatus.ACCEPTED)
+            if row.status is not accepted:
                 entry = await editable_row(session, user_id, row.entry_id)
-                row.category_id = await _category_named(session, user_id, row.name, now, change)
+                category_id = await _category_named(session, user_id, row.name, now, change)
                 filed = {category.id for category in (await entry_of(session, entry)).categories}
-                await set_categories(session, entry, filed | {row.category_id}, change)
-                entry.filed_by_owner = True
-                entry.change_number = change
+                await file_as_owner(session, entry, filed | {category_id}, change)
+                row.status, row.category_id = accepted, category_id
                 row.change_number = change
             return CategorySuggestion.from_row(row)
 
@@ -83,7 +81,7 @@ class CategorySuggestionStore:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _row(session, user_id, suggestion_id)
             before = row.status
-            row.status = answer_suggestion(before, SuggestionStatus.DISMISSED)
+            row.status = settle_suggestion(before, SuggestionStatus.DISMISSED)
             if row.status is not before:
                 row.change_number = change
             return CategorySuggestion.from_row(row)

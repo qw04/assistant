@@ -14,7 +14,13 @@ from gateway.journal import entry_errors
 from gateway.owner_settings import JournalSettings, OwnerSettings
 from gateway.planner import Planner
 from gateway.reminders import Store as Reminders
-from gateway.schemas import CategoryOut, EntryFindingsOut, ReadingIn, ReadingInputsOut
+from gateway.schemas import (
+    CategoryOut,
+    EntryFindingsOut,
+    ReadingIn,
+    ReadingInputsOut,
+    SavedReadingOut,
+)
 from gateway.slots import ask, refused
 
 router = APIRouter(prefix="/entries/{entry_id}", tags=["journal"])
@@ -74,12 +80,12 @@ async def submit_reading(
     planner: Planner,
     reminders: Reminders,
     request: Request,
-) -> EntryFindingsOut:
+) -> SavedReadingOut:
     """Save a whole reading of an entry: its categories, new ones to suggest, and its actions.
 
     It replaces the suggestions you haven't answered. Your answers, the actions you added
-    by hand and the categories you set stay. A sentence with an action you answered, or
-    that was added without asking, gets no new ones, however they are worded.
+    by hand and the categories you set stay. A sentence with one of those actions, or
+    one added without asking, gets no new ones, however they are worded: `left_out` lists them.
     An action with `add_now` gets its task or reminder at once, unless you set that every
     action asks first; `/actions/{id}/undo` takes it back. Sending the same reading again
     changes nothing, and finishes one that was cut short.
@@ -87,7 +93,7 @@ async def submit_reading(
     clock: Callable[[], datetime] = request.app.state.planner_clock
     try:
         with entry_errors():
-            findings = await readings.submit(owner, entry_id, body.to_reading(), clock())
+            saved = await readings.submit(owner, entry_id, body.to_reading(), clock())
     except StaleReadingError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
     except ReadingRefusedError as exc:
@@ -97,9 +103,10 @@ async def submit_reading(
     with action_errors():
         finished = [
             await finish_confirming(owner, action, actions, planner, reminders)
-            for action in findings.actions
+            for action in saved.findings.actions
         ]
-    return EntryFindingsOut.of(replace(findings, actions=finished))
+    findings = EntryFindingsOut.of(replace(saved.findings, actions=finished))
+    return SavedReadingOut(**dict(findings), left_out=list(saved.left_out))
 
 
 @router.post(
@@ -121,7 +128,7 @@ async def read_entry(
     settings: OwnerSettings,
     journal_settings: JournalSettings,
     request: Request,
-) -> EntryFindingsOut:
+) -> SavedReadingOut:
     """Have the plugged-in entry reader read an entry, and submit what it returns.
 
     Nothing is plugged in yet (ADR 0012), so this answers 503. A returned reading

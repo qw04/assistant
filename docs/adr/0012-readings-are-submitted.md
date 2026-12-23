@@ -11,7 +11,7 @@ The checks do not trust the caller, plugged in or not. A reading says which vers
 Reading again must not undo what the owner did, although a model may word the same thing differently each time:
 
 - Only suggestions that a reading made and the owner hasn't answered are replaced. Actions added by hand stay.
-- A sentence is settled once an action of it was answered, or added without asking. A later reading adds nothing for that sentence, and its other actions go on waiting. Sentences are compared without capitals, spacing or the punctuation around them.
+- A sentence is settled once an action of it was answered, added without asking, or added by hand. A later reading adds nothing for that sentence, and the answer lists the actions it left out. The sentence's other actions go on waiting. Two quotes are of the same sentence if they share a word of the text, whatever their capitals, spacing and punctuation, because a model may quote more or less of it.
 - Once the owner sets an entry's categories, or accepts a suggested one, readings leave its categories as they are.
 
 Each action says whether to add it now or ask first. One added now goes through the same steps as one the owner confirms, and any confirmed action can be undone, which counts as dismissing it. The setting `always_ask` makes every action wait. It is kept in the `journal` schema, so it is read in the transaction that saves the reading.
@@ -24,7 +24,7 @@ Each action says whether to add it now or ask first. One added now goes through 
 
 ## Consequences
 
-- A new action in a settled sentence isn't found until the sentence changes. Editing its words also lets a dismissed action be suggested again.
+- A new action in a settled sentence isn't found until the sentence changes. Rewriting it also lets a dismissed action be suggested again.
 - A category suggestion is dismissed for its entry only: another entry can suggest the same name.
 - An action's task or reminder is made after the reading is saved, because it is in another schema. If that is cut short, sending the same reading again, or confirming the action, finishes it.
 - Still open: the model, its provider, where it runs, what it is told, when reading happens, and how it is judged whether an action is added now or asks first. Nothing calls the slot on a timer.

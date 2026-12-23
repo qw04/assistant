@@ -462,6 +462,13 @@ class EntryFindingsOut(BaseModel):
         )
 
 
+class SavedReadingOut(EntryFindingsOut):
+    left_out: list[int] = Field(
+        description="The places in `actions` of those not saved, because their sentence has an "
+        "action you answered or added by hand, or one added without asking"
+    )
+
+
 class ReadingInputsOut(EntryFindingsOut):
     """Everything needed to read one entry."""
 

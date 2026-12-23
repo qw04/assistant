@@ -128,6 +128,7 @@ class ActionRow(Tracked, Base):
     __tablename__ = "actions"
     __table_args__ = (
         CheckConstraint("(kind = 'reminder') = (due_at IS NOT NULL)", name="ck_actions_due_at"),
+        CheckConstraint("from_reading OR NOT added_without_asking", name="ck_actions_added"),
         Index("ix_actions_user_change_number", "user_id", "change_number"),
         Index("ix_actions_entry_id", "entry_id"),
     )
@@ -158,6 +159,10 @@ class CategorySuggestionRow(Tracked, Base):
 
     __tablename__ = "category_suggestions"
     __table_args__ = (
+        CheckConstraint(
+            "(status = 'accepted') = (category_id IS NOT NULL)",
+            name="ck_category_suggestions_accepted",
+        ),
         Index("ix_category_suggestions_user_change_number", "user_id", "change_number"),
         Index("ix_category_suggestions_entry_id", "entry_id"),
     )

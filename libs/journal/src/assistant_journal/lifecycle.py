@@ -2,7 +2,7 @@
 
 An action:
 
-    waiting --confirm--> confirming --finish--> confirmed   (terminal)
+    waiting --confirm--> confirming --finish--> confirmed
     waiting --dismiss--> dismissed                          (terminal)
     waiting --replace--> replaced                           (terminal)
     confirmed --undo--> undoing --finish undo--> dismissed
@@ -17,7 +17,7 @@ changes nothing.
 A new category that a reading suggests is the owner's to accept, dismiss or leave
 until it is replaced. All of it is in one schema, so nothing can be cut short.
 
-The model in docs/models/journal-action/ checks these rules with two devices
+The model in docs/models/journal-action/ checks the rules for actions with two devices
 answering at once and crashing at any step.
 """
 
@@ -97,11 +97,17 @@ def replace(status: ActionStatus) -> ActionStatus:
     return ActionStatus.REPLACED
 
 
-def answer_suggestion(
-    status: SuggestionStatus,
-    answer: Literal[SuggestionStatus.ACCEPTED, SuggestionStatus.DISMISSED],
-) -> SuggestionStatus:
-    if status not in (SuggestionStatus.WAITING, answer):
-        step = "accept" if answer is SuggestionStatus.ACCEPTED else "dismiss"
-        raise InvalidSuggestionStepError(step, status)
-    return answer
+type Settled = Literal[
+    SuggestionStatus.ACCEPTED, SuggestionStatus.DISMISSED, SuggestionStatus.REPLACED
+]
+_SETTLING: dict[SuggestionStatus, str] = {
+    SuggestionStatus.ACCEPTED: "accept",
+    SuggestionStatus.DISMISSED: "dismiss",
+    SuggestionStatus.REPLACED: "replace",
+}
+
+
+def settle_suggestion(status: SuggestionStatus, to: Settled) -> SuggestionStatus:
+    if status not in (SuggestionStatus.WAITING, to):
+        raise InvalidSuggestionStepError(_SETTLING[to], status)
+    return to

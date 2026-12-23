@@ -22,7 +22,10 @@ def _suggestions(request: Request) -> CategorySuggestionStore:
 
 Suggestions = Annotated[CategorySuggestionStore, Depends(_suggestions)]
 _ANSWERED: dict[int | str, dict[str, Any]] = {
-    409: {"description": "You answered it differently, it was replaced, or its entry is deleted"}
+    409: {"description": "You answered it differently, or it was replaced"}
+}
+_NOT_ACCEPTABLE: dict[int | str, dict[str, Any]] = {
+    409: {"description": "You dismissed it, it was replaced, or its entry is deleted"}
 }
 
 
@@ -34,7 +37,7 @@ async def list_category_suggestions(
     return [CategorySuggestionOut.of(s) for s in await suggestions.waiting(owner)]
 
 
-@router.post("/{suggestion_id}/accept", responses=_ANSWERED)
+@router.post("/{suggestion_id}/accept", responses=_NOT_ACCEPTABLE)
 async def accept_category_suggestion(
     suggestion_id: UUID, owner: Owner, suggestions: Suggestions, request: Request
 ) -> CategorySuggestionOut:

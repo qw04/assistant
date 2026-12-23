@@ -54,7 +54,7 @@ _Avoid_: Analysis, extraction, parse, scan
 
 **Suggested category**:
 A name a **Reading** proposes for the **Owner**'s list of **Categories**. It is only added if the owner accepts it, which also files the **Entry** in it.
-_Avoid_: New category (until it is accepted)
+_Avoid_: Proposed category
 
 **Task**:
 Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline and an importance, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled, or has **Lapsed**; only an open task can be edited or planned. One that isn't open is closed. A deleted task is only marked, and is no longer listed.

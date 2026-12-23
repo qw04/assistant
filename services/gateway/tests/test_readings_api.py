@@ -439,6 +439,7 @@ async def test_reading_again_replaces_only_unanswered_suggestions(
         ("Yes", "accepted"),
         ("Perhaps", "waiting"),
     ]
+    assert second["left_out"] == [0, 1, 2]
     assert await made(client) == ["Confirmed."]
 
     # An old view can't answer what was replaced.
@@ -465,6 +466,36 @@ async def test_a_dismissed_action_stays_dismissed_however_its_sentence_is_quoted
         saved = await read(client, entry_id, reading(again, text_version=2))
         assert [a["status"] for a in saved["actions"]] == ["dismissed"]
     assert await made(client) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        ("Call the tuner and buy milk.", "Call the tuner"),
+        ("Call the tuner", "Call the tuner and buy milk."),
+        ("Call the tuner and", "tuner and buy milk"),
+        ("“Call the tuner", "Call the tuner"),
+    ],
+)
+async def test_an_undone_action_stays_undone_when_more_or_less_is_quoted(
+    client: httpx.AsyncClient, first: str, then: str
+) -> None:
+    text = "“Call the tuner and buy milk.” Then rest."
+    entry_id = (await client.post("/entries", json={"text": text})).json()["id"]
+    body = reading(PRACTISE | NOW | {"sentence": first})
+    [action] = (await read(client, entry_id, body))["actions"]
+    await answer(client, action, "undo")
+    rest = PRACTISE | {"sentence": "Then rest."}
+    again = await read(client, entry_id, reading(PRACTISE | NOW | {"sentence": then}, rest))
+    assert [a["status"] for a in again["actions"]] == ["dismissed", "waiting"]
+    assert await made(client) == []
+
+
+async def test_a_sentence_cut_in_the_middle_of_a_word_is_refused(
+    client: httpx.AsyncClient, entry_id: str
+) -> None:
+    refused = await submit(client, entry_id, reading(RING | {"sentence": "The tuner op"}))
+    assert refused.json()["detail"][0]["msg"] == "is not in the entry's text"
 
 
 async def test_answering_one_action_of_a_sentence_leaves_its_others_waiting(
@@ -534,15 +565,35 @@ async def test_a_reading_cut_short_is_finished_by_sending_it_again(
     found: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    body = reading(found | NOW, new_categories=["Lessons"])
     with monkeypatch.context() as patch:
         patch.setattr("assistant_journal.actions.ActionStore.finish", crash)
         with pytest.raises(RuntimeError, match="crashed"):
-            await submit(client, entry_id, reading(found | NOW))
+            await submit(client, entry_id, body)
     [unfinished] = await fetch(client, "/actions")
     assert unfinished["status"] == "confirming"
-    [action] = (await read(client, entry_id, reading(found | NOW)))["actions"]
+    # The category was added by hand meanwhile, which is no reason to refuse a repeat.
+    await add_category(client, "Lessons")
+    [action] = (await read(client, entry_id, body))["actions"]
     assert (action["id"], action["status"]) == (unfinished["id"], "confirmed")
     assert await made(client) == [found["details"]["title"]]
+
+
+@EITHER
+async def test_one_cut_short_while_it_was_added_can_be_undone(
+    client: httpx.AsyncClient,
+    entry_id: str,
+    found: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(PlannerStore, "add_task", crash)
+        patch.setattr(ReminderStore, "make", crash)
+        with pytest.raises(RuntimeError, match="crashed"):
+            await submit(client, entry_id, reading(found | NOW))
+    [unfinished] = await fetch(client, "/actions")
+    assert (await answer(client, unfinished, "undo")).json()["status"] == "dismissed"
+    assert await made(client) == []
 
 
 async def test_the_same_reading_sent_twice_at_once_makes_one_of_each(

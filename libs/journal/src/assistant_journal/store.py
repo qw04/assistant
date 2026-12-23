@@ -190,10 +190,7 @@ class JournalStore:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await editable_row(session, user_id, entry_id)
             await _check_categories(session, user_id, wanted)
-            await set_categories(session, row, wanted, change)
-            if not row.filed_by_owner:
-                row.filed_by_owner = True
-                row.change_number = change
+            await file_as_owner(session, row, wanted, change)
             return await entry_of(session, row)
 
     async def delete(self, user_id: str, entry_id: UUID, now: datetime) -> Entry:
@@ -226,6 +223,16 @@ async def editable_row(session: AsyncSession, user_id: str, entry_id: UUID) -> E
 async def entry_of(session: AsyncSession, row: EntryRow) -> Entry:
     [entry] = await _entries(session, [row])
     return entry
+
+
+async def file_as_owner(
+    session: AsyncSession, row: EntryRow, wanted: Set[UUID], change: int
+) -> None:
+    """Set the categories because the owner said so, which readings then leave alone."""
+    await set_categories(session, row, wanted, change)
+    if not row.filed_by_owner:
+        row.filed_by_owner = True
+        row.change_number = change
 
 
 async def set_categories(

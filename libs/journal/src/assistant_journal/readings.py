@@ -3,8 +3,8 @@
 What makes a reading is left open (ADR 0012), so nothing here trusts it.
 """
 
-import string
-from collections.abc import Collection, Mapping, Sequence
+import unicodedata
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -65,6 +65,14 @@ class EntryFindings:
     suggestions: Sequence[CategorySuggestion]
 
 
+@dataclass(frozen=True)
+class SavedReading:
+    """`left_out` are the indexes of its actions in sentences that were settled before."""
+
+    findings: EntryFindings
+    left_out: Sequence[int]
+
+
 class StaleReadingError(Exception):
     def __init__(self, read: int, current: int) -> None:
         super().__init__(
@@ -80,18 +88,33 @@ class ReadingRefusedError(Exception):
         self.problems = problems
 
 
-def same_sentence(sentence: str) -> str:
-    """What a sentence is compared by, so that quoting it a little differently is no change."""
-    return " ".join(sentence.split()).strip(string.punctuation + " ").casefold()
+def _words(text: str) -> tuple[str, ...]:
+    """The words of a text, without the capitals, spacing and punctuation."""
+    spaced = "".join(" " if unicodedata.category(c).startswith("P") else c for c in text)
+    return tuple(spaced.casefold().split())
+
+
+def places(sentence: str, text: str) -> frozenset[int]:
+    """Which words of `text` the sentence covers, wherever it is in there.
+
+    Two quotes that share a word are about the same sentence, although one may be longer.
+    """
+    quoted, words = _words(sentence), _words(text)
+    return frozenset(
+        place
+        for start in range(len(words) - len(quoted) + 1)
+        if words[start : start + len(quoted)] == quoted
+        for place in range(start, start + len(quoted))
+    )
 
 
 def check(
-    reading: Reading, text: str, categories: Mapping[UUID, str], answered: Collection[str]
+    reading: Reading, text: str, categories: Mapping[UUID, str], suggested: Collection[str]
 ) -> list[Problem]:
     """Everything wrong with a reading of `text`.
 
-    `categories` are the names on the owner's list, and `answered` the new ones suggested
-    for this entry before that they accepted or dismissed.
+    `categories` are the names on the owner's list, and `suggested` the new ones suggested
+    for this entry before, which a repeat may have although they are on the list by now.
     """
     problems = [
         Problem(("category_ids", index), "is not one of your categories")
@@ -99,7 +122,7 @@ def check(
         if category_id not in categories
     ]
     listed = {name.casefold(): name for name in categories.values()}
-    known = {name.casefold() for name in answered}
+    known = {name.casefold() for name in suggested}
     names = set[str]()
     for index, name in enumerate(reading.new_categories):
         key = name.casefold()
@@ -111,11 +134,11 @@ def check(
                 Problem(("new_categories", index), f"{message}, so send its id in category_ids")
             )
         names.add(key)
-    found = set[tuple[str, ActionDetails]]()
+    found = set[tuple[tuple[str, ...], ActionDetails]]()
     for index, action in enumerate(reading.actions):
-        if action.sentence not in text:
+        if action.sentence not in text or not places(action.sentence, text):  # half a word
             problems.append(Problem(("actions", index, "sentence"), "is not in the entry's text"))
-        identity = (same_sentence(action.sentence), action.details)
+        identity = (_words(action.sentence), action.details)
         if identity in found:
             problems.append(Problem(("actions", index), "is there twice"))
         found.add(identity)
@@ -133,7 +156,7 @@ class ReadingStore:
 
     async def submit(
         self, user_id: str, entry_id: UUID, reading: Reading, now: datetime
-    ) -> EntryFindings:
+    ) -> SavedReading:
         """Save a whole reading if it passes every check, or else none of it.
 
         Make the task or reminder of each action that comes back as `confirming`, and
@@ -146,17 +169,17 @@ class ReadingStore:
                 raise StaleReadingError(reading.text_version, entry.text_version)
             categories = {c.id: c.name for c in await current_categories(session, user_id)}
             suggestions = await _suggestions(session, entry_id)
-            answered = [s.name for s in suggestions if s.status is not SuggestionStatus.WAITING]
-            if problems := check(reading, entry.text, categories, answered):
+            suggested = [suggestion.name for suggestion in suggestions]
+            if problems := check(reading, entry.text, categories, suggested):
                 raise ReadingRefusedError(problems)
             if not entry.filed_by_owner:
                 await set_categories(session, entry, set(reading.category_ids), change)
             _suggest(session, entry, suggestions, reading.new_categories, now, change)
             always_ask = (await current_settings(session, user_id)).always_ask
             actions = await _actions(session, entry_id)
-            _keep(session, entry, actions, reading.actions, always_ask, now, change)
+            left_out = _keep(session, entry, actions, reading.actions, always_ask, now, change)
             await session.flush()
-            return await _findings(session, entry)
+            return SavedReading(await _findings(session, entry), left_out)
 
 
 def _suggest(
@@ -172,7 +195,7 @@ def _suggest(
     for row in before:
         still_wanted = wanted.pop(row.name.casefold(), None) is not None
         if row.status is SuggestionStatus.WAITING and not still_wanted:
-            row.status = SuggestionStatus.REPLACED
+            row.status = lifecycle.settle_suggestion(row.status, SuggestionStatus.REPLACED)
             row.change_number = change
     session.add_all(
         CategorySuggestionRow(
@@ -196,22 +219,27 @@ def _keep(
     always_ask: bool,
     now: datetime,
     change: int,
-) -> None:
+) -> list[int]:
     """Make `found` the actions that wait or are added, and replace the others that wait.
 
-    A sentence is settled once the owner answered, or added, an action of it. Then nothing
-    new is added for it, because the same action may be worded differently this time,
-    and its other actions go on waiting.
+    A sentence is settled once an action of it was answered, added without asking, or
+    added by hand. Then nothing new is added for it, because the same action may be
+    worded differently this time, and its other actions go on waiting.
+    Returns the indexes of those left out for that reason.
     """
     replaceable = [r for r in before if r.from_reading and r.status is ActionStatus.WAITING]
-    settled = {same_sentence(row.sentence) for row in before if row not in replaceable}
-    waiting = {(same_sentence(row.sentence), details_of(row)): row for row in replaceable}
-    mentioned = {same_sentence(action.sentence) for action in found}
-    for action in found:
-        sentence = same_sentence(action.sentence)
-        if sentence in settled:
+    settled = _covered((r.sentence for r in before if r not in replaceable), entry.text)
+    mentioned = _covered((action.sentence for action in found), entry.text)
+    waiting = {(_words(row.sentence), details_of(row)): row for row in replaceable}
+    known = {(_words(row.sentence), details_of(row)) for row in before}
+    left_out = []
+    for index, action in enumerate(found):
+        identity = (_words(action.sentence), action.details)
+        if places(action.sentence, entry.text) & settled:
+            if identity not in known:
+                left_out.append(index)
             continue
-        row = waiting.pop((sentence, action.details), None)
+        row = waiting.pop(identity, None)
         if row is None:
             row = ActionRow(
                 id=uuid7(),  # in the order they were found
@@ -230,10 +258,16 @@ def _keep(
             row.status = lifecycle.confirm(row.status)
             row.added_without_asking = True
             row.change_number = change
-    for (sentence, _), row in waiting.items():
-        if sentence not in settled or sentence not in mentioned:
+    for row in waiting.values():
+        covered = places(row.sentence, entry.text)
+        if not (covered & settled and covered & mentioned):
             row.status = lifecycle.replace(row.status)
             row.change_number = change
+    return left_out
+
+
+def _covered(sentences: Iterable[str], text: str) -> frozenset[int]:
+    return frozenset[int]().union(*(places(sentence, text) for sentence in sentences))
 
 
 async def _findings(session: AsyncSession, entry: EntryRow) -> EntryFindings:

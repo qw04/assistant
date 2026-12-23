@@ -38,6 +38,12 @@ def upgrade() -> None:
             schema="journal",
         )
         op.alter_column(table, column, server_default=None, schema="journal")
+    op.create_check_constraint(
+        "ck_actions_added",
+        "actions",
+        "from_reading OR NOT added_without_asking",
+        schema="journal",
+    )
     op.execute(
         "UPDATE journal.entries SET filed_by_owner = true"
         " WHERE id IN (SELECT entry_id FROM journal.entry_categories)"
@@ -66,6 +72,10 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("change_number", sa.BigInteger(), nullable=False),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.CheckConstraint(
+            "(status = 'accepted') = (category_id IS NOT NULL)",
+            name="ck_category_suggestions_accepted",
+        ),
         schema="journal",
     )
     op.create_index(
@@ -89,6 +99,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("settings", schema="journal")
     op.drop_table("category_suggestions", schema="journal")
+    op.drop_constraint("ck_actions_added", "actions", schema="journal", type_="check")
     op.drop_column("actions", "added_without_asking", schema="journal")
     op.drop_column("actions", "from_reading", schema="journal")
     op.drop_column("entries", "filed_by_owner", schema="journal")

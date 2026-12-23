@@ -1,7 +1,6 @@
 """Lifecycle rules, as checked in docs/models/journal-action/Action.tla."""
 
 from collections.abc import Callable
-from typing import Literal
 
 import pytest
 
@@ -9,19 +8,21 @@ from assistant_journal.lifecycle import (
     ActionStatus,
     InvalidActionStepError,
     InvalidSuggestionStepError,
+    Settled,
     SuggestionStatus,
-    answer_suggestion,
     confirm,
     dismiss,
     finish,
     finish_undo,
     replace,
+    settle_suggestion,
     undo,
 )
 
 Step = Callable[[ActionStatus], ActionStatus]
 
 
+S = SuggestionStatus
 W, C, D = ActionStatus.WAITING, ActionStatus.CONFIRMED, ActionStatus.DISMISSED
 CONFIRMING, UNDOING = ActionStatus.CONFIRMING, ActionStatus.UNDOING
 ALLOWED: dict[Step, dict[ActionStatus, ActionStatus]] = {
@@ -45,14 +46,14 @@ def test_an_action_takes_only_the_allowed_steps(step: Step, status: ActionStatus
             step(status)
 
 
-@pytest.mark.parametrize("answer", [SuggestionStatus.ACCEPTED, SuggestionStatus.DISMISSED])
+@pytest.mark.parametrize("answer", [S.ACCEPTED, S.DISMISSED, S.REPLACED])
 @pytest.mark.parametrize("status", SuggestionStatus)
-def test_a_suggested_category_is_answered_once(
-    answer: Literal[SuggestionStatus.ACCEPTED, SuggestionStatus.DISMISSED],
+def test_a_suggested_category_is_settled_once(
+    answer: Settled,
     status: SuggestionStatus,
 ) -> None:
     if status in (SuggestionStatus.WAITING, answer):
-        assert answer_suggestion(status, answer) is answer
+        assert settle_suggestion(status, answer) is answer
     else:
         with pytest.raises(InvalidSuggestionStepError):
-            answer_suggestion(status, answer)
+            settle_suggestion(status, answer)

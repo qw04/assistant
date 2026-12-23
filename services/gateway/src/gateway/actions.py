@@ -37,7 +37,10 @@ def _actions(request: Request) -> ActionStore:
 
 Actions = Annotated[ActionStore, Depends(_actions)]
 _ANSWERED: dict[int | str, dict[str, Any]] = {
-    409: {"description": "You already answered it differently, or its entry is deleted"}
+    409: {"description": "You answered it differently, it was replaced, or its entry is deleted"}
+}
+_NOT_CONFIRMED: dict[int | str, dict[str, Any]] = {
+    409: {"description": "It waits for your answer or was replaced, so there is nothing to undo"}
 }
 
 
@@ -117,7 +120,7 @@ async def dismiss_action(action_id: UUID, owner: Owner, actions: Actions) -> Act
         return ActionOut.of(await actions.dismiss(owner, action_id))
 
 
-@router.post("/actions/{action_id}/undo", responses=_ANSWERED)
+@router.post("/actions/{action_id}/undo", responses=_NOT_CONFIRMED)
 async def undo_action(
     action_id: UUID,
     owner: Owner,
@@ -132,6 +135,9 @@ async def undo_action(
     """
     clock: Callable[[], datetime] = request.app.state.planner_clock
     with action_errors():
+        # One cut short is made first: only then can no slow retry make it after the undo.
+        action = await actions.get(owner, action_id)
+        await finish_confirming(owner, action, actions, planner, reminders)
         action = await actions.undo(owner, action_id)
         if action.status is ActionStatus.UNDOING:
             await _remove(owner, action, planner, reminders, clock())

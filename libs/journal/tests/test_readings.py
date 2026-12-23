@@ -19,6 +19,7 @@ from assistant_journal.readings import (
     Reading,
     ReadingRefusedError,
     ReadingStore,
+    SavedReading,
     check,
 )
 from assistant_journal.store import JournalStore, NewEntry
@@ -124,7 +125,7 @@ async def test_good_readings_are_saved_whole_and_bad_ones_change_nothing(
 
     async def try_out(good: Reading, bad: Reading) -> None:
         entry_id = await _entry(engine, ME)
-        saved = await readings.submit(ME, entry_id, good, NOW)
+        saved = (await readings.submit(ME, entry_id, good, NOW)).findings
         assert _summary(saved) == (
             set(good.category_ids),
             list(good.new_categories),
@@ -133,7 +134,7 @@ async def test_good_readings_are_saved_whole_and_bad_ones_change_nothing(
         with pytest.raises(ReadingRefusedError):
             await readings.submit(ME, entry_id, bad, NOW)
         assert await readings.findings(ME, entry_id) == saved
-        assert await readings.submit(ME, entry_id, good, NOW) == saved
+        assert await readings.submit(ME, entry_id, good, NOW) == SavedReading(saved, [])
 
     for start in range(0, len(examples), 5):
         await asyncio.gather(*(try_out(*example) for example in examples[start : start + 5]))
