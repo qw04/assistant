@@ -22,6 +22,17 @@ class EntryKind(StrEnum):
     """The one line made for a task, or a repeating one, that was added directly."""
 
 
+class ImageFormat(StrEnum):
+    JPEG = "jpeg"
+    PNG = "png"
+    WEBP = "webp"
+    HEIC = "heic"
+
+    @property
+    def media_type(self) -> str:
+        return f"image/{self.value}"
+
+
 class ActionKind(StrEnum):
     TASK = "task"
     REMINDER = "reminder"
@@ -76,6 +87,24 @@ class EntryCategoryRow(Base):
 
     entry_id: Mapped[UUID] = mapped_column(ForeignKey(EntryRow.id), primary_key=True)
     category_id: Mapped[UUID] = mapped_column(ForeignKey(CategoryRow.id), primary_key=True)
+
+
+class ImageRow(Base):
+    """An image's details. A change to this counts as a change to its entry.
+
+    A removed one is only marked, so a late retry doesn't add it again.
+    """
+
+    __tablename__ = "images"
+    __table_args__ = (Index("ix_images_entry_id", "entry_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey(EntryRow.id))
+    format: Mapped[ImageFormat] = mapped_column(text_enum(ImageFormat, "image_format"))
+    size_bytes: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ActionRow(Tracked, Base):

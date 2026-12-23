@@ -12,12 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
 from assistant_journal.categories import Category, by_name
+from assistant_journal.images import Image
 from assistant_journal.models import (
     CategoryRow,
     ChangeCounterRow,
     EntryCategoryRow,
     EntryKind,
     EntryRow,
+    ImageRow,
 )
 
 
@@ -39,18 +41,22 @@ class Entry:
     text: str
     text_version: int
     categories: Sequence[Category]
+    images: Sequence[Image]
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
 
     @classmethod
-    def from_row(cls, row: EntryRow, categories: Sequence[Category]) -> Entry:
+    def from_row(
+        cls, row: EntryRow, categories: Sequence[Category], images: Sequence[Image]
+    ) -> Entry:
         return cls(
             id=row.id,
             kind=row.kind,
             text=row.text,
             text_version=row.text_version,
             categories=categories,
+            images=images,
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
@@ -59,9 +65,10 @@ class Entry:
     def matches(self, new: NewEntry) -> bool:
         """Whether adding `new` would be a repeat of adding this entry.
 
-        Its text and kind can only tell until it is edited.
+        Its text can only tell until it is edited. Its kind can't: an image makes a
+        quick entry a written one.
         """
-        return self.text_version > 1 or (self.kind, self.text) == (new.kind, new.text)
+        return self.text_version > 1 or self.text == new.text
 
 
 class EntryIdConflictError(Exception):
@@ -240,7 +247,17 @@ async def _entries(session: AsyncSession, rows: Sequence[EntryRow]) -> Sequence[
         )
     ):
         categories[entry_id].append(category)
-    return [Entry.from_row(row, by_name(categories[row.id])) for row in rows]
+    images = defaultdict[UUID, list[Image]](list)
+    for image in await session.scalars(
+        select(ImageRow)
+        .where(
+            ImageRow.entry_id.in_([row.id for row in rows if row.deleted_at is None]),
+            ImageRow.deleted_at.is_(None),
+        )
+        .order_by(ImageRow.created_at, ImageRow.id)
+    ):
+        images[image.entry_id].append(Image.from_row(image))
+    return [Entry.from_row(row, by_name(categories[row.id]), images[row.id]) for row in rows]
 
 
 async def _check_categories(

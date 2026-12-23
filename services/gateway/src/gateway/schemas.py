@@ -19,6 +19,7 @@ from pydantic import (
 from assistant_journal import actions as journal_actions
 from assistant_journal.actions import Action
 from assistant_journal.categories import Category
+from assistant_journal.images import Image
 from assistant_journal.lifecycle import ActionStatus
 from assistant_journal.models import EntryKind
 from assistant_journal.models import Importance as ActionImportance
@@ -212,6 +213,24 @@ class EntryCategoryOut(BaseModel):
     name: str
 
 
+class ImageOut(BaseModel):
+    id: UUID
+    media_type: str
+    size_bytes: int
+    created_at: datetime
+    deleted_at: datetime | None
+
+    @classmethod
+    def of(cls, image: Image) -> ImageOut:
+        return cls(
+            id=image.id,
+            media_type=image.format.media_type,
+            size_bytes=image.size_bytes,
+            created_at=image.created_at,
+            deleted_at=image.deleted_at,
+        )
+
+
 class EntryOut(BaseModel):
     id: UUID
     kind: EntryKind = Field(
@@ -220,6 +239,7 @@ class EntryOut(BaseModel):
     text: str
     text_version: int = Field(description="Starts at 1 and goes up each time the text changes")
     categories: list[EntryCategoryOut] = Field(description="Those it is in, by name")
+    images: list[ImageOut] = Field(description="In the order they were added")
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -232,6 +252,7 @@ class EntryOut(BaseModel):
             text=entry.text,
             text_version=entry.text_version,
             categories=[EntryCategoryOut(id=c.id, name=c.name) for c in entry.categories],
+            images=[ImageOut.of(image) for image in entry.images],
             created_at=entry.created_at,
             change_number=entry.change_number,
             deleted_at=entry.deleted_at,

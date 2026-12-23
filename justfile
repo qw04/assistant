@@ -7,7 +7,7 @@ default:
 up:
     docker compose up --build
 
-# Stop everything (add -v to also delete the database volume)
+# Stop everything (add -v to also delete the database and images)
 down *args:
     docker compose down {{args}}
 
