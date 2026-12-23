@@ -42,6 +42,7 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests", "libs/ical/tests", "libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
 addopts = "--import-mode=importlib"
+pythonpath = ["."]  # so the tests of whole weeks can share tests/simulated_week.py
 
 [tool.coverage.run]
 source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/ical/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/planner/src", "services/scheduler/src"]

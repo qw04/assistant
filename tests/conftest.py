@@ -8,6 +8,8 @@ from assistant_journal.models import Base as Journal
 from assistant_planner.models import Base as Planner
 from assistant_reminders.models import Base as Reminders
 
+pytest.register_assert_rewrite("tests.simulated_week")  # so its asserts say what differed
+
 
 @pytest.fixture(scope="module")
 async def engine() -> AsyncIterator[AsyncEngine]:
