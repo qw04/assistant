@@ -8,9 +8,14 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    ARRAY,
     FromClause,
     SQLColumnExpression,
+    Uuid,
+    all_,
     and_,
+    any_,
+    cast,
     delete,
     func,
     outerjoin,
@@ -83,6 +88,14 @@ class Entry:
         return self.text_version > 1 or self.text == new.text
 
 
+@dataclass(frozen=True)
+class PickedEntries:
+    """The entries with these ids, or with `leave_out` all the others."""
+
+    ids: Collection[UUID]
+    leave_out: bool = False
+
+
 class EntryIdConflictError(Exception):
     """The id already belongs to a different entry."""
 
@@ -147,6 +160,7 @@ class JournalStore:
         include_quick: bool = False,
         category_id: UUID | None = None,
         sort_by: AddOn[Any] | None = None,
+        picked: PickedEntries | None = None,
     ) -> Sequence[Entry]:
         """Entries that aren't deleted, newest first.
 
@@ -157,6 +171,7 @@ class JournalStore:
         page starts from where that entry is sorted now, not where it was.
         They were written from `since` up to but not at `until`. Quick entries are
         left out unless asked for, but a category shows everything filed in it.
+        `picked` limits it further, by what the journal doesn't know.
         """
         place: list[SQLColumnExpression[Any]] = [EntryRow.created_at, EntryRow.id]
         source: FromClause = EntryRow.__table__
@@ -180,6 +195,11 @@ class JournalStore:
             stmt = stmt.where(EntryRow.created_at >= since)
         if until is not None:
             stmt = stmt.where(EntryRow.created_at < until)
+        if picked is not None:
+            ids = cast([*picked.ids], ARRAY(Uuid))
+            stmt = stmt.where(
+                EntryRow.id != all_(ids) if picked.leave_out else EntryRow.id == any_(ids)
+            )
         if not include_quick and category_id is None:
             stmt = stmt.where(EntryRow.kind != EntryKind.QUICK)
         async with self._sessions() as session:

@@ -131,6 +131,14 @@ async def test_entries_are_sorted_by_priority(client: httpx.AsyncClient, clock: 
     assert (await texts(client))[0] == "new none"
 
 
+async def test_a_sorted_list_can_be_limited_by_progress(client: httpx.AsyncClient) -> None:
+    for text, level in (("low", "low"), ("high", "high"), ("idle", "high")):
+        entry = await write(client, text, level)
+        if text != "idle":
+            await make(client, "/tasks", title="Ring the hall", entry_id=entry["id"])
+    assert await texts(client, sort="priority", progress="open") == ["high", "low"]
+
+
 async def test_a_sorted_list_comes_a_page_at_a_time(client: httpx.AsyncClient, clock: Any) -> None:
     for number, level in enumerate(("low", None, "high", "high", None, "high", "low")):
         await write(client, f"{number} {level}", level)
