@@ -13,11 +13,12 @@ from assistant_journal.store import (
     EntryNotFoundError,
     JournalStore,
     NewEntry,
+    UnknownCategoryError,
 )
 from assistant_planner.rules import whole_day
 from gateway.auth import Owner
 from gateway.owner_settings import OwnerSettings
-from gateway.schemas import EntryEditIn, EntryIn, EntryOut
+from gateway.schemas import EntryCategoriesIn, EntryEditIn, EntryIn, EntryOut
 
 router = APIRouter(prefix="/entries", tags=["journal"])
 
@@ -94,6 +95,9 @@ async def list_entries(
     settings: OwnerSettings,
     first_day: ListedDay = None,
     last_day: ListedDay = None,
+    category_id: Annotated[
+        UUID | None, Query(description="Only entries in this category, quick ones included")
+    ] = None,
     include_quick: Annotated[
         bool, Query(description="Also list the one-line entries made for tasks added directly")
     ] = False,
@@ -117,10 +121,15 @@ async def list_entries(
             since=whole_day(first_day, zone).start if first_day else None,
             until=whole_day(last_day, zone).end if last_day else None,
             include_quick=include_quick,
+            category_id=category_id,
         )
     except EntryNotFoundError:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "before is not one of your entries"
+        ) from None
+    except UnknownCategoryError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "category_id is not one of your categories"
         ) from None
     return [EntryOut.of(entry) for entry in entries]
 
@@ -138,6 +147,21 @@ async def edit_entry(entry_id: UUID, body: EntryEditIn, owner: Owner, journal: J
     """Replace an entry's text. Its tasks stay as they are."""
     with entry_errors():
         return EntryOut.of(await journal.edit(owner, entry_id, body.text))
+
+
+@router.put("/{entry_id}/categories", responses=_DELETED)
+async def file_entry(
+    entry_id: UUID, body: EntryCategoriesIn, owner: Owner, journal: Journal
+) -> EntryOut:
+    """Put an entry in exactly these categories, and take it out of any others."""
+    try:
+        with entry_errors():
+            return EntryOut.of(await journal.file(owner, entry_id, body.category_ids))
+    except UnknownCategoryError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "category_ids has one that is not one of your categories",
+        ) from None
 
 
 @router.delete("/{entry_id}")
