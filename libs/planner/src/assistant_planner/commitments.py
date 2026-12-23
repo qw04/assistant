@@ -1,6 +1,6 @@
 """Fixed commitments, and when they happen."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -47,14 +47,20 @@ class NewCommitment:
 class Commitment(NewCommitment):
     """`timezone` is the owner's when it was added or, if later, when it was made weekly.
 
-    Its repeats keep to that clock even if the owner later chooses another.
+    Its repeats keep to that clock even if the owner later chooses another. Of a weekly
+    one, `skipped_days` are the days on that clock on which it would start but doesn't.
     """
 
     timezone: str
+    skipped_days: Sequence[date]
     edited_at: datetime | None
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
+
+    @property
+    def first_day(self) -> date:
+        return self.span.start.astimezone(ZoneInfo(self.timezone)).date()
 
     def matches(self, new: NewCommitment) -> bool:
         """Whether adding `new` would be a repeat of adding this one.
@@ -87,7 +93,8 @@ def edited(before: Commitment, edit: CommitmentEdit, timezone: str) -> Commitmen
     """The commitment with every week changed, or InvalidCommitmentError.
 
     One that becomes weekly keeps to the clock of `timezone`, the owner's now. One that
-    stops being weekly loses its last day.
+    stops being weekly loses its last day and skipped days. If the weekday changes, a
+    skipped week stays skipped.
     """
     repeats = edit.get("repeats", before.repeats)
     becomes_weekly = repeats is not None and before.repeats is None
@@ -100,7 +107,39 @@ def edited(before: Commitment, edit: CommitmentEdit, timezone: str) -> Commitmen
         last_day=edit.get("last_day", before.last_day if repeats else None),
     )
     check_commitment(after, after.timezone)
-    return after
+    return replace(after, skipped_days=_moved_skips(before, after))
+
+
+def _moved_skips(before: Commitment, after: Commitment) -> Sequence[date]:
+    """The skipped days, moved as far as the weekday did.
+
+    Whole weeks between the first days don't count: they only change when it begins.
+    """
+    if after.repeats is None:
+        return []
+    days = (after.first_day - before.first_day).days
+    moved = timedelta(days=days % 7 if days >= 0 else -(-days % 7))
+    return [day + moved for day in before.skipped_days]
+
+
+def skipping(commitment: Commitment, day: date) -> Commitment:
+    """The commitment without the week in which it starts on `day`.
+
+    Raises InvalidCommitmentError if it doesn't happen then.
+    """
+    if day in commitment.skipped_days:
+        return commitment
+    if commitment.repeats is None:
+        raise InvalidCommitmentError("only a commitment that repeats can skip a week")
+    weeks, days_off = divmod(day - commitment.first_day, WEEK)
+    ended = commitment.last_day is not None and day > commitment.last_day
+    if weeks < 0 or days_off or ended:
+        raise InvalidCommitmentError(f"it doesn't start on {day} in {commitment.timezone}")
+    return replace(commitment, skipped_days=sorted([*commitment.skipped_days, day]))
+
+
+def not_skipping(commitment: Commitment, day: date) -> Commitment:
+    return replace(commitment, skipped_days=[d for d in commitment.skipped_days if d != day])
 
 
 def check_commitment(new: NewCommitment, timezone: str) -> None:
@@ -177,6 +216,8 @@ def _weekly(commitment: Commitment, within: Span) -> list[Span]:
         shifted = local + week * WEEK
         if commitment.last_day is not None and shifted.date() > commitment.last_day:
             break
+        if shifted.date() in commitment.skipped_days:
+            continue
         # The first is as given, even in an hour that the clocks repeat.
         start = shifted.astimezone(UTC) if week else first.start
         spans.append(Span(start, start + (first.end - first.start)))

@@ -1,6 +1,6 @@
 """Keeping commitments, and finding the ones in a stretch of time, imported ones included."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from uuid import UUID
 
@@ -17,7 +17,9 @@ from assistant_planner.commitments import (
     Occurrence,
     check_commitment,
     edited,
+    not_skipping,
     occurrences,
+    skipping,
 )
 from assistant_planner.models import CalendarEventRow, ChangeCounterRow, CommitmentRow
 from assistant_planner.rules import Span
@@ -114,12 +116,37 @@ class CommitmentStore:
 
         Raises InvalidCommitmentError, and saves nothing, if the result makes no sense.
         """
+        return await self._change(
+            user_id, commitment_id, lambda before, timezone: edited(before, edit, timezone), now
+        )
+
+    async def skip(self, user_id: str, commitment_id: UUID, day: date) -> Commitment:
+        """Leave out the week in which it starts on `day`. The others stay as they are.
+
+        Raises InvalidCommitmentError if it doesn't happen then.
+        """
+        return await self._change(user_id, commitment_id, lambda before, _: skipping(before, day))
+
+    async def undo_skip(self, user_id: str, commitment_id: UUID, day: date) -> Commitment:
+        """Bring a skipped week back. If it isn't skipped, nothing changes."""
+        return await self._change(
+            user_id, commitment_id, lambda before, _: not_skipping(before, day)
+        )
+
+    async def _change(
+        self,
+        user_id: str,
+        commitment_id: UUID,
+        apply: Callable[[Commitment, str], Commitment],
+        edited_at: datetime | None = None,
+    ) -> Commitment:
+        """Save what `apply` makes of the commitment, given the owner's time zone now."""
         async with self._sessions.begin() as session:
+            # Also takes the owner's lock, so no plan is being checked meanwhile.
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _changeable(session, user_id, commitment_id)
             before = _commitment(row)
-            timezone = (await current_settings(session, user_id)).timezone
-            after = edited(before, edit, timezone)
+            after = apply(before, (await current_settings(session, user_id)).timezone)
             if after == before:
                 return before
             row.title = after.title
@@ -127,7 +154,8 @@ class CommitmentStore:
             row.repeats = after.repeats
             row.timezone = after.timezone
             row.last_day = after.last_day
-            row.edited_at = now
+            row.skipped_days = list(after.skipped_days)
+            row.edited_at = edited_at or row.edited_at
             row.change_number = change
             return _commitment(row)
 
@@ -225,6 +253,7 @@ def _commitment(row: CommitmentRow) -> Commitment:
         timezone=row.timezone,
         repeats=row.repeats,
         last_day=row.last_day,
+        skipped_days=row.skipped_days,
         edited_at=row.edited_at,
         created_at=row.created_at,
         change_number=row.change_number,

@@ -1,10 +1,10 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 
 from assistant_planner.commitment_store import (
     CommitmentDeletedError,
@@ -27,6 +27,15 @@ def _commitments(request: Request) -> CommitmentStore:
 
 
 Commitments = Annotated[CommitmentStore, Depends(_commitments)]
+# The years that a commitment can be added in.
+SkippedDay = Annotated[
+    date,
+    Path(
+        ge=date(1970, 1, 1),
+        lt=date(2200, 1, 1),
+        description="The day it starts, on the clock in the commitment's `timezone`",
+    ),
+]
 _REFUSALS: dict[int | str, dict[str, Any]] = {
     409: {"description": "It was deleted, or it is imported and changes only in its own calendar"},
     422: {"description": "A value is wrong, or they make no sense together. Nothing is saved"},
@@ -97,6 +106,27 @@ async def edit_commitment(
         return CommitmentOut.of(
             await commitments.edit(owner, commitment_id, body.to_edit(), _now(request))
         )
+
+
+@router.put("/{commitment_id}/skipped-days/{day}", responses=_REFUSALS)
+async def skip_week(
+    commitment_id: UUID, day: SkippedDay, owner: Owner, commitments: Commitments
+) -> CommitmentOut:
+    """Leave out one week of a weekly commitment, so plans can use its time.
+
+    The other weeks stay as they are. To move a single week, skip it and add a one-off.
+    """
+    with _commitment_errors("path", "day"):
+        return CommitmentOut.of(await commitments.skip(owner, commitment_id, day))
+
+
+@router.delete("/{commitment_id}/skipped-days/{day}", responses=_REFUSALS)
+async def undo_skipped_week(
+    commitment_id: UUID, day: SkippedDay, owner: Owner, commitments: Commitments
+) -> CommitmentOut:
+    """Bring a skipped week back. If that day isn't skipped, nothing changes."""
+    with _commitment_errors("path", "day"):
+        return CommitmentOut.of(await commitments.undo_skip(owner, commitment_id, day))
 
 
 @router.delete("/{commitment_id}")

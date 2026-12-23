@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision: str = "0009"
 down_revision: str | None = "0008"
@@ -18,10 +19,15 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("commitments", sa.Column("last_day", sa.Date(), nullable=True), schema="planner")
-    op.create_check_constraint(
-        "ck_commitments_last_day_if_repeats",
+    op.add_column(
         "commitments",
-        "repeats IS NOT NULL OR last_day IS NULL",
+        sa.Column("skipped_days", postgresql.ARRAY(sa.Date()), server_default="{}", nullable=False),
+        schema="planner",
+    )
+    op.create_check_constraint(
+        "ck_commitments_days_if_repeats",
+        "commitments",
+        "repeats IS NOT NULL OR (last_day IS NULL AND skipped_days = '{}')",
         schema="planner",
     )
     op.add_column(
@@ -34,6 +40,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("commitments", "edited_at", schema="planner")
     op.drop_constraint(
-        "ck_commitments_last_day_if_repeats", "commitments", schema="planner", type_="check"
+        "ck_commitments_days_if_repeats", "commitments", schema="planner", type_="check"
     )
+    op.drop_column("commitments", "skipped_days", schema="planner")
     op.drop_column("commitments", "last_day", schema="planner")

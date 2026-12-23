@@ -548,8 +548,11 @@ class CommitmentOut(BaseModel):
     starts_at: datetime
     ends_at: datetime
     repeats: Repeat | None
-    timezone: str = Field(description="The clock its weeks and last_day are read on")
+    timezone: str = Field(description="The clock its weeks, last_day and skipped_days are read on")
     last_day: date | None
+    skipped_days: list[date] = Field(
+        description="The days on which a weekly one would start, but was skipped"
+    )
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -564,6 +567,7 @@ class CommitmentOut(BaseModel):
             repeats=commitment.repeats,
             timezone=commitment.timezone,
             last_day=commitment.last_day,
+            skipped_days=list(commitment.skipped_days),
             created_at=commitment.created_at,
             change_number=commitment.change_number,
             deleted_at=commitment.deleted_at,

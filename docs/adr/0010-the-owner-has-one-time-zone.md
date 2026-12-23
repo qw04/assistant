@@ -8,7 +8,7 @@ A change of zone moves nothing that is already an instant. What is meant by the 
 |---|---|
 | **Planning hours** | The same time on the new clock |
 | Deadlines a **Repeating task** gave its open tasks | The same time on the new clock, unless the owner changed that deadline or it has passed on both clocks |
-| Weekly **Commitments** | Keep the clock of the zone they were added in |
+| Weekly **Commitments**, with their last day and skipped days | Keep the clock of the zone they were added in, or made weekly in |
 | Imported events without a zone of their own | Read again in the new zone, by the planner service within about a minute |
 | **Blocks**, **Reminders**, everything else | Stay at the same moment |
 

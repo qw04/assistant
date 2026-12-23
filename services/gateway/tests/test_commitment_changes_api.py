@@ -173,18 +173,23 @@ async def test_an_edit_keeps_to_the_clock_it_was_added_in(client: httpx.AsyncCli
     ]
 
 
+async def plan(client: httpx.AsyncClient, day: str, start: str, end: str) -> httpx.Response:
+    """Submit a first plan for the day, with one block."""
+    task = {"title": "Practise scales", "duration_minutes": 60}
+    block = {
+        "task_id": (await client.post("/tasks", json=task)).json()["id"],
+        "starts_at": f"{day}T{start}:00Z",
+        "ends_at": f"{day}T{end}:00Z",
+    }
+    body = {"day": day, "base_version": 0, "blocks": [block]}
+    return await client.put(f"/day-plans/{day}", json=body)
+
+
 async def test_an_edit_onto_a_block_marks_the_day_and_one_off_it_clears_that(
     client: httpx.AsyncClient,
 ) -> None:
     made = await commit(client)
-    task = {"title": "Practise scales", "duration_minutes": 60}
-    block = {
-        "task_id": (await client.post("/tasks", json=task)).json()["id"],
-        "starts_at": "2027-01-16T11:00:00Z",
-        "ends_at": "2027-01-16T12:00:00Z",
-    }
-    body = {"day": "2027-01-16", "base_version": 0, "blocks": [block]}
-    planned = (await client.put("/day-plans/2027-01-16", json=body)).json()
+    planned = (await plan(client, "2027-01-16", "11:00", "12:00")).json()
     assert planned["out_of_date"] is False
 
     await edit(client, made, ends_at="2027-01-09T11:30:00Z")
@@ -240,12 +245,17 @@ async def test_an_edit_that_makes_no_sense_is_refused(
     assert (await client.get("/commitments")).json() == [made]
 
 
-async def test_a_deleted_commitment_cant_be_edited(client: httpx.AsyncClient) -> None:
+async def test_a_deleted_commitment_cant_be_changed(client: httpx.AsyncClient) -> None:
     made = await commit(client)
     path = f"/commitments/{made['id']}"
     deleted = (await client.delete(path)).json()
-    refused = await client.patch(path, json={"title": "Seminar"})
-    assert (refused.status_code, refused.json()["detail"]) == (409, "the commitment was deleted")
+    for refused in (
+        await client.patch(path, json={"title": "Seminar"}),
+        await client.put(f"{path}/skipped-days/2027-01-16"),
+        await client.delete(f"{path}/skipped-days/2027-01-16"),
+    ):
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "the commitment was deleted"
     assert (await client.get(path)).json() == deleted
 
 
@@ -273,11 +283,145 @@ async def test_an_imported_event_can_only_be_changed_in_its_own_calendar(
     )
     assert imported.status_code == 201, imported.text
     [event] = (await client.get("/day-plans/2027-01-09")).json()["commitments"]
-    refused = await client.patch(f"/commitments/{event['commitment_id']}", json={"title": "x"})
-    assert refused.status_code == 409
-    assert refused.json()["detail"] == "it is imported, so change it in its own calendar"
+    path = f"/commitments/{event['commitment_id']}"
+    for refused in (
+        await client.patch(path, json={"title": "x"}),
+        await client.put(f"{path}/skipped-days/2027-01-09"),
+        await client.delete(f"{path}/skipped-days/2027-01-09"),
+    ):
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "it is imported, so change it in its own calendar"
 
 
 async def test_an_unknown_commitment_cant_be_edited(client: httpx.AsyncClient) -> None:
     refused = await client.patch(f"/commitments/{uuid4()}", json={"title": "Seminar"})
     assert refused.status_code == 404
+
+
+async def skip(client: httpx.AsyncClient, made: dict[str, Any], day: str) -> dict[str, Any]:
+    response = await client.put(f"/commitments/{made['id']}/skipped-days/{day}")
+    assert response.status_code == 200, response.text
+    skipped: dict[str, Any] = response.json()
+    return skipped
+
+
+async def test_one_week_can_be_skipped_and_the_skip_undone(client: httpx.AsyncClient) -> None:
+    made = await commit(client)
+    assert made["skipped_days"] == []
+    days = ("2027-01-09", "2027-01-16", "2027-01-23")
+    every_week = [f"{day}T09:00:00Z" for day in days]
+
+    skipped = await skip(client, made, "2027-01-16")
+    assert skipped["skipped_days"] == ["2027-01-16"]
+    assert skipped["change_number"] > made["change_number"]
+    assert await starts(client, *days) == [every_week[0], every_week[2]]
+    assert await skip(client, made, "2027-01-16") == skipped
+
+    path = f"/commitments/{made['id']}/skipped-days/2027-01-16"
+    undone = (await client.delete(path)).json()
+    assert undone["skipped_days"] == []
+    assert await starts(client, *days) == every_week
+    assert (await client.delete(path)).json() == undone
+
+
+async def test_a_plan_can_use_the_time_of_a_skipped_week(client: httpx.AsyncClient) -> None:
+    made = await commit(client)
+    assert (await plan(client, "2027-01-16", "09:00", "10:00")).status_code == 422
+    await skip(client, made, "2027-01-16")
+    assert (await plan(client, "2027-01-16", "09:00", "10:00")).status_code == 200
+
+    await client.delete(f"/commitments/{made['id']}/skipped-days/2027-01-16")
+    assert (await client.get("/day-plans/2027-01-16")).json()["out_of_date"] is True
+
+
+async def test_a_plan_can_use_the_time_of_an_ended_week(client: httpx.AsyncClient) -> None:
+    await commit(client, last_day="2027-01-15")
+    assert (await plan(client, "2027-01-16", "09:00", "10:00")).status_code == 200
+
+
+async def test_skipped_days_are_read_on_the_clock_it_was_added_in(
+    client: httpx.AsyncClient,
+) -> None:
+    # Saturdays at 00:30 in London: still Friday in UTC while it is summer.
+    night = {"starts_at": "2027-10-22T23:30:00Z", "ends_at": "2027-10-23T00:30:00Z"}
+    made = await commit(client, **night)
+    await client.patch("/settings", json={"timezone": "America/New_York"})
+    await skip(client, made, "2027-10-30")
+    await skip(client, made, "2027-11-06")
+    days = ["2027-10-22", "2027-10-29", "2027-11-05", "2027-11-12"]
+    assert await starts(client, *days) == ["2027-10-22T23:30:00Z", "2027-11-13T00:30:00Z"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "day", "why"),
+    [
+        ({}, "2027-01-17", "it doesn't start on 2027-01-17 in Europe/London"),
+        ({}, "2027-01-02", "it doesn't start on 2027-01-02 in Europe/London"),
+        (
+            {"last_day": "2027-01-23"},
+            "2027-01-30",
+            "it doesn't start on 2027-01-30 in Europe/London",
+        ),
+        ({"repeats": None}, "2027-01-09", "only a commitment that repeats can skip a week"),
+    ],
+)
+async def test_a_week_it_doesnt_happen_in_cant_be_skipped(
+    client: httpx.AsyncClient, changes: dict[str, Any], day: str, why: str
+) -> None:
+    made = await commit(client, **changes)
+    assert message(await client.put(f"/commitments/{made['id']}/skipped-days/{day}")) == why
+    assert (await client.get("/commitments")).json() == [made]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "skipped"),
+    [
+        # Moved within the week: its skipped week stays the skipped one.
+        ("2027-01-11T09:00:00Z", "2027-01-11T10:00:00Z", "2027-01-18"),
+        ("2027-01-05T09:00:00Z", "2027-01-05T10:00:00Z", "2027-01-12"),
+        # It begins some weeks earlier or later: the same date stays skipped.
+        ("2026-12-26T09:00:00Z", "2026-12-26T10:00:00Z", "2027-01-16"),
+        ("2027-01-16T14:00:00Z", "2027-01-16T15:00:00Z", "2027-01-16"),
+        # Both.
+        ("2027-01-18T09:00:00Z", "2027-01-18T10:00:00Z", "2027-01-18"),
+    ],
+)
+async def test_a_skipped_week_stays_skipped_when_the_weekday_changes(
+    client: httpx.AsyncClient, start: str, end: str, skipped: str
+) -> None:
+    made = await commit(client)
+    await skip(client, made, "2027-01-16")
+    edited = await edit(client, made, starts_at=start, ends_at=end)
+    assert edited["skipped_days"] == [skipped]
+    assert await starts(client, skipped) == []
+    assert await edit(client, made, starts_at=start, ends_at=end) == edited
+    back = await edit(client, made, starts_at=LECTURE["starts_at"], ends_at=LECTURE["ends_at"])
+    assert back["skipped_days"] == ["2027-01-16"]
+
+
+async def test_a_commitment_that_stops_repeating_has_no_skipped_days(
+    client: httpx.AsyncClient,
+) -> None:
+    made = await commit(client)
+    await skip(client, made, "2027-01-09")
+    assert await starts(client, "2027-01-09") == []
+    assert (await edit(client, made, repeats=None))["skipped_days"] == []
+    assert await starts(client, "2027-01-09") == ["2027-01-09T09:00:00Z"]
+
+
+async def test_a_skip_is_kept_when_the_create_is_retried(client: httpx.AsyncClient) -> None:
+    body = LECTURE | {"id": str(uuid4())}
+    made = (await client.post("/commitments", json=body)).json()
+    skipped = await skip(client, made, "2027-01-16")
+    retried = await client.post("/commitments", json=body)
+    assert (retried.status_code, retried.json()) == (200, skipped)
+
+
+async def test_skipping_an_unknown_commitment_or_a_far_day_is_refused(
+    client: httpx.AsyncClient,
+) -> None:
+    unknown = await client.put(f"/commitments/{uuid4()}/skipped-days/2027-01-16")
+    assert unknown.status_code == 404
+    made = await commit(client)
+    far = await client.put(f"/commitments/{made['id']}/skipped-days/9999-12-31")
+    assert far.status_code == 422
