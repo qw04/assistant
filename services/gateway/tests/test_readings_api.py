@@ -703,3 +703,20 @@ async def test_suggestions_are_listed_oldest_first(client: httpx.AsyncClient, cl
         clock.now += timedelta(minutes=1)
     names = [s["name"] for s in await fetch(client, "/category-suggestions")]
     assert names == ["B0", "A0", "B1", "A1", "B2", "A2"]
+
+
+async def test_replaced_and_undone_actions_leave_an_entry_nothing_to_do(
+    client: httpx.AsyncClient, entry_id: str
+) -> None:
+    async def progress() -> list[str]:
+        kinds = ("open", "all_done", "nothing_to_do")
+        return [kind for kind in kinds if await fetch(client, f"/entries?progress={kind}")]
+
+    await read(client, entry_id, reading(PRACTISE))
+    assert await progress() == ["open"]
+    await read(client, entry_id, reading())
+    assert await progress() == ["nothing_to_do"]
+    [action] = (await read(client, entry_id, reading(RING | NOW)))["actions"]
+    assert await progress() == ["open"]
+    await answer(client, action, "undo")
+    assert await progress() == ["nothing_to_do"]

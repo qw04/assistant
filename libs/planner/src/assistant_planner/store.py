@@ -1,7 +1,7 @@
 """Adding and changing tasks, and submitting and reading day plans."""
 
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -34,6 +34,7 @@ from assistant_planner.models import (
     CheckInRow,
     DayPlanBlockRow,
     DayPlanRow,
+    RepeatingTaskRow,
     TaskRow,
 )
 from assistant_planner.rules import Span, whole_day
@@ -378,6 +379,24 @@ class PlannerStore:
                 .order_by(*_OLDEST_FIRST)
             )
             return [Task.from_row(row, planned) for row, planned in rows]
+
+    async def entries_with_open_tasks(self, user_id: str) -> Set[UUID]:
+        """The entries of open tasks, and of repeating tasks that aren't stopped.
+
+        A repeating one counts by itself, because it adds its tasks only a week ahead.
+        """
+        repeating = select(RepeatingTaskRow.entry_id).where(
+            RepeatingTaskRow.user_id == user_id, RepeatingTaskRow.deleted_at.is_(None)
+        )
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                _entries_of_tasks(user_id, TaskStatus.OPEN).union(repeating)
+            )
+            return set(rows)
+
+    async def entries_with_completed_tasks(self, user_id: str) -> Set[UUID]:
+        async with self._sessions() as session:
+            return set(await session.scalars(_entries_of_tasks(user_id, TaskStatus.COMPLETED)))
 
     async def needs_attention(self, user_id: str, now: datetime) -> Sequence[NeedsAttention]:
         """The open tasks that the day plans don't cover, and why, oldest first.
@@ -854,6 +873,13 @@ class PlannerStore:
         rows = await session.execute(tasks_with_minutes(user_id).where(TaskRow.id == task_id))
         found = rows.one_or_none()
         return None if found is None else Task.from_row(*found)
+
+
+def _entries_of_tasks(user_id: str, status: TaskStatus) -> Select[UUID]:
+    """The entries that a task with this status, not a deleted one, comes from."""
+    return select(TaskRow.entry_id).where(
+        TaskRow.user_id == user_id, TaskRow.deleted_at.is_(None), TaskRow.status == status
+    )
 
 
 def _state(row: TaskRow) -> TaskState:

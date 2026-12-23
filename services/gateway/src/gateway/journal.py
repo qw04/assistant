@@ -18,6 +18,7 @@ from assistant_journal.store import (
 from assistant_planner.rules import whole_day
 from gateway.auth import Owner
 from gateway.owner_settings import OwnerSettings
+from gateway.progress import Progress, Progresses
 from gateway.schemas import EntryCategoriesIn, EntryEditIn, EntryIn, EntryOut
 
 router = APIRouter(prefix="/entries", tags=["journal"])
@@ -98,10 +99,19 @@ async def list_entries(
     owner: Owner,
     journal: Journal,
     settings: OwnerSettings,
+    progresses: Progresses,
     first_day: ListedDay = None,
     last_day: ListedDay = None,
     category_id: Annotated[
         UUID | None, Query(description="Only entries in this category, quick ones included")
+    ] = None,
+    progress: Annotated[
+        Progress | None,
+        Query(
+            description="Only entries that are `open`: an action waits for your answer, a task or"
+            " quick reminder is open, or a repeating task isn't stopped. Or `all_done`: something"
+            " was completed and nothing is open. Or `nothing_to_do`: neither"
+        ),
     ] = None,
     include_quick: Annotated[
         bool, Query(description="Also list the one-line entries made for tasks added directly")
@@ -118,6 +128,7 @@ async def list_entries(
     if first_day and last_day and last_day < first_day:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "last_day is before first_day")
     zone = (await settings.get(owner)).zone
+    picked = await progresses.entries_with(owner, progress) if progress else None
     try:
         entries = await journal.list(
             owner,
@@ -127,6 +138,7 @@ async def list_entries(
             until=whole_day(last_day, zone).end if last_day else None,
             include_quick=include_quick,
             category_id=category_id,
+            picked=picked,
         )
     except EntryNotFoundError:
         raise HTTPException(
