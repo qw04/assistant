@@ -13,7 +13,7 @@ Something the **Owner** wants to be told about at a **Due time**, with a title a
 _Avoid_: Alert, notification, todo. A **Task** takes time; a reminder only happens at a moment.
 
 **Quick reminder**:
-A **Reminder** the **Owner** made directly, not one announcing a **Block**. It shows in the **Day plan** but takes no time.
+A **Reminder** the **Owner** made directly or from an **Action**, not one announcing a **Block**. It can link to an **Entry**. It shows in the **Day plan** but takes no time.
 _Avoid_: Timed task
 
 **Due time**:
@@ -43,6 +43,10 @@ _Avoid_: Auto entry, stub, placeholder
 **Category**:
 A name on the **Owner**'s own list that **Entries** are filed under. An entry can be in several, or none. Two can't have the same name, whatever the capitals. Deleting one keeps its entries.
 _Avoid_: Tag, label, folder, topic. An **Activity** is for a **Task**, and a **Context** is for a **Reminder**
+
+**Action**:
+Something in an **Entry** that may need doing, kept with the sentence it comes from. It is for a **Task** or a **Quick reminder**, and waits until the **Owner** confirms it, with or without changes, or dismisses it. Only confirming makes the task or reminder. It is answered once.
+_Avoid_: Action item, to-do
 
 **Task**:
 Something the **Owner** wants to get done, which takes time and so needs one or more **Blocks**. It may have a deadline and an importance, and may have no duration yet, but can't be planned without one. It is open until it is completed or cancelled, or has **Lapsed**; only an open task can be edited or planned. One that isn't open is closed. A deleted task is only marked, and is no longer listed.

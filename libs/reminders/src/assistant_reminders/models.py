@@ -56,6 +56,8 @@ class ReminderRow(Base):
     # The planner's block this reminder announces; none for a quick reminder. The
     # block is in the planner's schema, so this is not a foreign key (ADR 0002).
     block_id: Mapped[UUID | None]
+    # The journal entry a quick reminder comes from, if any. No foreign key here either.
+    entry_id: Mapped[UUID | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

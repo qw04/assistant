@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.engine import make_engine, make_sessions
 from assistant_ical.fetching import fetch_calendar
+from assistant_journal.actions import ActionStore
 from assistant_journal.categories import CategoryStore
 from assistant_journal.files import LocalFolder
 from assistant_journal.image_store import ImageStore
@@ -26,6 +27,7 @@ from assistant_planner.settings_store import SettingsStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 from gateway import (
+    actions,
     calendars,
     categories,
     check_ins,
@@ -73,6 +75,7 @@ def create_app(
     app.state.journal = JournalStore(sessions)
     app.state.categories = CategoryStore(sessions)
     app.state.images = ImageStore(sessions, LocalFolder(settings.images_folder))
+    app.state.actions = ActionStore(sessions)
     app.state.planner = PlannerStore(sessions)
     app.state.commitments = CommitmentStore(sessions)
     app.state.repeating = RepeatingTaskStore(sessions)
@@ -86,6 +89,7 @@ def create_app(
         journal,
         categories,
         images,
+        actions,
         planner,
         repeating,
         commitments,
