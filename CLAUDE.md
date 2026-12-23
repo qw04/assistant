@@ -52,7 +52,7 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 
 - Each deployable is a folder in `services/`; shared code is a library in `libs/`. Services never import from each other (docs/adr/0001).
 - Each domain library owns one Postgres schema and is the only code that touches it (docs/adr/0002).
-- `services/scheduler` only fires due reminders; when tasks happen comes from the day plans the planner keeps (docs/adr/0005). Nothing in the backend makes those plans: they are submitted and checked, and no model or agent is chosen yet, so assume none (docs/adr/0007).
+- `services/scheduler` only fires due reminders; when tasks happen comes from the day plans the planner keeps (docs/adr/0005). Nothing in the backend makes those plans: they are submitted and checked, and no model or agent is chosen yet, so assume none (docs/adr/0007). The same goes for readings of journal entries (docs/adr/0012).
 - Every reminder state change goes through `assistant_reminders.lifecycle`; the rules are model-checked in `docs/models/reminder-lifecycle/`.
 - Events live in `libs/events`, carry `type`, `version` and a deterministic `event_id`, and change only by adding a new version.
 

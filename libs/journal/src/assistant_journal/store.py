@@ -1,7 +1,7 @@
 """Reading and writing journal entries."""
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -42,6 +42,7 @@ class Entry:
     text_version: int
     categories: Sequence[Category]
     images: Sequence[Image]
+    filed_by_owner: bool
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
@@ -57,6 +58,7 @@ class Entry:
             text_version=row.text_version,
             categories=categories,
             images=images,
+            filed_by_owner=row.filed_by_owner,
             created_at=row.created_at,
             change_number=row.change_number,
             deleted_at=row.deleted_at,
@@ -112,6 +114,7 @@ class JournalStore:
                     text=new.text,
                     text_version=1,
                     created_at=now,
+                    filed_by_owner=False,
                     change_number=change,
                 )
                 .on_conflict_do_nothing(index_elements=["id"])
@@ -119,9 +122,9 @@ class JournalStore:
             )
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is not None:
-                return await _entry(session, row), True
+                return await entry_of(session, row), True
             existing = await session.get_one(EntryRow, new.id)
-            entry = await _entry(session, existing)
+            entry = await entry_of(session, existing)
             if existing.user_id != user_id or not entry.matches(new):
                 raise EntryIdConflictError(new.id)
             return entry, False
@@ -130,7 +133,7 @@ class JournalStore:
         """An entry, even a deleted one: its tasks still link to it."""
         async with self._sessions() as session:
             row = await _row(session, user_id, entry_id)
-            return None if row is None else await _entry(session, row)
+            return None if row is None else await entry_of(session, row)
 
     async def list(
         self,
@@ -193,30 +196,17 @@ class JournalStore:
                 row.text_version += 1
                 row.kind = EntryKind.WRITTEN
                 row.change_number = change
-            return await _entry(session, row)
+            return await entry_of(session, row)
 
     async def file(self, user_id: str, entry_id: UUID, category_ids: Collection[UUID]) -> Entry:
-        """Put an entry in exactly these categories."""
+        """Put an entry in exactly these categories. Readings then leave them alone."""
         wanted = set(category_ids)
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await editable_row(session, user_id, entry_id)
             await _check_categories(session, user_id, wanted)
-            filed = {category.id for category in (await _entry(session, row)).categories}
-            if filed != wanted:
-                await session.execute(
-                    delete(EntryCategoryRow).where(
-                        EntryCategoryRow.entry_id == entry_id,
-                        EntryCategoryRow.category_id.in_(filed - wanted),
-                    )
-                )
-                session.add_all(
-                    EntryCategoryRow(entry_id=entry_id, category_id=category_id)
-                    for category_id in wanted - filed
-                )
-                row.change_number = change
-                await session.flush()
-            return await _entry(session, row)
+            await file_as_owner(session, row, wanted, change)
+            return await entry_of(session, row)
 
     async def delete(self, user_id: str, entry_id: UUID, now: datetime) -> Entry:
         """Mark an entry as deleted. Nothing that links to it changes."""
@@ -228,7 +218,7 @@ class JournalStore:
             if row.deleted_at is None:
                 row.deleted_at = now
                 row.change_number = change
-            return await _entry(session, row)
+            return await entry_of(session, row)
 
 
 async def _row(session: AsyncSession, user_id: str, entry_id: UUID) -> EntryRow | None:
@@ -245,9 +235,39 @@ async def editable_row(session: AsyncSession, user_id: str, entry_id: UUID) -> E
     return row
 
 
-async def _entry(session: AsyncSession, row: EntryRow) -> Entry:
+async def entry_of(session: AsyncSession, row: EntryRow) -> Entry:
     [entry] = await _entries(session, [row])
     return entry
+
+
+async def file_as_owner(
+    session: AsyncSession, row: EntryRow, wanted: Set[UUID], change: int
+) -> None:
+    """Set the categories because the owner said so, which readings then leave alone."""
+    await set_categories(session, row, wanted, change)
+    if not row.filed_by_owner:
+        row.filed_by_owner = True
+        row.change_number = change
+
+
+async def set_categories(
+    session: AsyncSession, row: EntryRow, wanted: Set[UUID], change: int
+) -> None:
+    """Put an entry in exactly these categories, which must be current ones of its owner."""
+    filed = {category.id for category in (await entry_of(session, row)).categories}
+    if filed == wanted:
+        return
+    await session.execute(
+        delete(EntryCategoryRow).where(
+            EntryCategoryRow.entry_id == row.id,
+            EntryCategoryRow.category_id.in_(filed - wanted),
+        )
+    )
+    session.add_all(
+        EntryCategoryRow(entry_id=row.id, category_id=category_id) for category_id in wanted - filed
+    )
+    row.change_number = change
+    await session.flush()
 
 
 async def _entries(session: AsyncSession, rows: Sequence[EntryRow]) -> Sequence[Entry]:

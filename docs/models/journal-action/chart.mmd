@@ -4,8 +4,8 @@ title: "An action in a journal entry (two devices)"
 stateDiagram-v2
   state "Legend" as legend {
     lg0: waiting
-    lg1: confirming
-    lg2: answered
+    lg1: cut short if it stops here
+    lg2: settled
   }
   class lg0 blue
   class lg1 orange
@@ -14,18 +14,28 @@ stateDiagram-v2
   s1: Confirmed, nothing made yet
   s2: Waiting, but its entry is deleted
   s3: Dismissed
-  s4: Confirmed and made, not yet noted
-  s5: Confirmed
+  s4: Replaced
+  s5: Confirmed and made, not yet noted
+  s6: Confirmed
+  s7: Undone, nothing taken back yet
+  s8: Undone and taken back, not yet noted
   [*] --> s0
-  s0 --> s1: you confirm it, with or without changes
+  s0 --> s1: you confirm it, or a reading adds it without asking
   s0 --> s2: you delete the entry
   s0 --> s3: you dismiss it
-  s1 --> s4: the task or reminder is made
+  s0 --> s4: a newer reading no longer has it
+  s1 --> s5: the task or reminder is made
   s2 --> s3: you dismiss it
-  s4 --> s5: the action is marked as confirmed
+  s5 --> s6: the action is marked as confirmed
+  s6 --> s7: you undo it
+  s7 --> s8: the task is deleted or the reminder cancelled
+  s8 --> s3: the action is marked as dismissed
   class s0 blue
   class s1 orange
   class s2 blue
   class s3 teal
-  class s4 orange
-  class s5 teal
+  class s4 teal
+  class s5 orange
+  class s6 teal
+  class s7 orange
+  class s8 orange

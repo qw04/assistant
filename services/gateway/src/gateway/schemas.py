@@ -20,10 +20,13 @@ from assistant_journal import actions as journal_actions
 from assistant_journal.actions import Action
 from assistant_journal.categories import Category
 from assistant_journal.images import Image
-from assistant_journal.lifecycle import ActionStatus
+from assistant_journal.lifecycle import ActionStatus, SuggestionStatus
 from assistant_journal.models import EntryKind
 from assistant_journal.models import Importance as ActionImportance
+from assistant_journal.readings import EntryFindings, FoundAction, Reading
+from assistant_journal.settings import JournalSettings
 from assistant_journal.store import Entry
+from assistant_journal.suggestions import CategorySuggestion
 from assistant_planner.attention import AttentionReason
 from assistant_planner.calendars import Calendar
 from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
@@ -239,6 +242,9 @@ class EntryOut(BaseModel):
     text: str
     text_version: int = Field(description="Starts at 1 and goes up each time the text changes")
     categories: list[EntryCategoryOut] = Field(description="Those it is in, by name")
+    filed_by_owner: bool = Field(
+        description="Whether you set its categories, so that reading it leaves them alone"
+    )
     images: list[ImageOut] = Field(description="In the order they were added")
     created_at: datetime
     change_number: int
@@ -252,6 +258,7 @@ class EntryOut(BaseModel):
             text=entry.text,
             text_version=entry.text_version,
             categories=[EntryCategoryOut(id=c.id, name=c.name) for c in entry.categories],
+            filed_by_owner=entry.filed_by_owner,
             images=[ImageOut.of(image) for image in entry.images],
             created_at=entry.created_at,
             change_number=entry.change_number,
@@ -349,7 +356,11 @@ class ActionOut(BaseModel):
     sentence: str
     details: ActionDetails = Field(description="As suggested, or once confirmed, as you wanted")
     status: ActionStatus = Field(
-        description="confirming if making the task or reminder was cut short: confirm it again"
+        description="confirming or undoing if that was cut short: do the same again to finish. "
+        "replaced if a newer reading of the entry no longer has it"
+    )
+    added_without_asking: bool = Field(
+        description="Whether a reading added it without waiting for your answer"
     )
     made_id: UUID | None = Field(
         description="The task or reminder it became, as `details.kind` says; null until confirmed"
@@ -365,10 +376,108 @@ class ActionOut(BaseModel):
             sentence=action.sentence,
             details=_action_details(action.details),
             status=action.status,
+            added_without_asking=action.added_without_asking,
             made_id=action.made_id if action.status is ActionStatus.CONFIRMED else None,
             created_at=action.created_at,
             change_number=action.change_number,
         )
+
+
+class FoundActionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    sentence: EntryText = Field(description="The words it comes from, exactly as in the entry")
+    details: ActionDetails
+    add_now: bool = Field(
+        description="True to make its task or reminder without asking; false to ask first"
+    )
+
+
+class ReadingIn(BaseModel):
+    """A whole reading of one entry, whoever made it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text_version: int = Field(ge=1, description="The entry's `text_version` when you read it")
+    category_ids: list[UUID] = Field(
+        max_length=100, description="Every category of the owner's that the entry belongs in"
+    )
+    new_categories: list[CategoryName] = Field(
+        max_length=20, description="Names to suggest for the owner's list"
+    )
+    actions: list[FoundActionIn] = Field(
+        max_length=100, description="Everything in the entry that may need doing"
+    )
+
+    def to_reading(self) -> Reading:
+        return Reading(
+            text_version=self.text_version,
+            category_ids=self.category_ids,
+            new_categories=self.new_categories,
+            actions=[
+                FoundAction(a.sentence, a.details.to_details(), a.add_now) for a in self.actions
+            ],
+        )
+
+
+class CategorySuggestionOut(BaseModel):
+    """A new category that a reading suggests."""
+
+    id: UUID
+    entry_id: UUID
+    name: str
+    status: SuggestionStatus = Field(
+        description="replaced if a newer reading of the entry no longer suggests it"
+    )
+    category_id: UUID | None = Field(description="The category it became; null until accepted")
+    created_at: datetime
+    change_number: int
+
+    @classmethod
+    def of(cls, suggestion: CategorySuggestion) -> CategorySuggestionOut:
+        return cls(
+            id=suggestion.id,
+            entry_id=suggestion.entry_id,
+            name=suggestion.name,
+            status=suggestion.status,
+            category_id=suggestion.category_id,
+            created_at=suggestion.created_at,
+            change_number=suggestion.change_number,
+        )
+
+
+class EntryFindingsOut(BaseModel):
+    """An entry with what was found in it, answered or not, but nothing that was replaced."""
+
+    entry: EntryOut
+    actions: list[ActionOut] = Field(description="Those added by hand too, oldest first")
+    suggested_categories: list[CategorySuggestionOut]
+
+    @classmethod
+    def of(cls, findings: EntryFindings) -> EntryFindingsOut:
+        return cls(
+            entry=EntryOut.of(findings.entry),
+            actions=[ActionOut.of(action) for action in findings.actions],
+            suggested_categories=[CategorySuggestionOut.of(s) for s in findings.suggestions],
+        )
+
+
+class SavedReadingOut(EntryFindingsOut):
+    left_out: list[int] = Field(
+        description="The places in `actions` of those not saved, because their sentence has an "
+        "action you answered or added by hand, or one added without asking"
+    )
+
+
+class ReadingInputsOut(EntryFindingsOut):
+    """Everything needed to read one entry."""
+
+    categories: list[CategoryOut] = Field(description="The owner's whole list, by name")
+    activities: list[str] = Field(
+        description="Those the owner's tasks have, so that the same one gets the same name"
+    )
+    timezone: str = Field(description='The one that "tomorrow at nine" is meant in')
+    always_ask: bool = Field(description="If true, every action waits, whatever its `add_now`")
 
 
 class TaskEditIn(BaseModel):
@@ -1152,3 +1261,20 @@ class SettingsOut(BaseModel):
             max_block_minutes=rules.max_block_minutes,
             change_number=settings.change_number,
         )
+
+
+class JournalSettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    always_ask: bool = Field(
+        description="True to have every action found in an entry wait for your answer"
+    )
+
+
+class JournalSettingsOut(BaseModel):
+    always_ask: bool
+    change_number: int | None = Field(description="Null while these are the starting values")
+
+    @classmethod
+    def of(cls, settings: JournalSettings) -> JournalSettingsOut:
+        return cls(always_ask=settings.always_ask, change_number=settings.change_number)

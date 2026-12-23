@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
@@ -19,6 +19,7 @@ from assistant_journal.actions import (
 from assistant_journal.lifecycle import ActionStatus, InvalidActionStepError
 from assistant_planner.lifecycle import Importance
 from assistant_planner.store import NewTask
+from assistant_reminders.lifecycle import InvalidTransitionError
 from assistant_reminders.store import NewReminder
 from gateway.auth import Owner
 from gateway.journal import entry_errors
@@ -36,7 +37,10 @@ def _actions(request: Request) -> ActionStore:
 
 Actions = Annotated[ActionStore, Depends(_actions)]
 _ANSWERED: dict[int | str, dict[str, Any]] = {
-    409: {"description": "You already answered it differently, or its entry is deleted"}
+    409: {"description": "You answered it differently, it was replaced, or its entry is deleted"}
+}
+_NOT_CONFIRMED: dict[int | str, dict[str, Any]] = {
+    409: {"description": "It waits for your answer or was replaced, so there is nothing to undo"}
 }
 
 
@@ -64,7 +68,7 @@ async def add_action(
         sentence=body.sentence,
         details=body.details.to_details(),
     )
-    with _action_errors(), entry_errors():
+    with action_errors(), entry_errors():
         action, created = await actions.add(owner, new, clock())
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -76,15 +80,14 @@ async def add_action(
 async def list_actions(owner: Owner, actions: Actions) -> list[ActionOut]:
     """The actions that wait for your answer, oldest first.
 
-    One you confirmed is still here if making its task or reminder was cut short.
-    Confirm it again to finish.
+    One that is confirming or undoing was cut short. Confirm or undo it again to finish.
     """
     return [ActionOut.of(action) for action in await actions.unfinished(owner)]
 
 
 @router.get("/actions/{action_id}")
 async def get_action(action_id: UUID, owner: Owner, actions: Actions) -> ActionOut:
-    with _action_errors():
+    with action_errors():
         return ActionOut.of(await actions.get(owner, action_id))
 
 
@@ -104,19 +107,63 @@ async def confirm_action(
     changed. Send the ones you show to be refused if it was confirmed with others.
     """
     details = body.details.to_details() if body and body.details else None
-    with _action_errors(), entry_errors():
+    with action_errors(), entry_errors():
         action = await actions.confirm(owner, action_id, details)
-        if action.status is ActionStatus.CONFIRMING:
-            await _make(owner, action, planner, reminders)
-            action = await actions.finish(owner, action_id)
+        action = await finish_confirming(owner, action, actions, planner, reminders)
     return ActionOut.of(action)
 
 
 @router.post("/actions/{action_id}/dismiss", responses=_ANSWERED)
 async def dismiss_action(action_id: UUID, owner: Owner, actions: Actions) -> ActionOut:
     """Turn an action down. Nothing is made, and it leaves the list for good."""
-    with _action_errors():
+    with action_errors():
         return ActionOut.of(await actions.dismiss(owner, action_id))
+
+
+@router.post("/actions/{action_id}/undo", responses=_NOT_CONFIRMED)
+async def undo_action(
+    action_id: UUID,
+    owner: Owner,
+    actions: Actions,
+    planner: Planner,
+    reminders: Reminders,
+    request: Request,
+) -> ActionOut:
+    """Take back a confirmed action, whether you confirmed it or it was added without asking.
+
+    Its task is deleted, or its reminder cancelled, and the action counts as dismissed.
+    """
+    clock: Callable[[], datetime] = request.app.state.planner_clock
+    with action_errors():
+        # One cut short is made first: only then can no slow retry make it after the undo.
+        action = await actions.get(owner, action_id)
+        await finish_confirming(owner, action, actions, planner, reminders)
+        action = await actions.undo(owner, action_id)
+        if action.status is ActionStatus.UNDOING:
+            await _remove(owner, action, planner, reminders, clock())
+            action = await actions.finish_undo(owner, action_id)
+    return ActionOut.of(action)
+
+
+async def finish_confirming(
+    owner: str, action: Action, actions: ActionStore, planner: Planner, reminders: Reminders
+) -> Action:
+    """Make the task or reminder of an action that is `confirming`; leave any other alone."""
+    if action.status is not ActionStatus.CONFIRMING:
+        return action
+    await _make(owner, action, planner, reminders)
+    return await actions.finish(owner, action.id)
+
+
+async def _remove(
+    owner: str, action: Action, planner: Planner, reminders: Reminders, now: datetime
+) -> None:
+    if isinstance(action.details, TaskDetails):
+        await planner.delete_task(owner, action.made_id, now)
+        return
+    # A completed reminder can't be cancelled, and has nothing left to take back.
+    with suppress(InvalidTransitionError):
+        await reminders.cancel(owner, action.made_id, now)
 
 
 async def _make(owner: str, action: Action, planner: Planner, reminders: Reminders) -> None:
@@ -149,7 +196,7 @@ async def _make(owner: str, action: Action, planner: Planner, reminders: Reminde
 
 
 @contextmanager
-def _action_errors() -> Iterator[None]:
+def action_errors() -> Iterator[None]:
     """Turn domain errors into HTTP answers: unknown id is 404, a second answer is 409."""
     try:
         yield

@@ -80,12 +80,9 @@ class CategoryStore:
                     raise CategoryIdConflictError(new.id)
                 return category, False
             await _refuse_taken_name(session, user_id, new.id, new.name)
-            row = CategoryRow(
-                id=new.id, user_id=user_id, name=new.name, created_at=now, change_number=change
-            )
-            session.add(row)
-            await session.flush()
-            return Category.from_row(row), True
+            return Category.from_row(
+                await insert_category(session, user_id, new, now, change)
+            ), True
 
     async def get(self, user_id: str, category_id: UUID) -> Category:
         async with self._sessions() as session:
@@ -94,7 +91,7 @@ class CategoryStore:
     async def list(self, user_id: str) -> Sequence[Category]:
         """Categories that aren't deleted, by name."""
         async with self._sessions() as session:
-            return by_name(await _current(session, user_id))
+            return by_name(await current_categories(session, user_id))
 
     async def rename(self, user_id: str, category_id: UUID, name: str, now: datetime) -> Category:
         async with self._sessions.begin() as session:
@@ -124,11 +121,23 @@ def by_name(rows: Sequence[CategoryRow]) -> Sequence[Category]:
     return [Category.from_row(row) for row in sorted(rows, key=lambda row: row.name.casefold())]
 
 
-async def _current(session: AsyncSession, user_id: str) -> Sequence[CategoryRow]:
+async def current_categories(session: AsyncSession, user_id: str) -> Sequence[CategoryRow]:
     rows = await session.scalars(
         select(CategoryRow).where(CategoryRow.user_id == user_id, CategoryRow.deleted_at.is_(None))
     )
     return rows.all()
+
+
+async def insert_category(
+    session: AsyncSession, user_id: str, new: NewCategory, now: datetime, change: int
+) -> CategoryRow:
+    """Add one whose id and name are known to be free."""
+    row = CategoryRow(
+        id=new.id, user_id=user_id, name=new.name, created_at=now, change_number=change
+    )
+    session.add(row)
+    await session.flush()
+    return row
 
 
 async def _category(session: AsyncSession, user_id: str, category_id: UUID) -> CategoryRow:
@@ -146,6 +155,6 @@ async def _refuse_taken_name(
     Call this after taking a change number: that holds the owner's lock, so the
     name can't be taken before the transaction ends.
     """
-    for row in await _current(session, user_id):
+    for row in await current_categories(session, user_id):
         if row.id != category_id and row.name.casefold() == name.casefold():
             raise CategoryNameTakenError(row.name)
