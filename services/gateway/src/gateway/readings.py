@@ -10,7 +10,7 @@ from assistant_journal.readings import ReadingRefusedError, ReadingStore, StaleR
 from gateway.actions import Actions, action_errors, finish_confirming
 from gateway.auth import Owner
 from gateway.categories import Categories
-from gateway.journal import entry_errors
+from gateway.journal import AddOns, entry_errors, shown
 from gateway.owner_settings import JournalSettings, OwnerSettings
 from gateway.planner import Planner
 from gateway.reminders import Store as Reminders
@@ -51,6 +51,7 @@ async def get_reading_inputs(
     readings: Readings,
     categories: Categories,
     planner: Planner,
+    add_ons: AddOns,
     settings: OwnerSettings,
     journal_settings: JournalSettings,
 ) -> ReadingInputsOut:
@@ -61,8 +62,9 @@ async def get_reading_inputs(
     """
     with entry_errors():
         findings = await readings.findings(owner, entry_id)
+    [entry] = await shown(owner, add_ons, findings.entry)
     return ReadingInputsOut(
-        **dict(EntryFindingsOut.of(findings)),
+        **dict(EntryFindingsOut.of(findings, entry)),
         categories=[CategoryOut.of(category) for category in await categories.list(owner)],
         activities=sorted({t.activity for t in await planner.list_tasks(owner) if t.activity}),
         timezone=(await settings.get(owner)).timezone,
@@ -79,6 +81,7 @@ async def submit_reading(
     actions: Actions,
     planner: Planner,
     reminders: Reminders,
+    add_ons: AddOns,
     request: Request,
 ) -> SavedReadingOut:
     """Save a whole reading of an entry: its categories, new ones to suggest, and its actions.
@@ -102,10 +105,11 @@ async def submit_reading(
         ) from None
     with action_errors():
         finished = [
-            await finish_confirming(owner, action, actions, planner, reminders)
+            await finish_confirming(owner, action, actions, planner, reminders, add_ons)
             for action in saved.findings.actions
         ]
-    findings = EntryFindingsOut.of(replace(saved.findings, actions=finished))
+    [entry] = await shown(owner, add_ons, saved.findings.entry)
+    findings = EntryFindingsOut.of(replace(saved.findings, actions=finished), entry)
     return SavedReadingOut(**dict(findings), left_out=list(saved.left_out))
 
 
@@ -125,6 +129,7 @@ async def read_entry(
     actions: Actions,
     planner: Planner,
     reminders: Reminders,
+    add_ons: AddOns,
     settings: OwnerSettings,
     journal_settings: JournalSettings,
     request: Request,
@@ -140,9 +145,9 @@ async def read_entry(
             status.HTTP_503_SERVICE_UNAVAILABLE, "nothing is set up to read entries yet"
         )
     inputs = await get_reading_inputs(
-        entry_id, owner, readings, categories, planner, settings, journal_settings
+        entry_id, owner, readings, categories, planner, add_ons, settings, journal_settings
     )
     submitted = await ask(make_reading, inputs, ReadingIn, "reading", entry_id=str(entry_id))
     return await submit_reading(
-        entry_id, submitted, owner, readings, actions, planner, reminders, request
+        entry_id, submitted, owner, readings, actions, planner, reminders, add_ons, request
     )

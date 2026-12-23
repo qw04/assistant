@@ -77,6 +77,16 @@ curl "localhost:8000/entries?first_day=2027-01-04&last_day=2027-01-10" \
 
 File entries under your own categories: add one with `POST /categories`, then send every category an entry should be in to `PUT /entries/{id}/categories`, such as `{"category_ids": ["..."]}`. `GET /entries?category_id=...` lists the entries in one. Deleting a category keeps its entries.
 
+Add-ons give entries extra fields and a way to sort by them (ADR 0013). The first is `priority`, which you set by hand to `low`, `normal` or `high`:
+
+```sh
+curl -X PUT localhost:8000/entries/<id>/add-ons/priority \
+  -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"level": "high"}'
+```
+
+`DELETE` on the same address clears it. `GET /entries?sort=priority` lists high ones first and those without a priority last. A task made from the entry starts with that importance unless you give it its own. `GET /add-ons` lists the add-ons, and `PUT /add-ons/priority` with `{"on": false}` turns one off: its fields and sorting are hidden and its data is kept until you turn it on again.
+
 `GET /entries?progress=open` lists the entries that still have something to do: an action waiting for your answer, an open task or quick reminder, or a repeating task you haven't stopped. `all_done` lists those where something was completed and nothing is open, and `nothing_to_do` the rest. A cancelled, lapsed or deleted task counts for nothing. It works together with the days and the category.
 
 `PATCH /entries/{id}` changes the text, and `DELETE /entries/{id}` takes an entry out of the list. Its tasks stay either way.
@@ -136,11 +146,11 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, their readings, categories and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
+| `services/gateway` | HTTP API: auth, reminders, journal entries, their readings, categories, add-ons and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
-| `libs/journal` | The journal domain: entries, their images, categories and possible actions, and the checks on a reading |
+| `libs/journal` | The journal domain: entries, their images, categories, add-ons and possible actions, and the checks on a reading |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
 | `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |

@@ -21,8 +21,9 @@ from assistant_planner.lifecycle import Importance
 from assistant_planner.store import NewTask
 from assistant_reminders.lifecycle import InvalidTransitionError
 from assistant_reminders.store import NewReminder
+from gateway.add_ons import starting_importance
 from gateway.auth import Owner
-from gateway.journal import entry_errors
+from gateway.journal import AddOns, entry_errors
 from gateway.planner import Planner
 from gateway.reminders import Store as Reminders
 from gateway.schemas import ActionIn, ActionOut, ConfirmIn
@@ -98,6 +99,7 @@ async def confirm_action(
     actions: Actions,
     planner: Planner,
     reminders: Reminders,
+    add_ons: AddOns,
     body: ConfirmIn | None = None,
 ) -> ActionOut:
     """Make the action's task or quick reminder, linked to its entry.
@@ -109,7 +111,7 @@ async def confirm_action(
     details = body.details.to_details() if body and body.details else None
     with action_errors(), entry_errors():
         action = await actions.confirm(owner, action_id, details)
-        action = await finish_confirming(owner, action, actions, planner, reminders)
+        action = await finish_confirming(owner, action, actions, planner, reminders, add_ons)
     return ActionOut.of(action)
 
 
@@ -127,6 +129,7 @@ async def undo_action(
     actions: Actions,
     planner: Planner,
     reminders: Reminders,
+    add_ons: AddOns,
     request: Request,
 ) -> ActionOut:
     """Take back a confirmed action, whether you confirmed it or it was added without asking.
@@ -137,7 +140,7 @@ async def undo_action(
     with action_errors():
         # One cut short is made first: only then can no slow retry make it after the undo.
         action = await actions.get(owner, action_id)
-        await finish_confirming(owner, action, actions, planner, reminders)
+        await finish_confirming(owner, action, actions, planner, reminders, add_ons)
         action = await actions.undo(owner, action_id)
         if action.status is ActionStatus.UNDOING:
             await _remove(owner, action, planner, reminders, clock())
@@ -146,12 +149,17 @@ async def undo_action(
 
 
 async def finish_confirming(
-    owner: str, action: Action, actions: ActionStore, planner: Planner, reminders: Reminders
+    owner: str,
+    action: Action,
+    actions: ActionStore,
+    planner: Planner,
+    reminders: Reminders,
+    add_ons: AddOns,
 ) -> Action:
     """Make the task or reminder of an action that is `confirming`; leave any other alone."""
     if action.status is not ActionStatus.CONFIRMING:
         return action
-    await _make(owner, action, planner, reminders)
+    await _make(owner, action, planner, reminders, add_ons)
     return await actions.finish(owner, action.id)
 
 
@@ -166,10 +174,14 @@ async def _remove(
         await reminders.cancel(owner, action.made_id, now)
 
 
-async def _make(owner: str, action: Action, planner: Planner, reminders: Reminders) -> None:
+async def _make(
+    owner: str, action: Action, planner: Planner, reminders: Reminders, add_ons: AddOns
+) -> None:
     """Make the task or reminder, unless an earlier try already did."""
     details = action.details
     if isinstance(details, TaskDetails):
+        own = None if details.importance is None else Importance(details.importance)
+        earlier = await planner.get_task(owner, action.made_id)
         await planner.add_task(
             owner,
             NewTask(
@@ -178,7 +190,7 @@ async def _make(owner: str, action: Action, planner: Planner, reminders: Reminde
                 title=details.title,
                 duration_minutes=details.duration_minutes,
                 deadline=details.deadline,
-                importance=None if details.importance is None else Importance(details.importance),
+                importance=await starting_importance(add_ons, owner, action.entry_id, own, earlier),
                 activity=details.activity,
             ),
         )

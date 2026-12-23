@@ -1,5 +1,5 @@
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal, Self
@@ -12,12 +12,14 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    JsonValue,
     SecretStr,
     model_validator,
 )
 
 from assistant_journal import actions as journal_actions
 from assistant_journal.actions import Action
+from assistant_journal.add_ons import AddOnSwitch
 from assistant_journal.categories import Category
 from assistant_journal.images import Image
 from assistant_journal.lifecycle import ActionStatus, SuggestionStatus
@@ -246,12 +248,17 @@ class EntryOut(BaseModel):
         description="Whether you set its categories, so that reading it leaves them alone"
     )
     images: list[ImageOut] = Field(description="In the order they were added")
+    add_ons: dict[str, dict[str, JsonValue]] = Field(
+        description="What each add-on that is on holds for it, by the add-on's name. "
+        "A change to this isn't a change to the entry, so its change_number stays",
+        examples=[{"priority": {"level": "high"}}],
+    )
     created_at: datetime
     change_number: int
     deleted_at: datetime | None
 
     @classmethod
-    def of(cls, entry: Entry) -> EntryOut:
+    def of(cls, entry: Entry, add_ons: Mapping[str, BaseModel]) -> EntryOut:
         return cls(
             id=entry.id,
             kind=entry.kind,
@@ -260,10 +267,26 @@ class EntryOut(BaseModel):
             categories=[EntryCategoryOut(id=c.id, name=c.name) for c in entry.categories],
             filed_by_owner=entry.filed_by_owner,
             images=[ImageOut.of(image) for image in entry.images],
+            add_ons={name: value.model_dump(mode="json") for name, value in add_ons.items()},
             created_at=entry.created_at,
             change_number=entry.change_number,
             deleted_at=entry.deleted_at,
         )
+
+
+class AddOnSwitchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on: bool = Field(description="Turning it off hides its fields and sorting, and keeps its data")
+
+
+class AddOnOut(BaseModel):
+    name: str
+    on: bool
+
+    @classmethod
+    def of(cls, switch: AddOnSwitch) -> AddOnOut:
+        return cls(name=switch.name, on=switch.on)
 
 
 Title = Annotated[Storable, Field(min_length=1, max_length=200)]
@@ -284,7 +307,9 @@ class TaskIn(BaseModel):
         default=None, description="Leave out if you don't know yet; it can't be planned until set"
     )
     deadline: UtcInstant | None = None
-    importance: Importance | None = None
+    importance: Importance | None = Field(
+        default=None, description="Left out, it is the priority of the entry it comes from"
+    )
     activity: ActivityName | None = Field(
         default=None, description='The kind of thing it is, such as "piano practice"'
     )
@@ -302,7 +327,9 @@ class TaskDetails(BaseModel):
     title: Title
     duration_minutes: TaskMinutes | None = None
     deadline: UtcInstant | None = None
-    importance: ActionImportance | None = None
+    importance: ActionImportance | None = Field(
+        default=None, description="Left out, it is the priority of the entry it comes from"
+    )
     activity: ActivityName | None = None
 
     def to_details(self) -> journal_actions.TaskDetails:
@@ -454,9 +481,9 @@ class EntryFindingsOut(BaseModel):
     suggested_categories: list[CategorySuggestionOut]
 
     @classmethod
-    def of(cls, findings: EntryFindings) -> EntryFindingsOut:
+    def of(cls, findings: EntryFindings, entry: EntryOut) -> EntryFindingsOut:
         return cls(
-            entry=EntryOut.of(findings.entry),
+            entry=entry,
             actions=[ActionOut.of(action) for action in findings.actions],
             suggested_categories=[CategorySuggestionOut.of(s) for s in findings.suggestions],
         )
@@ -591,7 +618,9 @@ class RepeatingTaskIn(BaseModel):
     deadline_time: Annotated[time, AfterValidator(_clock_time)] | None = Field(
         default=None, description="Each one's deadline, on your clock on its own day"
     )
-    importance: Importance | None = None
+    importance: Importance | None = Field(
+        default=None, description="Left out, it is the priority of the entry it comes from"
+    )
     activity: ActivityName | None = Field(
         default=None, description='The kind of thing it is, such as "piano practice"'
     )

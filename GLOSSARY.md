@@ -44,6 +44,14 @@ _Avoid_: Auto entry, stub, placeholder
 A name on the **Owner**'s own list that **Entries** are filed under. An entry can be in several, or none. Two can't have the same name, whatever the capitals. Deleting one keeps its entries.
 _Avoid_: Tag, label, folder, topic. An **Activity** is for a **Task**, and a **Context** is for a **Reminder**
 
+**Add-on**:
+A part of the journal that gives **Entries** extra fields and a way to sort by them. It never changes an entry or another add-on's fields. The **Owner** can turn one off, which hides what it holds and keeps it. Each is on until then.
+_Avoid_: Plugin, extension, module
+
+**Priority**:
+How much an **Entry** matters: low, normal or high, or none until the **Owner** sets it. It is the first **Add-on**. A **Task** or **Repeating task** made from the entry starts with it as its importance, unless given its own; changing it later leaves them alone.
+_Avoid_: Importance (that is a **Task**'s), urgency
+
 **Action**:
 Something in an **Entry** that may need doing, kept with the sentence it comes from. It is for a **Task** or a **Quick reminder**, and waits until the **Owner** confirms it, with or without changes, or dismisses it. A **Reading** can add one without asking, unless the owner has set that every action asks first. Only a confirmed or added one has a task or reminder. Undoing takes that back and counts as dismissing it; otherwise an answer is final.
 _Avoid_: Action item, to-do

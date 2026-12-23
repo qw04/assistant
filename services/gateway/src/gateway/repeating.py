@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from assistant_journal.store import EntryIdConflictError
 from assistant_planner.repeating import NewRepeatingTask
 from assistant_planner.repeating_store import RepeatingTaskIdConflictError, RepeatingTaskStore
+from gateway.add_ons import starting_importance
 from gateway.auth import Owner
-from gateway.journal import Journal, entry_for
+from gateway.journal import AddOns, Journal, entry_for
 from gateway.schemas import RepeatingTaskIn, RepeatingTaskOut
 
 router = APIRouter(prefix="/repeating-tasks", tags=["repeating tasks"])
@@ -33,6 +34,7 @@ async def create_repeating_task(
     owner: Owner,
     repeating: Repeating,
     journal: Journal,
+    add_ons: AddOns,
     request: Request,
     response: Response,
 ) -> RepeatingTaskOut:
@@ -44,18 +46,21 @@ async def create_repeating_task(
     """
     repeating_id = body.id or uuid4()
     try:
-        is_new = await repeating.get(owner, repeating_id) is None
+        earlier = await repeating.get(owner, repeating_id)
+        entry_id = await entry_for(
+            journal, owner, body.entry_id, repeating_id, body.title, earlier is None, _now(request)
+        )
         new = NewRepeatingTask(
             id=repeating_id,
-            entry_id=await entry_for(
-                journal, owner, body.entry_id, repeating_id, body.title, is_new, _now(request)
-            ),
+            entry_id=entry_id,
             title=body.title,
             repeats=body.repeats,
             first_day=body.first_day,
             duration_minutes=body.duration_minutes,
             deadline_time=body.deadline_time,
-            importance=body.importance,
+            importance=await starting_importance(
+                add_ons, owner, entry_id, body.importance, earlier
+            ),
             activity=body.activity,
         )
         created, added = await repeating.add(owner, new, _now(request))

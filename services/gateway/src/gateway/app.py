@@ -1,9 +1,10 @@
 """Run with: uvicorn gateway.app:create_app --factory"""
 
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -14,9 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from assistant_database.engine import make_engine, make_sessions
 from assistant_ical.fetching import fetch_calendar
 from assistant_journal.actions import ActionStore
+from assistant_journal.add_on_store import AddOnStore
+from assistant_journal.add_ons import AddOn
 from assistant_journal.categories import CategoryStore
 from assistant_journal.files import LocalFolder
 from assistant_journal.image_store import ImageStore
+from assistant_journal.priority import PRIORITY
 from assistant_journal.readings import ReadingStore
 from assistant_journal.settings import JournalSettingsStore
 from assistant_journal.store import JournalStore
@@ -31,6 +35,7 @@ from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 from gateway import (
     actions,
+    add_ons,
     calendars,
     categories,
     check_ins,
@@ -47,6 +52,7 @@ from gateway import (
 from gateway.settings import Settings
 
 log = structlog.get_logger()
+ADD_ONS = (PRIORITY,)
 
 
 def _utc_now() -> datetime:
@@ -60,6 +66,7 @@ def create_app(
     day_planner: planner.DayPlanner | None = None,
     entry_reader: readings.EntryReader | None = None,
     fetch_calendar: FetchCalendar = fetch_calendar,
+    journal_add_ons: Sequence[AddOn[Any]] = ADD_ONS,
 ) -> FastAPI:
     settings = settings or Settings.model_validate({})  # fields come from the environment
     configure_logging(settings.log_level)
@@ -81,6 +88,7 @@ def create_app(
     app.state.journal = JournalStore(sessions)
     app.state.categories = CategoryStore(sessions)
     app.state.images = ImageStore(sessions, LocalFolder(settings.images_folder))
+    app.state.add_ons = AddOnStore(sessions, journal_add_ons)
     app.state.actions = ActionStore(sessions)
     app.state.readings = ReadingStore(sessions)
     app.state.suggestions = CategorySuggestionStore(sessions)
@@ -99,6 +107,7 @@ def create_app(
         journal,
         categories,
         images,
+        add_ons,
         actions,
         readings,
         suggestions,
