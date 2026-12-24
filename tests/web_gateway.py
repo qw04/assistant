@@ -2,17 +2,21 @@
 
 python -m tests.web_gateway   # Playwright starts it; see web/playwright.config.ts
 
-It serves the app built for tests, and adds one address the real gateway doesn't have:
+It serves the app built for tests, and adds two addresses the real gateway doesn't have:
 POST /test/empty takes everything out of the database, so each test starts with nothing.
+POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
 """
 
 import asyncio
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Annotated
 
 import uvicorn
-from pydantic import SecretStr
+from fastapi import Body
+from pydantic import AwareDatetime, SecretStr
 from sqlalchemy import make_url, text
 
 from assistant_database.engine import make_engine
@@ -48,11 +52,21 @@ async def main() -> None:
             web_folder=Path("web/dist-test"),
         )
         async with migrated_engine(LIBRARIES) as engine:
-            app = create_app(settings, engine=engine)
+            set_to: datetime | None = None
+            app = create_app(
+                settings, engine=engine, planner_clock=lambda: set_to or datetime.now(UTC)
+            )
 
             @app.post("/test/empty", status_code=204)
             async def empty() -> None:
+                nonlocal set_to
+                set_to = None
                 await truncate(engine, *LIBRARIES.values())
+
+            @app.post("/test/clock", status_code=204)
+            async def set_clock(now: Annotated[AwareDatetime, Body(embed=True)]) -> None:
+                nonlocal set_to
+                set_to = now
 
             port = int(os.environ["PORT"])
             await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
