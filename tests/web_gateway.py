@@ -11,6 +11,8 @@ seconds: give blocks their reminders, read calendars again and fire the reminder
 POST /test/calendar-link sets what every calendar link leads to, or with null that it is gone.
 POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
 Nobody is signed out by it, however far it moves.
+POST /test/cut-short/<action id> saves the answer "confirm" or "undo" and stops there, as a
+crash would before the task or reminder is made or removed.
 """
 
 import asyncio
@@ -19,7 +21,8 @@ from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 import httpx
 import uvicorn
@@ -42,6 +45,7 @@ from assistant_database.engine import make_engine, make_sessions
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
 from assistant_events import ReminderDue
 from assistant_ical.fetching import fetch_calendar
+from assistant_journal.actions import ActionStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 from gateway import cookies
@@ -172,6 +176,15 @@ async def main() -> None:
                     await conn.execute(
                         text("UPDATE accounts.sign_ins SET last_used_at = :now"), {"now": now}
                     )
+
+            @app.post("/test/cut-short/{action_id}", status_code=204)
+            async def cut_short(
+                action_id: UUID,
+                step: Annotated[Literal["confirm", "undo"], Body(embed=True)],
+                owner: Owner,
+            ) -> None:
+                actions: ActionStore = app.state.actions
+                await (actions.confirm if step == "confirm" else actions.undo)(owner, action_id)
 
             await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
 

@@ -1,5 +1,4 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
 import { type To, useNavigate } from "react-router";
 
 import { AskFirst } from "../../shared/ask-first.tsx";
@@ -11,6 +10,7 @@ import { useSave } from "../../shared/use-save.ts";
 import { draftOf, forgetDraft, keepDraft, useDraft } from "./drafts.ts";
 import styles from "./editor.module.css";
 import { entriesKey } from "./queries.ts";
+import { useIsOpen } from "./use-is-open.ts";
 
 interface Props {
   /** The name of the draft that keeps what is typed until it is saved. */
@@ -88,16 +88,4 @@ export function Editor({ draft, saved, send, onDone, next }: Props) {
       )}
     </div>
   );
-}
-
-/** Whether the owner is still on the page, or has gone elsewhere while something was saving. */
-function useIsOpen() {
-  const isOpen = useRef(false);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
-  return isOpen;
 }

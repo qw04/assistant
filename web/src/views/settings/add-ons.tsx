@@ -1,14 +1,10 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { addOnsQuery } from "../../shared/add-ons.ts";
 import { answer, api } from "../../shared/api/client.ts";
 import { Loaded } from "../../shared/loaded.tsx";
 import { capitalised } from "./capitalised.ts";
 import { Switch } from "./switch.tsx";
-
-const addOnsQuery = queryOptions({
-  queryKey: ["add-ons"],
-  queryFn: () => answer(api.GET("/add-ons")),
-});
 
 export function AddOns() {
   const query = useQuery(addOnsQuery);

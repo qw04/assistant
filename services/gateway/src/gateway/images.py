@@ -36,7 +36,10 @@ _MEDIA_TYPES = [image_format.media_type for image_format in ImageFormat]
 _UNSUPPORTED = "the file is not a JPEG, PNG, WebP or HEIC image"
 _TOO_BIG = f"the image is over {MAX_IMAGE_BYTES // 1024**2} MB"
 _UPLOAD_ANSWERS: dict[int | str, dict[str, Any]] = {
-    200: {"description": "Repeat of an earlier upload with the same id; nothing is added"},
+    200: {
+        "model": ImageOut,
+        "description": "Repeat of an earlier upload with the same id; nothing is added",
+    },
     409: {"description": "The entry is deleted or has too many images, or the id is taken"},
     413: {"description": "The image is too big"},
     415: {"description": _UNSUPPORTED},

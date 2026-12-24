@@ -4,71 +4,130 @@ import { Link, useLocation } from "react-router";
 
 import { Button } from "../../shared/button.tsx";
 import { Failure } from "../../shared/failure.tsx";
-import { Checkbox, TextField } from "../../shared/fields.tsx";
+import { Checkbox, ChoiceField, TextField } from "../../shared/fields.tsx";
 import { Loaded } from "../../shared/loaded.tsx";
-import { settingsQuery, When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
-import { clockAt } from "../../shared/time.ts";
 import styles from "./browse.module.css";
-import { type Filters, PROGRESSES, useFilters } from "./filters.ts";
+import { ByCategory } from "./by-category.tsx";
+import { ByPriority, Days } from "./cards.tsx";
+import { categoriesQuery } from "./categories.ts";
+import { CategoryPicker } from "./category-picker.tsx";
+import { type Filters, type Order, PROGRESSES, useFilters } from "./filters.ts";
+import { WaitingLink } from "./found/waiting.tsx";
 import look from "./look.module.css";
-import { entriesQuery, type Entry } from "./queries.ts";
+import { Pill, Pills } from "./pills.tsx";
+import { usePriorityIsOn } from "./priority.tsx";
+import { entriesQuery } from "./queries.ts";
 
-const NO_FILTERS: Filters = { progress: undefined, from: "", to: "", quick: false };
+const NO_FILTERS = { progress: undefined, from: "", to: "", category: "" };
 
 export function BrowsePage() {
-  const { filters, change } = useFilters();
-  const { progress, from, to } = filters;
+  const { filters: asked, change } = useFilters();
+  const categories = useQuery(categoriesQuery).data;
+  const priorityIsOn = usePriorityIsOn();
+  // The address may be from before a category was deleted or priority was turned off.
+  const filters: Filters = {
+    ...asked,
+    category: categories?.some(({ id }) => id === asked.category) === false ? "" : asked.category,
+    order: asked.order === "priority" && !priorityIsOn ? "newest" : asked.order,
+  };
+  const { progress, from, to, category, order } = filters;
+  const onShowAll =
+    progress || from || to || category
+      ? () => {
+          change(NO_FILTERS);
+        }
+      : undefined;
+  // Other filters give another list, which starts at its top.
+  const key = JSON.stringify(filters);
   const { search } = useLocation();
   return (
-    <Page title="Journal">
+    <Page title="Journal" wide>
       <Link to={{ pathname: "write", search }} className={look.linkButton}>
         Write an entry
       </Link>
-      <FilterBar filters={filters} onChange={change} />
-      <Entries
-        // Other filters give another list, which starts at its top.
-        key={JSON.stringify(filters)}
-        filters={filters}
-        onShowAll={
-          progress || from || to
-            ? () => {
-                change({ ...NO_FILTERS, quick: filters.quick });
-              }
-            : undefined
-        }
-      />
+      <WaitingLink />
+      <div className={styles.browse}>
+        <Statuses
+          chosen={progress}
+          onChoose={(status) => {
+            change({ progress: status });
+          }}
+        />
+        <CategoryPicker
+          chosen={category}
+          onChoose={(id) => {
+            change({ category: id });
+          }}
+        />
+        <FilterBar filters={filters} onChange={change} withPriority={priorityIsOn === true} />
+        <div>
+          {order === "category" ? (
+            <ByCategory key={key} filters={filters} />
+          ) : (
+            <Entries key={key} filters={filters} onShowAll={onShowAll} />
+          )}
+        </div>
+      </div>
     </Page>
+  );
+}
+
+function Statuses({
+  chosen,
+  onChoose,
+}: {
+  chosen: Filters["progress"];
+  onChoose: (status: Filters["progress"]) => void;
+}) {
+  return (
+    <Pills label="Which entries">
+      {PROGRESSES.map(({ value, name }) => (
+        <Pill
+          key={name}
+          type="radio"
+          name="progress"
+          checked={chosen === value}
+          onChange={() => {
+            onChoose(value);
+          }}
+        >
+          {name}
+        </Pill>
+      ))}
+    </Pills>
   );
 }
 
 function FilterBar({
   filters,
   onChange,
+  withPriority,
 }: {
   filters: Filters;
   onChange: (changes: Partial<Filters>) => void;
+  withPriority: boolean;
 }) {
-  const { progress, from, to, quick } = filters;
+  const { from, to, quick, order } = filters;
+  const orders: { value: Order; name: string }[] = [
+    { value: "newest", name: "Newest first" },
+    ...(withPriority ? [{ value: "priority", name: "Highest priority first" } as const] : []),
+    { value: "category", name: "Grouped by category" },
+  ];
   // Open from the start if one of its filters is set, so that none of them is hidden.
   const [startsOpen] = useState(from !== "" || to !== "" || quick);
   return (
     <div className={styles.filters}>
-      <fieldset aria-label="Which entries" className={styles.progress}>
-        {PROGRESSES.map(({ value, name }) => (
-          <label key={name}>
-            <input
-              type="radio"
-              name="progress"
-              checked={progress === value}
-              onChange={() => {
-                onChange({ progress: value });
-              }}
-            />
-            {name}
-          </label>
-        ))}
-      </fieldset>
+      <div className={styles.order}>
+        <ChoiceField
+          label="Order"
+          value={order}
+          choices={orders}
+          onChange={(chosen) => {
+            onChange({ order: chosen });
+          }}
+        />
+      </div>
       <details open={startsOpen}>
         <summary>Days and quick tasks</summary>
         <div className={styles.more}>
@@ -121,7 +180,11 @@ function Entries({
         if (entries.length > 0) {
           return (
             <>
-              <Days entries={entries} />
+              {filters.order === "priority" ? (
+                <ByPriority entries={entries} />
+              ) : (
+                <Days entries={entries} />
+              )}
               {query.hasNextPage && <Older query={query} loaded={entries.length} />}
             </>
           );
@@ -136,48 +199,6 @@ function Entries({
       }}
     </Loaded>
   );
-}
-
-function Days({ entries }: { entries: Entry[] }) {
-  // Without the owner's time zone, `When` says that its days are UTC's.
-  const timeZone = useQuery(settingsQuery).data?.timezone ?? "UTC";
-  const days = Map.groupBy(entries, ({ created_at }) => clockAt(created_at, timeZone).slice(0, 10));
-  return [...days].map(([day, written]) => (
-    <section key={day} aria-labelledby={`day-${day}`} className={styles.day}>
-      <h2 id={`day-${day}`}>{written[0] && <When at={written[0].created_at} show="day" />}</h2>
-      <ul>
-        {written.map((entry) => (
-          <li key={entry.id}>
-            <Card entry={entry} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  ));
-}
-
-function Card({ entry: { id, text, kind, created_at } }: { entry: Entry }) {
-  const { search } = useLocation();
-  return (
-    <Link to={{ pathname: id, search }} className={styles.card}>
-      <span className={styles.excerpt}>{excerpt(text)}</span>
-      <span className={look.quiet}>
-        <When at={created_at} show="time" />
-        {kind === "quick" && " · Quick task"}
-      </span>
-    </Link>
-  );
-}
-
-const EXCERPT_LENGTH = 280;
-
-/** The start of a text. The card cuts it to a few lines, but a screen reader reads all of it. */
-function excerpt(text: string): string {
-  if (text.length <= EXCERPT_LENGTH) return text;
-  // By whole characters, because an emoji can't be cut in half.
-  const characters = [...new Intl.Segmenter().segment(text.slice(0, 2 * EXCERPT_LENGTH))];
-  const start = characters.slice(0, EXCERPT_LENGTH).map(({ segment }) => segment);
-  return `${start.join("")}…`;
 }
 
 /** Loads older entries when it comes near the screen. The button is there if that fails. */

@@ -162,6 +162,7 @@ class JournalStore:
         until: datetime | None = None,
         include_quick: bool = False,
         category_id: UUID | None = None,
+        without_category: bool = False,
         sort_by: AddOn[Any] | None = None,
         picked: PickedEntries | None = None,
     ) -> Sequence[Entry]:
@@ -174,6 +175,7 @@ class JournalStore:
         page starts from where that entry is sorted now, not where it was.
         They were written from `since` up to but not at `until`. Quick entries are
         left out unless asked for, but a category shows everything filed in it.
+        `without_category` leaves only entries that are in no category.
         `picked` limits it further, by what the journal doesn't know.
         """
         place: list[SQLColumnExpression[Any]] = [EntryRow.created_at, EntryRow.id]
@@ -203,6 +205,16 @@ class JournalStore:
             stmt = stmt.where(
                 EntryRow.id != all_(ids) if picked.leave_out else EntryRow.id == any_(ids)
             )
+        if without_category:
+            filed_anywhere = (
+                select(EntryCategoryRow.entry_id)
+                .join(CategoryRow, CategoryRow.id == EntryCategoryRow.category_id)
+                .where(
+                    EntryCategoryRow.entry_id == EntryRow.id,
+                    CategoryRow.deleted_at.is_(None),
+                )
+            )
+            stmt = stmt.where(~filed_anywhere.exists())
         if not include_quick and category_id is None:
             stmt = stmt.where(EntryRow.kind != EntryKind.QUICK)
         async with self._sessions() as session:

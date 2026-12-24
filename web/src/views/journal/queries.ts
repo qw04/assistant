@@ -5,34 +5,38 @@ import type { Filters } from "./filters.ts";
 
 export type Entry = Schemas["EntryOut"];
 
-const PAGE_SIZE = 30;
+interface Listing {
+  pageSize?: number;
+  /** Only entries that are in no category. */
+  withoutCategory?: boolean;
+}
 
 /** Everything read about entries. Invalidate it after changing one. */
 export const entriesKey = ["entries"];
 
-/** The entries that the filters let through, newest first, a page at a time. */
-export function entriesQuery({ progress, from, to, quick }: Filters) {
+/** The entries that the filters let through, a page at a time. */
+export function entriesQuery(
+  { progress, from, to, quick, category, order }: Filters,
+  { pageSize = 30, withoutCategory = false }: Listing = {},
+) {
   // The days can be given in either order.
   const [first, last] = from && to && to < from ? [to, from] : [from, to];
+  const query = {
+    limit: pageSize,
+    include_quick: quick,
+    ...(progress && { progress }),
+    ...(first && { first_day: first }),
+    ...(last && { last_day: last }),
+    ...(category && { category_id: category }),
+    ...(withoutCategory && { without_category: true }),
+    ...(order === "priority" && { sort: "priority" }),
+  };
   return infiniteQueryOptions({
-    queryKey: [...entriesKey, "list", progress, first, last, quick],
+    queryKey: [...entriesKey, "list", query],
     queryFn: ({ pageParam: before }) =>
-      answer(
-        api.GET("/entries", {
-          params: {
-            query: {
-              limit: PAGE_SIZE,
-              include_quick: quick,
-              ...(progress && { progress }),
-              ...(first && { first_day: first }),
-              ...(last && { last_day: last }),
-              ...(before && { before }),
-            },
-          },
-        }),
-      ),
+      answer(api.GET("/entries", { params: { query: { ...query, ...(before && { before }) } } })),
     initialPageParam: "",
-    getNextPageParam: (page) => (page.length < PAGE_SIZE ? undefined : page.at(-1)?.id),
+    getNextPageParam: (page) => (page.length < pageSize ? undefined : page.at(-1)?.id),
   });
 }
 

@@ -17,7 +17,7 @@ Every page of a view is only shown to someone signed in (`src/account/`). When a
 
 Each view owns its folder in `src/views/` and every address under its own, such as `/app/journal/...`. Put its pages in the `routes` of its `index.tsx`, each inside a `Page`, which sets the title and moves the focus; `wide` gives it all of a laptop's width. Only a new view needs a change to `src/views/index.ts`.
 
-Use the shared parts, all of them on one page at `/app/gallery.html` in the development server:
+Use the shared parts, shown on one page at `/app/gallery.html` in the development server:
 
 | For                           | Use                                                                                                                                             |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -33,8 +33,9 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | Opening the next page         | `useLeave`, once something is saved: it leaves the owner alone if they have gone elsewhere since                                                |
 | Saying that something worked  | `useSay`                                                                                                                                        |
 | Saying that something failed  | `Failure`, which `Form` and `Loaded` already hold                                                                                               |
+| Whether an add-on is on       | `addOnsQuery` from `shared/add-ons.ts`                                                                                                          |
 | Colours and spacing           | The variables in `src/base.css`, which cover light and dark                                                                                     |
 
 ## Tests
 
-They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test and signs Ada in, and fails a test that loads anything from another address. `page` is her browser, and `request` the API as she uses it on another device. `signIn` signs in Bob, who must see nothing of hers. `POST /test/clock` with `{"now": "2027-07-09T03:30:00Z"}` sets the time for the API until the test ends. Nothing fires reminders or gives blocks theirs until a test sends `POST /test/work`. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.
+They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test and signs Ada in, and fails a test that loads anything from another address. `page` is her browser, and `request` the API as she uses it on another device. `signIn` signs in Bob, who must see nothing of hers. `POST /test/clock` with `{"now": "2027-07-09T03:30:00Z"}` sets the time for the API until the test ends. `POST /test/cut-short/<action id>` saves an answer to an action as if the gateway stopped halfway. Nothing fires reminders or gives blocks theirs until a test sends `POST /test/work`. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.
