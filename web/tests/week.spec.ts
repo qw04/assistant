@@ -3,9 +3,9 @@
  * Sunday 28 March 2027. The clocks in London go forward on the Sunday; Kolkata's never change.
  */
 
-import type { Browser, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import { heading, ics, setClock, timed } from "./support/calendar.ts";
+import { expectFits, heading, ics, setClock, timed } from "./support/calendar.ts";
 import { Person, type Planned } from "./support/person.ts";
 import { send } from "./support/send.ts";
 import { expect, otherDevice, test, watch } from "./support/test.ts";
@@ -25,20 +25,21 @@ const HERS = {
 const HIS = {
   bicycle: "Mend the bicycle",
   gate: "Paint the gate",
+  plants: "Water the plants",
   landlord: "Ring the landlord",
   club: "Cricket club",
   match: "Match against Howrah",
   email: "bob@example.com",
 };
 
-/** Bob's own browser, of the same kind as Ada's. He signs in as anyone does. */
-async function bobsPage(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+/** As anyone does, by the app's own pages. */
+async function signInAsBob(page: Page) {
   await page.goto("/app/");
+  await expect(heading(page)).toHaveText("Sign in");
+  await expectFits(page);
   await page.getByRole("link", { name: "Sign in with Google" }).click();
   await page.getByRole("link", { name: "Bob" }).click();
   await expect(heading(page)).toHaveText("Journal");
-  return page;
 }
 
 // Or a step that goes wrong would wait for as long as the whole week may take.
@@ -46,9 +47,11 @@ test.use({ actionTimeout: 10_000 });
 
 test("two people live through a week", async ({ page, browser, playwright, request }) => {
   test.setTimeout(600_000); // it takes about 4 minutes in Safari's engine, and GitHub is slower
-  const devices = [request, await otherDevice(playwright, "Bob")];
-  const bobs = await bobsPage(browser);
+  const bobsDevice = await otherDevice(playwright, "Bob");
+  const bobsBrowser = await browser.newContext(); // of the same kind as Ada's
+  const bobs = await bobsBrowser.newPage();
   const expectNothingWrong = watch(bobs);
+  await signInAsBob(bobs);
   const ada = new Person(page, Object.values(HIS));
   const bob = new Person(bobs, Object.values(HERS));
 
@@ -58,7 +61,7 @@ test("two people live through a week", async ({ page, browser, playwright, reque
   const itIs = async (now: string) => {
     // Once before, as blocks planned since the last time get their reminders within seconds.
     const letServicesWork = () =>
-      Promise.all(devices.map((device) => send(device, "POST", "/test/work")));
+      Promise.all([request, bobsDevice].map((device) => send(device, "POST", "/test/work")));
     await letServicesWork();
     await setClock(request, now);
     await letServicesWork();
@@ -127,6 +130,7 @@ test("two people live through a week", async ({ page, browser, playwright, reque
     await itIs("2027-03-23T14:00:00Z"); // 19:30 for Bob, whose reminder is the first to fire
     await bob.completesReminder(HIS.landlord, "Tue 23 Mar 2027, 19:00");
     await ada.goTo("Reminders");
+    await page.reload(); // or this could be the list as it was in the morning
     await expect(page.getByRole("region", { name: "To come" })).toContainText(HERS.bins);
     await itIs("2027-03-23T19:05:00Z");
     await ada.checksIn({ title: HERS.attic, at: "14:00" }, "Done", 30);
@@ -176,7 +180,7 @@ test("two people live through a week", async ({ page, browser, playwright, reque
       await ada.plans({ title: HERS.essay, at: "16:00" });
       await ada.opens({ title: HERS.dentist, at: "14:15" });
       await ada.look();
-      await ada.addsWeeklyEvent(HERS.choir, "2027-03-21T17:00");
+      await ada.addsEvent(HERS.choir, "2027-03-21T17:00", true);
       await ada.follow("Weekly events");
       await ada.follow(HERS.choir);
       await ada.look();
@@ -206,6 +210,7 @@ test("two people live through a week", async ({ page, browser, playwright, reque
 
   await test.step("Saturday: Ada plans the day on which the clocks change", async () => {
     await itIs("2027-03-27T10:00:00Z");
+    await bob.addsReminder(HIS.plants, "2027-03-28T09:00");
     await ada.addsTask(HERS.recording, 60);
     await ada.goTo("Calendar");
     await ada.follow("Next day");
@@ -215,6 +220,8 @@ test("two people live through a week", async ({ page, browser, playwright, reque
   });
 
   await test.step("Sunday: 09:00 comes an hour sooner for Ada, and not for Bob", async () => {
+    await itIs("2027-03-28T03:30:00Z");
+    await bob.completesReminder(HIS.plants, "Sun 28 Mar 2027, 09:00");
     await itIs("2027-03-28T07:55:00Z");
     await ada.goTo("Reminders");
     await expect(page.getByRole("region", { name: "To come" })).toContainText(HERS.recording);
@@ -226,7 +233,7 @@ test("two people live through a week", async ({ page, browser, playwright, reque
       `${HERS.choir}17:00 to 18:00Fixed event`,
     ]);
     await bob.goTo("Calendar");
-    await expect(bobs.getByText("Nothing is on this day.")).toBeVisible();
+    await expect(timed(bobs)).toHaveText(`${HIS.plants}09:00Reminder`);
     await expect(bobs.getByText("The clocks change")).toBeHidden();
 
     await itIs("2027-03-28T09:05:00Z");
@@ -245,6 +252,18 @@ test("two people live through a week", async ({ page, browser, playwright, reque
       expect(his.join(), "or there is nothing for Ada to try").toContain(`/app/${view}/`);
     }
     await Promise.all([ada.findsNothingAt(his), bob.findsNothingAt(hers)]);
+    for (const [owner, stranger] of [
+      [ada, bob],
+      [bob, ada],
+    ] as const) {
+      expect(owner.photos).toHaveLength(1);
+      for (const photo of owner.photos) {
+        expect((await owner.page.request.get(photo)).status()).toBe(200);
+        expect((await stranger.page.request.get(photo)).status()).toBe(404);
+      }
+    }
   });
   expectNothingWrong();
+  await bobsBrowser.close();
+  await bobsDevice.dispose();
 });

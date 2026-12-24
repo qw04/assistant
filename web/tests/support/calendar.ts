@@ -55,7 +55,8 @@ export function ics(...events: [title: string, start: string][]): string {
   return ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR", ""].join("\r\n");
 }
 
-export const file = (content: string) => ({
+/** A calendar file to choose, as if from the disk. */
+export const calendarFile = (content: string) => ({
   name: "family.ics",
   mimeType: "text/calendar",
   buffer: Buffer.from(content),

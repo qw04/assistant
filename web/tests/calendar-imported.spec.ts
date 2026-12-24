@@ -1,8 +1,8 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import {
+  calendarFile,
   expectFits,
-  file,
   FRIDAY_MORNING,
   heading,
   ics,
@@ -38,7 +38,7 @@ async function importLink(page: Page, name: string, address = SECRET) {
 
 async function importFile(page: Page, name: string, content: string) {
   await from(page, "file").getByLabel("Name").fill(name);
-  await from(page, "file").getByLabel("File").setInputFiles(file(content));
+  await from(page, "file").getByLabel("File").setInputFiles(calendarFile(content));
   await button(page, "Import file").click();
 }
 
@@ -89,7 +89,9 @@ test("a calendar's file is replaced with a newer one", async ({ page, request })
   await calendars(page).getByText("Replace with a newer file").click();
   await calendars(page)
     .getByLabel("Newer file")
-    .setInputFiles(file(ics(["Recital", "20270109T170000Z"], ["Party", "20270109T190000Z"])));
+    .setInputFiles(
+      calendarFile(ics(["Recital", "20270109T170000Z"], ["Party", "20270109T190000Z"])),
+    );
   await button(calendars(page), "Replace").click();
   await said(page, "“Family” replaced");
   await expect(calendars(page).getByLabel("Newer file")).toHaveValue("");
@@ -195,7 +197,7 @@ test("a calendar that was removed elsewhere goes when it is replaced", async ({
   const [{ id }] = (await (await request.get("/calendars")).json()) as [{ id: string }];
   await send(request, "DELETE", `/calendars/${id}`);
   await calendars(page).getByText("Replace with a newer file").click();
-  await calendars(page).getByLabel("Newer file").setInputFiles(file(ics()));
+  await calendars(page).getByLabel("Newer file").setInputFiles(calendarFile(ics()));
   await expectFits(page);
   await button(calendars(page), "Replace").click();
   await expect(page.getByText("None yet.")).toBeVisible();

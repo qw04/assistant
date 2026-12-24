@@ -56,7 +56,10 @@ export const test = base.extend<Fixtures>({
   },
 });
 
-/** Watches a page, and gives what fails if it loaded anything from elsewhere or was refused it. */
+/**
+ * Watches a page. Call what it gives at the end: that fails if the page loaded anything from another
+ * address, or if the browser refused something. `page` is watched already.
+ */
 export function watch(page: Page): () => void {
   const elsewhere: string[] = [];
   const refused: string[] = [];

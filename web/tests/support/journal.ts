@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { expect } from "./test.ts";
 
@@ -50,4 +50,13 @@ export async function picture(page: Page, name: string) {
   });
   const buffer = Buffer.from(address.replace(/^.*,/, ""), "base64");
   return { name, mimeType: "image/jpeg", buffer };
+}
+
+/** Picks words as a mouse, a finger or the keyboard would: the browser sees a selection. */
+export async function pick(field: Locator, picked: string): Promise<void> {
+  await field.focus();
+  await field.evaluate((element: HTMLTextAreaElement, sought) => {
+    const start = element.value.indexOf(sought);
+    element.setSelectionRange(start, start + sought.length);
+  }, picked);
 }
