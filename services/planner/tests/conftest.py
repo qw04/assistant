@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -50,3 +51,9 @@ def repeating(sessions: async_sessionmaker[AsyncSession]) -> RepeatingTaskStore:
 @pytest.fixture
 def reminders(sessions: async_sessionmaker[AsyncSession]) -> ReminderStore:
     return ReminderStore(sessions)
+
+
+@pytest.fixture
+async def let_me_in(accounts: AccountStore) -> None:
+    """The service works for whoever has an account. The first one gets the id "me"."""
+    await accounts.let_in("ada@example.com", datetime.now(UTC))

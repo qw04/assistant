@@ -2,15 +2,15 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_accounts.testing import BOB, signed_in
 from assistant_database.engine import make_sessions
 from assistant_planner.calendars import CalendarStore
-from gateway.app import create_app
 
 SATURDAY = "2027-01-09"
 SUNDAY = "2027-01-10"
@@ -98,6 +98,22 @@ async def test_only_what_is_sent_changes(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.parametrize(
+    ("bad", "field"),
+    [
+        ({"min_block_minutes": 91}, "min_block_minutes"),
+        ({"max_block_minutes": 24}, "max_block_minutes"),
+        ({"min_block_minutes": 60, "max_block_minutes": 30}, "min_block_minutes"),
+    ],
+)
+async def test_block_lengths_that_do_not_fit_together_name_a_field_that_was_sent(
+    client: httpx.AsyncClient, bad: dict[str, int], field: str
+) -> None:
+    refused = await client.patch("/settings", json=bad)
+    assert refused.status_code == 422
+    assert [problem["loc"] for problem in refused.json()["detail"]] == [["body", field]]
+
+
+@pytest.mark.parametrize(
     ("bad", "message"),
     [
         ({"timezone": "Mars/Olympus_Mons"}, "unknown time zone 'Mars/Olympus_Mons'"),
@@ -108,8 +124,8 @@ async def test_only_what_is_sent_changes(client: httpx.AsyncClient) -> None:
         ({"break_minutes": None}, "break_minutes can't be null"),
         ({"min_block_minutes": 0}, "greater than or equal to 1"),
         ({"max_block_minutes": 1441}, "less than or equal to 1440"),
-        ({"min_block_minutes": 91}, "min_block_minutes (91) must not be more than"),
-        ({"max_block_minutes": 24}, "must not be more than max_block_minutes (24)"),
+        ({"min_block_minutes": 91}, "the shortest block (91 minutes) must not be longer than"),
+        ({"max_block_minutes": 24}, "must not be longer than the longest (24 minutes)"),
         (
             {"planning_hours": {"monday": {"start": "21:00", "end": "09:00"}}},
             "end must be after start",
@@ -478,15 +494,9 @@ async def test_an_imported_time_without_a_zone_is_read_again_in_the_new_one(
 
 
 async def test_each_owner_has_their_own_settings(
-    client: httpx.AsyncClient, engine: AsyncEngine, clock: Any, settings: Any
+    client: httpx.AsyncClient, anon: httpx.AsyncClient, app: FastAPI, clock: Any
 ) -> None:
     await change(client, break_minutes=45)
-    other = create_app(
-        settings.model_copy(update={"owner_user_id": str(uuid4())}),
-        engine=engine,
-        planner_clock=clock,
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=other), base_url="http://test", headers=client.headers
-    ) as theirs:
-        assert (await read(theirs, "/settings"))["break_minutes"] == 10
+    bobs = await signed_in(app.state.accounts, app.state.sign_ins, BOB, clock())
+    anon.headers["Cookie"] = f"sign_in={bobs}"
+    assert (await read(anon, "/settings"))["break_minutes"] == 10

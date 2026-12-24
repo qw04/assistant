@@ -13,7 +13,10 @@ for (const { name, address } of VIEWS) {
     await page.goto(address);
     await expect(page.getByRole("heading", { level: 1, name })).toBeInViewport();
     await expect(page).toHaveTitle(`${name} · Assistant`);
-    await expect(page.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expectNoSidewaysScroll(page);
     await expectAccessible(page);
   });
@@ -40,6 +43,7 @@ test("every view opens from the navigation, and the way back works", async ({ pa
 test("the navigation works by keyboard", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "Safari's Tab key leaves links out unless it is set to");
   await page.goto("/app/journal");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to the page" });
   await expect(skip).toBeFocused();
@@ -55,6 +59,7 @@ test("the navigation works by keyboard", async ({ page, browserName }) => {
 test("the keyboard can skip the navigation", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "Safari's Tab key leaves links out unless it is set to");
   await page.goto("/app/journal");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();

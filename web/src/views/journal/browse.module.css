@@ -3,6 +3,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   width: 100%;
+  max-width: 58rem;
 }
 
 /* The categories go beside everything else, which stays in one column. */

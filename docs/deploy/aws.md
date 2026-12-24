@@ -13,7 +13,7 @@ Nothing in this repository creates AWS resources yet. This is the shape the code
 | HTTPS for the gateway | Application Load Balancer + ACM certificate | Only the gateway is public; the scheduler takes no inbound traffic |
 | Signing in | `APP_ADDRESS` set to the https address | Uvicorn needs `--forwarded-allow-ips` set to the load balancer's addresses; without it everyone shares one limit on attempts to sign in |
 | Health | `/healthz` (process up) and `/readyz` (database reachable) | ALB target group uses `/readyz` |
-| Secrets | Secrets Manager | `API_TOKEN`, `GOOGLE_CLIENT_SECRET` and the database password, injected as environment variables |
+| Secrets | Secrets Manager | `GOOGLE_CLIENT_SECRET` and the database password, injected as environment variables |
 | CI to AWS | GitHub OIDC role | No long-lived AWS keys stored in GitHub |
 | Events (later) | SNS topic per event type, one SQS queue per consumer | Replaces the scheduler's log publisher (ADR 0003) |
 | Spend guard | AWS Budgets | Email when the monthly forecast passes the cap |

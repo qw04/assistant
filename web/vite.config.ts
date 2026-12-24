@@ -10,7 +10,9 @@ export default defineConfig(({ mode, command }) => {
       outDir: forTests ? "dist-test" : "dist",
       // Only the build for tests holds the gallery of shared parts, and maps to measure coverage.
       sourcemap: forTests,
-      rolldownOptions: { input: forTests ? ["index.html", "gallery.html"] : ["index.html"] },
+      rolldownOptions: {
+        input: ["index.html", "api-docs.html", ...(forTests ? ["gallery.html"] : [])],
+      },
       // The gateway lets the browser load files only, not content written into the page.
       assetsInlineLimit: 0,
     },
@@ -19,20 +21,19 @@ export default defineConfig(({ mode, command }) => {
 });
 
 /**
- * Passes everything outside /app on to the gateway. Until sign-in exists it adds the API token
- * here, in the development server, so the app itself never holds it.
+ * Passes everything outside /app on to the gateway. It takes changes only from the app's own
+ * address, so what comes from this server's pages is passed on as coming from there. Cookies don't
+ * tell ports apart: a browser signed in at the gateway is signed in here too.
  */
 function theApi(mode: string) {
   const env = loadEnv(mode, "..", "");
-  const token = env.API_TOKEN ?? "dev-token"; // the same default as compose.yaml
   return {
     target: env.GATEWAY_URL ?? "http://localhost:8000",
     configure: (proxy: import("vite").HttpProxy.ProxyServer) => {
       proxy.on("proxyReq", (toGateway, request) => {
-        // Another site open in the same browser must not get to use the token.
-        const from = request.headers["sec-fetch-site"];
-        if (from === "same-origin" || from === "none") {
-          toGateway.setHeader("Authorization", `Bearer ${token}`);
+        // Another site's page keeps its own origin, and is refused.
+        if (request.headers.origin === `http://${request.headers.host ?? ""}`) {
+          toGateway.setHeader("Origin", env.APP_ADDRESS ?? "http://localhost:8000");
         }
       });
     },

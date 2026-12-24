@@ -7,8 +7,10 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_accounts.testing import ADA, signed_in
 from assistant_database.engine import make_sessions
 from assistant_planner.repeating_store import RepeatingTaskStore
 
@@ -20,13 +22,16 @@ type MoveTo = Callable[[datetime], Awaitable[None]]
 
 
 @pytest.fixture
-def move_to(engine: AsyncEngine, clock: Any) -> MoveTo:
+def move_to(engine: AsyncEngine, client: httpx.AsyncClient, app: FastAPI, clock: Any) -> MoveTo:
     """Let time pass, with the planner service adding tasks as it does all day."""
     repeating = RepeatingTaskStore(make_sessions(engine))
 
     async def move(now: datetime) -> None:
         clock.now = now
         await repeating.keep_up("me", now)
+        # A sign-in ends after 30 days unused, and some of these tests move by months.
+        cookie = await signed_in(app.state.accounts, app.state.sign_ins, ADA, now)
+        client.headers["Cookie"] = f"sign_in={cookie}"
 
     return move
 

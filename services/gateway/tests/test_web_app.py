@@ -3,7 +3,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from gateway.app import create_app
@@ -78,7 +77,12 @@ async def test_the_browser_may_load_nothing_from_another_address(
         assert headers["x-content-type-options"] == "nosniff"
 
 
-async def test_the_api_keeps_its_addresses_and_its_token(browser: httpx.AsyncClient) -> None:
+async def test_the_docs_load_nothing_from_another_address(browser: httpx.AsyncClient) -> None:
+    response = await browser.get("/docs")
+    assert response.headers["location"] == "/app/api-docs.html"
+
+
+async def test_the_api_keeps_its_addresses(browser: httpx.AsyncClient) -> None:
     assert (await browser.get("/reminders")).status_code == 401
     assert (await browser.get("/healthz")).json() == {"status": "ok"}
 
@@ -91,7 +95,6 @@ async def test_without_a_built_app_only_the_api_is_served(anon: httpx.AsyncClien
 def test_a_folder_without_the_built_app_stops_the_start(tmp_path: Path) -> None:
     settings = Settings(
         database_url="postgresql+asyncpg://unused",
-        api_token=SecretStr("unused"),
         web_folder=tmp_path,
     )
     with pytest.raises(WebAppNotBuiltError, match=r"index\.html"):

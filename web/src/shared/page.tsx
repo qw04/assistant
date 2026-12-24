@@ -8,13 +8,13 @@ let shownLast: string | undefined;
 
 interface Props {
   title: string;
-  children: ReactNode;
-  /** For a page with something beside its main column, if the screen has room for both. */
+  /** Uses all the width of a laptop, which is too wide to read text across. */
   wide?: boolean;
+  children: ReactNode;
 }
 
 /** A page of a view: its title, for the screen, the browser tab and screen readers. */
-export function Page({ title, children, wide = false }: Props) {
+export function Page({ title, wide = false, children }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { pathname } = useLocation();
 
@@ -29,7 +29,7 @@ export function Page({ title, children, wide = false }: Props) {
   }, [pathname]);
 
   return (
-    <div className={styles.page} data-wide={wide}>
+    <div className={styles.page} data-wide={wide || undefined}>
       <title>{`${title} · Assistant`}</title>
       <h1 ref={heading} tabIndex={-1}>
         {title}

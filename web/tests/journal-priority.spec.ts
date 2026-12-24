@@ -63,7 +63,8 @@ test("entries are sorted by priority, unless the add-on is off", async ({ page, 
   await expectAccessible(page);
 
   await request.put("/add-ons/priority", { data: { on: false } });
-  await page.reload();
+  await cards(page).first().getByRole("link").click();
+  await page.getByRole("link", { name: "Back to the journal" }).click();
   await expect(cards(page)).toHaveText([/quiet/, /lesson/, /scales/, /strings/, /tuner/]);
   await expect(page.getByLabel("Order")).toHaveValue("newest");
   await expect(page.getByRole("main")).not.toContainText(/priority/i);

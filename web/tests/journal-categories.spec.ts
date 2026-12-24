@@ -147,7 +147,8 @@ test("categories are added, renamed and deleted", async ({ page, request }) => {
   for (const text of ["Scales", "Arpeggios"]) {
     const id = await written(request, text);
     await request.put(`/entries/${id}/categories`, { data: { category_ids: [music.id] } });
-    await page.reload();
+    await page.getByRole("link", { name: "Back to the journal" }).click();
+    await page.getByRole("link", { name: "Add or change" }).click();
     await expect(row(page, "Music")).toContainText(text === "Scales" ? "1 entry" : "2 entries");
   }
   await row(page, "Music").getByRole("button", { name: "Delete" }).click();
@@ -160,9 +161,17 @@ test("categories are added, renamed and deleted", async ({ page, request }) => {
   await page.getByRole("link", { name: "Back to the journal" }).click();
   await expect(cards(page)).toHaveCount(2);
   await expect(picker(page).locator("label")).toHaveText(["All categories", /Travel/]);
+});
 
-  // An address from before it was deleted shows everything.
-  await page.goto(`/app/journal?category=${music.id}`);
+test("an address from before a category was deleted shows everything", async ({
+  page,
+  request,
+}) => {
+  const id = await category(request, "Piano", await written(request, "Scales"));
+  await written(request, "A quiet day");
+  await request.delete(`/categories/${id}`);
+  await category(request, "Travel");
+  await page.goto(`/app/journal?category=${id}`);
   await expect(cards(page)).toHaveCount(2);
   await expect(picker(page).getByRole("radio", { name: "All categories" })).toBeChecked();
 });

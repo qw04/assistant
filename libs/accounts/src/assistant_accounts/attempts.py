@@ -35,11 +35,18 @@ class Attempt:
     checks: Checks
 
 
+@dataclass(frozen=True)
+class Finished:
+    checks: Checks
+    leads_to: str
+    """The page to open once signed in."""
+
+
 class AttemptStore:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
-    async def start(self, now: datetime) -> Attempt:
+    async def start(self, leads_to: str, now: datetime) -> Attempt:
         attempt = Attempt(
             secret=new_secret(),
             state=new_secret(),
@@ -54,12 +61,13 @@ class AttemptStore:
                     state_hash=hash_of(attempt.state),
                     nonce=attempt.checks.nonce,
                     verifier=attempt.checks.verifier,
+                    leads_to=leads_to,
                     started_at=now,
                 )
             )
         return attempt
 
-    async def finish(self, secret: str, state: str, now: datetime) -> Checks | None:
+    async def finish(self, secret: str, state: str, now: datetime) -> Finished | None:
         """Use the attempt up. None if this browser didn't start it, or it is used or too old."""
         async with self._sessions.begin() as session:
             found = await session.execute(
@@ -69,7 +77,11 @@ class AttemptStore:
                     GoogleAttemptRow.state_hash == hash_of(state),
                     GoogleAttemptRow.started_at > now - ATTEMPT_LASTS,
                 )
-                .returning(GoogleAttemptRow.nonce, GoogleAttemptRow.verifier)
+                .returning(
+                    GoogleAttemptRow.nonce, GoogleAttemptRow.verifier, GoogleAttemptRow.leads_to
+                )
             )
             row = found.one_or_none()
-            return None if row is None else Checks(nonce=row.nonce, verifier=row.verifier)
+            if row is None:
+                return None
+            return Finished(Checks(nonce=row.nonce, verifier=row.verifier), row.leads_to)

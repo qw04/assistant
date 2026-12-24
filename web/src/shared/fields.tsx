@@ -9,7 +9,12 @@ interface Common<Value> {
   hint?: string;
 }
 
-interface TextProps extends Common<string> {
+interface FieldProps<Value> extends Common<Value> {
+  /** Why the API refused the value, from `reasonsByField`. */
+  problem?: string | undefined;
+}
+
+interface TextProps extends FieldProps<string> {
   required?: boolean;
   maxLength?: number;
 }
@@ -17,7 +22,7 @@ interface TextProps extends Common<string> {
 export function TextField({
   type = "text",
   ...props
-}: TextProps & { type?: "text" | "url" | "date" | "time" }) {
+}: TextProps & { type?: "text" | "url" | "date" | "time" | "number" }) {
   return (
     <Field {...props}>{(control) => <input type={type} autoComplete="off" {...control} />}</Field>
   );
@@ -44,7 +49,7 @@ export function ChoiceField<Value extends string>({
   choices,
   onChange,
   ...props
-}: Common<Value> & { choices: { value: Value; name: string }[] }) {
+}: FieldProps<Value> & { choices: { value: Value; name: string }[] }) {
   return (
     <Field
       {...props}
@@ -92,12 +97,14 @@ interface Control {
   required: boolean;
   maxLength?: number;
   "aria-describedby": string | undefined;
+  "aria-invalid": boolean;
   onChange: (event: { target: { value: string } }) => void;
 }
 
 function Field({
   label,
   hint,
+  problem,
   value,
   onChange,
   required = false,
@@ -106,6 +113,8 @@ function Field({
 }: TextProps & { children: (control: Control) => ReactNode }) {
   const id = useId();
   const hintId = `${id}-hint`;
+  const problemId = `${id}-problem`;
+  const about = [problem && problemId, hint && hintId].filter(Boolean).join(" ");
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
@@ -114,11 +123,17 @@ function Field({
         value,
         required,
         ...(maxLength === undefined ? {} : { maxLength }),
-        "aria-describedby": hint === undefined ? undefined : hintId,
+        "aria-describedby": about || undefined,
+        "aria-invalid": problem !== undefined,
         onChange: (event) => {
           onChange(event.target.value);
         },
       })}
+      {problem !== undefined && (
+        <p id={problemId} className={styles.problem}>
+          {problem}
+        </p>
+      )}
       <Hint id={hintId}>{hint}</Hint>
     </div>
   );

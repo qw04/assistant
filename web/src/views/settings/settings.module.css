@@ -1,0 +1,58 @@
+.together {
+  display: grid;
+  gap: var(--gap);
+}
+
+.section {
+  display: grid;
+  gap: var(--gap);
+  width: 100%;
+  padding-bottom: var(--gap-l);
+}
+
+.about {
+  max-width: 36rem;
+  color: var(--ink-quiet);
+}
+
+.days {
+  display: grid;
+  gap: var(--gap-s);
+}
+
+/* On a phone the times go below the day, so that a 12-hour clock has room for its AM and PM. */
+.day {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--gap-s);
+  align-items: start;
+  padding-bottom: var(--gap-s);
+  border-bottom: 1px solid var(--line);
+}
+
+.day > :first-child {
+  grid-column: 1 / -1;
+}
+
+.none {
+  grid-column: 1 / -1;
+  color: var(--ink-quiet);
+}
+
+@media (min-width: 30rem) {
+  .day {
+    grid-template-columns: 8rem 1fr 1fr;
+    min-height: 4.75rem;
+  }
+
+  /* Beside the times, not beside the labels above them. */
+  .day > :first-child {
+    grid-column: 1;
+    padding-top: 1.75rem;
+  }
+
+  .none {
+    grid-column: 2 / -1;
+    padding-top: 2.375rem;
+  }
+}

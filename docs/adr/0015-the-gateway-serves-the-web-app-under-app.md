@@ -6,6 +6,8 @@ The app's API types are made from the API's own description whenever it is check
 
 The gateway sends a Content-Security-Policy with the app that lets the browser load only the gateway's own files.
 
+`/docs`, the page for trying the API, is built with the app for the same reason: FastAPI's own loads its script from another company, and that script could act as whoever is signed in.
+
 ## Considered Options
 
 - **Move the API under `/api`**: the usual layout, but it changes every address the API has, and `/auth/google/callback`, while other work is adding to them.

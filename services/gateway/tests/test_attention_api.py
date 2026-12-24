@@ -317,11 +317,6 @@ async def test_closed_and_deleted_tasks_need_no_attention(client: httpx.AsyncCli
     assert await attention(client) == []
 
 
-async def test_attention_and_pins_need_the_api_token(anon: httpx.AsyncClient) -> None:
-    assert (await anon.get("/attention")).status_code == 401
-    assert (await anon.post(f"/blocks/{uuid4()}/pin")).status_code == 401
-
-
 async def test_a_commitment_over_a_pinned_block_blocks_new_plans_until_it_is_unpinned(
     client: httpx.AsyncClient,
 ) -> None:
