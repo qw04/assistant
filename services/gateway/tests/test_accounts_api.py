@@ -17,8 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_accounts.models import Base as Accounts
+from assistant_accounts.sign_ins import SignInStore, UsedSignIn
 from assistant_accounts.store import AccountStore, LetIn
-from assistant_accounts.testing import ADA, BOB, Person, StandInGoogle
+from assistant_accounts.testing import ADA, BOB, Person, StandInGoogle, signed_in
 from assistant_database.testing import truncate
 from gateway.app import create_app
 from gateway.settings import Settings
@@ -333,6 +334,60 @@ async def test_a_sign_in_lasts_until_unused_for_30_days(
     assert (await browser.get("/account")).status_code == 401
 
 
+async def use_for(days: int, browser: httpx.AsyncClient, clock: Any) -> None:
+    """Uses the app every day, so that the sign-in never ends for want of use."""
+    for _ in range(days):
+        clock.now += timedelta(days=1)
+        assert (await browser.get("/account")).status_code == 200
+
+
+async def test_a_sign_in_ends_after_90_days_however_much_it_is_used(
+    browser: httpx.AsyncClient,
+    google: StandInGoogle,
+    accounts: AccountStore,
+    clock: Any,
+    engine: AsyncEngine,
+) -> None:
+    await sign_in(browser, google)
+    await use_for(89, browser, clock)
+    browser.headers["User-Agent"] = "Laptop"
+    clock.now += timedelta(days=1)
+    assert (await browser.get("/account")).status_code == 401
+    await sign_in(browser, google)
+    assert [s["browser"] for s in (await browser.get("/sign-ins")).json()] == ["Laptop"]
+    assert "Firefox" not in await everything_kept(engine)
+
+
+async def test_a_sign_in_that_has_run_out_is_not_listed(
+    new_browser: NewBrowser, google: StandInGoogle, accounts: AccountStore, clock: Any
+) -> None:
+    phone, laptop = new_browser("Phone"), new_browser("Laptop")
+    await sign_in(phone, google)
+    await use_for(80, phone, clock)
+    await sign_in(laptop, google)
+    await use_for(9, phone, clock)
+    assert len((await laptop.get("/sign-ins")).json()) == 2
+    clock.now += timedelta(days=1)
+    assert [s["browser"] for s in (await laptop.get("/sign-ins")).json()] == ["Laptop"]
+
+
+async def test_the_longest_sign_in_is_a_setting(
+    settings: Settings,
+    engine: AsyncEngine,
+    google: StandInGoogle,
+    accounts: AccountStore,
+    clock: Any,
+) -> None:
+    shorter = settings.model_copy(update={"longest_sign_in_days": 7})
+    app = create_app(shorter, engine=engine, planner_clock=clock, google_transport=google.transport)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=APP) as browser:
+        await sign_in(browser, google)
+        await use_for(6, browser, clock)
+        clock.now += timedelta(days=1)
+        assert (await browser.get("/account")).status_code == 401
+
+
 async def test_sign_ins_unused_for_30_days_are_not_kept(
     new_browser: NewBrowser,
     google: StandInGoogle,
@@ -377,6 +432,50 @@ async def test_all_other_sign_ins_are_ended_at_once(
     assert (await phone.get("/account")).status_code == 401
     assert (await laptop.get("/account")).status_code == 200
     assert (await bobs.get("/account")).status_code == 200
+
+
+@pytest.mark.parametrize("since_last_use", [timedelta(0), timedelta(minutes=5)])
+async def test_ending_the_others_gives_this_browser_a_new_secret(
+    new_browser: NewBrowser,
+    google: StandInGoogle,
+    accounts: AccountStore,
+    clock: Any,
+    since_last_use: timedelta,
+) -> None:
+    laptop, copy = new_browser(), new_browser()
+    await sign_in(laptop, google)
+    copy.cookies = httpx.Cookies(laptop.cookies)
+    clock.now += since_last_use  # after a while, any answer also makes the cookie last longer
+    [before] = (await laptop.get("/sign-ins")).json()
+    clock.now += since_last_use
+    assert (await laptop.post("/sign-ins/end-others")).status_code == 204
+    assert (await copy.get("/account")).status_code == 401
+    [after] = (await laptop.get("/sign-ins")).json()
+    assert (after["id"], after["signed_in_at"]) == (before["id"], before["signed_in_at"])
+
+
+async def test_a_browser_signed_out_meanwhile_cannot_end_the_others(
+    app: FastAPI,
+    new_browser: NewBrowser,
+    google: StandInGoogle,
+    accounts: AccountStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    phone, laptop = new_browser(), new_browser()
+    await sign_in(phone, google)
+    await sign_in(laptop, google)
+    sign_ins: SignInStore = app.state.sign_ins
+    use = sign_ins.use
+
+    async def use_and_sign_out(secret: str, now: datetime) -> UsedSignIn | None:
+        used = await use(secret, now)
+        await sign_ins.end_with_secret(secret)
+        return used
+
+    with monkeypatch.context() as patched:
+        patched.setattr(sign_ins, "use", use_and_sign_out)
+        assert (await laptop.post("/sign-ins/end-others")).status_code == 401
+    assert (await phone.get("/account")).status_code == 200
 
 
 async def test_nobody_sees_or_ends_the_sign_ins_of_another(
@@ -556,3 +655,69 @@ async def test_nothing_about_a_sign_in_reaches_the_logs_and_no_token_is_kept(
     for secret in google.answers:
         assert secret not in kept
     assert not re.search(r"[\w-]{20,}\.[\w-]{20,}\.[\w-]{20,}", logged + kept)  # no token at all
+
+
+async def test_a_page_opened_by_someone_else_is_refused(
+    browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore
+) -> None:
+    """A tab that Ada left open, once Bob has signed in to the same browser."""
+    await sign_in(browser, google, BOB)
+    bob = (await browser.get("/account")).json()["id"]
+    opened_by_ada, opened_by_bob = {"X-Opened-By": "me"}, {"X-Opened-By": bob}
+    entry = {"text": "Dear diary"}
+    refused = await browser.post("/entries", json=entry, headers=opened_by_ada)
+    assert refused.status_code == 412
+    assert refused.json() == {"detail": "this page was opened by another account"}
+    assert (await browser.get("/entries", headers=opened_by_ada)).status_code == 412
+    assert (await browser.get("/entries", headers=opened_by_bob)).json() == []
+    assert (await browser.post("/entries", json=entry, headers=opened_by_bob)).status_code == 201
+
+
+@pytest.fixture
+async def hosted(
+    settings: Settings, engine: AsyncEngine, accounts: AccountStore
+) -> AsyncIterator[tuple[httpx.AsyncClient, str, str]]:
+    """The app at an https address, and what the cookies of Ada and Bob hold."""
+    app = create_app(
+        settings.model_copy(update={"app_address": "https://assistant.example"}), engine=engine
+    )
+    now = datetime.now(UTC)
+    ada, bob = [
+        await signed_in(app.state.accounts, app.state.sign_ins, person, now)
+        for person in (ADA, BOB)
+    ]
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="https://assistant.example",
+        headers={"Origin": "https://assistant.example"},
+    ) as browser:
+        yield browser, ada, bob
+
+
+async def test_the_cookie_is_read_only_by_its_exact_name(
+    hosted: tuple[httpx.AsyncClient, str, str],
+) -> None:
+    browser, ada, bob = hosted
+    name = b"__Host-sign_in="
+    for other in (b"\xa0" + name, b"\x1f" + name, b"__host-sign_in=", b"sign_in="):
+        planted = other + bob.encode()
+        alone = await browser.get("/account", headers={b"Cookie": planted})
+        assert alone.status_code == 401
+        beside = b"a=b;\t" + name + ada.encode() + b" ; c; " + planted
+        answer = await browser.get("/account", headers={b"Cookie": beside})
+        assert answer.json()["email"] == ADA.email
+
+
+async def test_two_cookies_with_the_name_are_refused(
+    hosted: tuple[httpx.AsyncClient, str, str],
+) -> None:
+    browser, ada, bob = hosted
+    one, other = f"__Host-sign_in={ada}", f"__Host-sign_in={bob}"
+    for headers in ([("Cookie", f"{one}; {other}")], [("Cookie", one), ("Cookie", other)]):
+        for method, address in (("GET", "/account"), ("POST", "/auth/sign-out")):
+            refused = await browser.request(method, address, headers=headers)
+            assert refused.status_code == 400
+            assert "clear the cookies" in refused.json()["detail"]
+    for each in (one, other):
+        assert (await browser.get("/account", headers={"Cookie": each})).status_code == 200

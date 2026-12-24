@@ -17,7 +17,7 @@ To make an **Account** for an email address, so that the person who has it can s
 _Avoid_: Invite, register, sign up
 
 **Sign-in**:
-One browser in which an **Owner** is signed in. It ends when they sign out, end it from another one, or don't use it for 30 days.
+One browser in which an **Owner** is signed in. It ends when they sign out, end it from another one, don't use it for 30 days, or 90 days after it began.
 _Avoid_: Session, login, device
 
 **Reminder**:

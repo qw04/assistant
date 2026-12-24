@@ -30,6 +30,18 @@ def from_the_app(request: Request) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "changes can only be made from the app")
 
 
+def _from_a_page_of(account_id: str, request: Request) -> None:
+    """412 if the page was opened by another account: the app says by whom with each request.
+
+    A tab can stay open while someone else signs in to the same browser. The cookie is then theirs,
+    and what is typed in that tab would be saved as theirs.
+    """
+    if request.headers.get("x-opened-by", account_id) != account_id:
+        raise HTTPException(
+            status.HTTP_412_PRECONDITION_FAILED, "this page was opened by another account"
+        )
+
+
 async def current_caller(request: Request) -> Caller:
     """The signed-in account. Else 401."""
     if secret := cookies.SIGN_IN.read(request):
@@ -40,6 +52,7 @@ async def current_caller(request: Request) -> Caller:
         if used is not None:
             if used.noted:
                 request.state.keep_signed_in = secret
+            _from_a_page_of(used.account_id, request)
             return Caller(used.account_id, used.id)
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
 

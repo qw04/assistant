@@ -102,22 +102,64 @@ test.describe("when the sign-in ends while you type", () => {
     await expect(page.getByRole("list", { name: "Reminders" })).toContainText("Practise scales");
   });
 
-  test("signing in again as someone else is pointed out", async ({ page, context }) => {
+  test("someone else who signs in doesn't see the page", async ({ page, context }) => {
     await signIn(context.request, "Bob");
     const tab = await context.newPage();
-    await tab.goto("/app/signed-in");
+    await tab.goto("/app/signed-in"); // any page of the app tells the others
+    await expect(heading(page)).toHaveText("Someone else is signed in");
     await expect(page.getByText("You are now signed in as bob@example.com")).toBeVisible();
-    await expect(page.getByLabel("Title")).toHaveValue("Practise scales");
+    await expect(page.getByLabel("Title")).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
     await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Load again" }).click();
+    await expect(heading(page)).toHaveText("Shared parts");
+    await expect(page.getByLabel("Title")).toHaveValue("");
+  });
+});
+
+test.describe("an entry that isn't saved yet", () => {
+  const typed = "Nobody else may read this";
+  const text = (page: Page) => page.getByLabel("Text");
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/app/journal/write");
+    await text(page).fill(typed);
   });
 
-  test("the page can be loaded again for whoever signed in", async ({ page, context }) => {
-    await signIn(context.request, "Bob");
+  test("waits for whoever typed it to sign in again", async ({ page, context, request }) => {
+    await request.post("/sign-ins/end-others");
+    await page.reload();
+    await expect(heading(page)).toHaveText("Sign in");
+    await signIn(context.request);
+    await page.goto("/app/journal/write");
+    await expect(text(page)).toHaveValue(typed);
+  });
+
+  test("is gone once someone else signs in in its tab", async ({ page, context, request }) => {
+    await request.post("/sign-ins/end-others");
+    await page.reload();
+    await expect(heading(page)).toHaveText("Sign in");
+    for (const who of ["Bob", "Ada"] as const) {
+      await signIn(context.request, who);
+      await page.goto("/app/journal/write");
+      await expect(text(page)).toHaveValue("");
+    }
+  });
+
+  test("can't be saved as someone else's, but comes back", async ({ page, context }) => {
+    await signIn(context.request, "Bob"); // and no page says so
+    await page.getByRole("button", { name: "Save entry" }).click();
+    await expect(heading(page)).toHaveText("Someone else is signed in");
+    await expect(page.getByText(typed)).toHaveCount(0);
+    expect(await (await context.request.get("/entries")).json()).toEqual([]);
+
+    await signIn(context.request);
     const tab = await context.newPage();
-    await tab.goto("/app/tasks"); // any page of the app tells the others
-    await page.getByRole("button", { name: "Load again" }).click();
-    await expect(page.getByText("You are now signed in as")).toBeHidden();
-    await expect(page.getByLabel("Title")).toHaveValue("");
+    await tab.goto("/app/signed-in");
+    await expect(text(page)).toHaveValue(typed);
+    await page.getByRole("button", { name: "Save entry" }).click();
+    await expect(page.getByRole("main").getByRole("listitem")).toContainText(typed);
   });
 });
 
@@ -184,16 +226,35 @@ test("the account page shows who and where you are signed in", async ({ page, re
 });
 
 test("signing out leads to the sign-in page and leaves nothing behind", async ({ page }) => {
+  await page.goto("/app/journal/write");
+  await page.getByLabel("Text").fill("Dear diary");
   await page.goto("/app/settings/account");
-  await page.evaluate(() => {
-    sessionStorage.setItem("draft:new", "Dear diary");
-  });
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(heading(page)).toHaveText("Sign in");
-  expect(await page.evaluate(() => sessionStorage.getItem("draft:new"))).toBeNull();
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("Dear diary");
   await page.goBack();
   await expect(heading(page)).toHaveText("Sign in");
   await expect(page.getByText("ada@example.com")).toBeHidden();
+});
+
+test("signing out reaches every tab", async ({ page, context }) => {
+  const journal = await context.newPage();
+  await journal.goto("/app/journal/write");
+  await journal.getByLabel("Text").fill("Dear diary");
+  const docs = await context.newPage();
+  await docs.goto("/docs");
+  await docs.getByRole("button", { name: "GET /account Read Account" }).click();
+  await docs.getByRole("button", { name: "Try it out" }).click();
+  await docs.getByRole("button", { name: "Execute" }).click();
+  await expect(docs.getByText('"email": "ada@example.com"').first()).toBeVisible();
+
+  await page.goto("/app/settings/account");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(heading(page)).toHaveText("Sign in");
+  await expect(heading(journal)).toHaveText("Sign in");
+  expect(await journal.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("Dear diary");
+  await expect(docs.getByText("ada@example.com")).toHaveCount(0);
+  await expect(docs.getByRole("button", { name: "GET /account Read Account" })).toBeVisible();
 });
 
 test("the account page does without what isn't known", async ({ page }) => {

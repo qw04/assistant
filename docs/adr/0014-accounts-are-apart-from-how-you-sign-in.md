@@ -4,9 +4,11 @@ This replaces the single API token of ADR 0004. An **Account** has an id, an ema
 
 There is no sign-up. The command `python -m gateway.let_in <email>` makes the account, and the first sign-in with that address, confirmed by Google, links it. Anyone else is turned away and nothing about them is kept. The first account gets the id in `OWNER_USER_ID`, so everything saved before is its own without moving a row.
 
-The gateway does the whole exchange with Google and keeps none of Google's tokens. The browser gets a random id in a cookie that scripts can't read, and the database holds its hash. A sign-in ends when it hasn't been used for 30 days, or when its row is deleted. A change made with the cookie must carry the app's own address as its `Origin`.
+The gateway does the whole exchange with Google and keeps none of Google's tokens. The browser gets a random id in a cookie that scripts can't read, and the database holds its hash. A sign-in ends when it hasn't been used for 30 days, or when its row is deleted. It also ends 90 days after it began, however much it is used (`LONGEST_SIGN_IN_DAYS`), so that a stolen one doesn't last for good. NIST advises 30 days at most; 90 was chosen because this is a personal app in which signing in takes one press, and unused sign-ins end after 30 days anyway. Ending all the other sign-ins gives this browser a new secret, so a copy of its old one stops working too. The cookie is read only by its exact name, and a request that has it twice is refused. A change made with the cookie must carry the app's own address as its `Origin`.
 
 A browser sent to Google is remembered with the page it came from, and goes back there. Only a page under `/app` is taken, so a link to `/auth/google` can't lead anywhere else. When a sign-in fails, the app's sign-in page says why.
+
+Two people can share a browser, so what a page shows and what its tab keeps belong to the account that opened it (`web/src/shared/tabs.ts`). The page sends that account's id as `X-Opened-By` with each request, and the gateway refuses it with 412 if someone else is signed in by then. Text that isn't saved waits in its tab for the same account, and is dropped when another one opens a page there. Signing out empties every tab of the app.
 
 There is no other way in: the API token is gone, and a script that wants to use the API needs a decision of its own.
 

@@ -1,5 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 
 import { ButtonLink } from "../shared/button.tsx";
@@ -24,12 +22,6 @@ const PROBLEMS = new Map([
 export function SignInPage() {
   const [asked] = useSearchParams();
   const problem = asked.get("problem");
-
-  // Nothing the last person loaded stays behind for whoever goes back from here.
-  const queries = useQueryClient();
-  useEffect(() => {
-    queries.clear();
-  }, [queries]);
 
   return (
     <main className={styles.alone}>

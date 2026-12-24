@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, SecretStr, TypeAdapter, field_validator, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, TypeAdapter, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ADDRESS = TypeAdapter(AnyHttpUrl)
@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # From the app's registration with Google. Without them, nobody can sign in with Google.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
+    # A sign-in ends this long after it began, however much it is used (ADR 0014).
+    longest_sign_in_days: int = Field(default=90, ge=1, le=365)
     # Where images added to entries are kept, until S3 when the assistant is hosted.
     images_folder: Path = Path("data/images")
     # The built web app. Unset, the gateway serves only the API.

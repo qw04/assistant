@@ -156,9 +156,9 @@ Undo a plan with `POST /day-plans/{day}/restore`, which brings back an earlier v
 
 Let someone else in with the same command. `--undo` takes back a mistyped address until someone has signed in with it. Everyone sees only what is their own.
 
-Under Settings, "Your account" shows where you are signed in, signs out any of those, or all the others at once. A sign-in lasts until it hasn't been used for 30 days. If one ends while you are typing, the page keeps what you typed and offers to sign in again.
+Under Settings, "Your account" shows where you are signed in, signs out any of those, or all the others at once. A sign-in lasts until it hasn't been used for 30 days, and never longer than 90 days (`LONGEST_SIGN_IN_DAYS`). Signing out empties every open tab of the app. If a sign-in ends while you are typing, the page keeps what you typed and offers to sign in again; someone else who signs in doesn't see it.
 
-In the API: `GET /account` says who is signed in, `GET /sign-ins` where, `DELETE /sign-ins/{id}` ends one, `POST /sign-ins/end-others` ends the rest and `POST /auth/sign-out` ends this one. Signing in needs a browser: open `/auth/google`. How it works is in ADR 0014.
+In the API: `GET /account` says who is signed in, `GET /sign-ins` where, `DELETE /sign-ins/{id}` ends one, `POST /sign-ins/end-others` ends the rest and changes this browser's cookie, and `POST /auth/sign-out` ends this one. Signing in needs a browser: open `/auth/google`. How it works is in ADR 0014.
 
 ## Develop
 

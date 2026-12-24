@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 /**
  * What was typed but isn't saved yet. The browser keeps it for this tab, through loading the page
- * again, and forgets it when the tab is closed, so that no journal text stays on the device.
+ * again, and forgets it when the tab is closed, so that no journal text stays on the device. It is
+ * only for the account that typed it: `shared/tabs.ts` drops it when another one opens a page here.
  */
 
 const watching = new Set<() => void>();

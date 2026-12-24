@@ -274,10 +274,14 @@ async def bob(
 
 def browser_with(app: FastAPI, cookie: str) -> httpx.AsyncClient:
     address = app.state.settings.app_address
+    cookies = httpx.Cookies()
+    # The name httpx gives to localhost, so that a new cookie takes the place of this one.
+    cookies.set("sign_in", cookie, domain="localhost.local")
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url=address,
-        headers={"Origin": address, "Cookie": f"sign_in={cookie}"},
+        headers={"Origin": address},
+        cookies=cookies,
     )
 
 

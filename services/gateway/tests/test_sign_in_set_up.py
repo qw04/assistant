@@ -105,6 +105,7 @@ def test_the_apps_address_is_kept_as_browsers_write_it(given: str, origin: str) 
         {"app_address": "https://assistant.example/app"},
         {"google_client_id": "only-this"},
         {"google_client_secret": "only-this"},
+        {"longest_sign_in_days": "0"},
     ],
 )
 def test_settings_that_would_not_work_are_refused_at_the_start(values: dict[str, str]) -> None:

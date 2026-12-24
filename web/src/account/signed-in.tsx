@@ -7,14 +7,13 @@ import { Button, ButtonLink } from "../shared/button.tsx";
 import { Loaded } from "../shared/loaded.tsx";
 import { Page } from "../shared/page.tsx";
 import { accountQuery, googleAddress, isSignedOut } from "../shared/account.ts";
+import { leaveThisTab, listenToTabs, tellTabsOfSignIn } from "../shared/tabs.ts";
 import styles from "./account.module.css";
-
-/** Tells the app's other tabs that this one has found a sign-in, which may be a new one. */
-const CHANNEL = "signed-in";
 
 /**
  * Around every page that needs a sign-in. Without one it leads to the sign-in page. If the sign-in
- * ends later, the page stays as it is, with what was typed in it, below a way to sign in again.
+ * ends later, the page stays as it is, with what was typed in it, below a way to sign in again. If
+ * someone else then signs in, the page is taken off the screen.
  */
 export function SignedIn() {
   const account = useQuery(accountQuery);
@@ -53,12 +52,11 @@ function WhileOpen({ account, hasEnded }: Props) {
   const queries = useQueryClient();
 
   useEffect(() => {
-    const channel = new BroadcastChannel(CHANNEL);
-    channel.postMessage(null);
-    channel.onmessage = () => void queries.refetchQueries(accountQuery);
-    return () => {
-      channel.close();
-    };
+    tellTabsOfSignIn();
+    return listenToTabs({
+      onSignedIn: () => void queries.refetchQueries(accountQuery),
+      onSignedOut: leaveThisTab,
+    });
   }, [queries]);
 
   const hadEnded = useRef(false);
@@ -70,36 +68,42 @@ function WhileOpen({ account, hasEnded }: Props) {
     hadEnded.current = hasEnded;
   }, [hasEnded, isSomeoneElse, queries]);
 
+  if (isSomeoneElse) return <OpenedByAnother opener={openedBy} now={account} />;
   return (
     <>
       <div role="alert" className={styles.notice}>
-        {hasEnded ? (
+        {hasEnded && (
           <>
             <p>You are no longer signed in. What you typed is still here, but isn't saved yet.</p>
             <ButtonLink href={googleAddress("/app/signed-in")} inNewTab>
               Sign in again in a new tab
             </ButtonLink>
           </>
-        ) : (
-          isSomeoneElse && (
-            <>
-              <p>
-                You are now signed in as {account.email}, but this page was opened by{" "}
-                {openedBy.email}. Copy anything you want to keep, then load the page again.
-              </p>
-              <Button
-                onClick={() => {
-                  window.location.reload();
-                }}
-              >
-                Load again
-              </Button>
-            </>
-          )
         )}
       </div>
       <Outlet />
     </>
+  );
+}
+
+/** In place of a page that belongs to the last person who was signed in. */
+function OpenedByAnother({ opener, now }: Record<"opener" | "now", Schemas["AccountOut"]>) {
+  return (
+    <main className={styles.alone}>
+      <Page title="Someone else is signed in">
+        <p>
+          You are now signed in as {now.email}, but this page was opened by {opener.email}. Load it
+          again to go on. What {opener.email} typed here and didn't save is then gone.
+        </p>
+        <Button
+          onClick={() => {
+            window.location.reload();
+          }}
+        >
+          Load again
+        </Button>
+      </Page>
+    </main>
   );
 }
 

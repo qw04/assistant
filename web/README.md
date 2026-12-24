@@ -13,7 +13,7 @@ npm run coverage          # the coverage of all parts, once every part's coverag
 
 The development server needs a sign-in too. Sign in at http://localhost:8000 first: the browser is then signed in on both. Signing in at :5173 works too, but Google sends you back to :8000.
 
-Every page of a view is only shown to someone signed in (`src/account/`). When a sign-in ends, the page stays as it is with a message above it, so a view has nothing to do for that. Signing out empties `sessionStorage`, so what a view keeps there never reaches the next person.
+Every page of a view is only shown to someone signed in (`src/account/`). When a sign-in ends, the page stays as it is with a message above it, so a view has nothing to do for that. If someone else signs in, the page is taken off the screen, and the API refuses what it still sends. Keep what must outlast loading the page again in `sessionStorage`, never in `localStorage`: `src/shared/tabs.ts` empties it in every tab when someone signs out, and when another account opens a page in the tab.
 
 ## Add to a view
 

@@ -1,6 +1,5 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import { useNavigate } from "react-router";
 
 import { accountQuery } from "../../../shared/account.ts";
 import { answer, api, type Schemas } from "../../../shared/api/client.ts";
@@ -10,6 +9,7 @@ import { Loaded } from "../../../shared/loaded.tsx";
 import { useSay } from "../../../shared/messages.tsx";
 import { When } from "../../../shared/owner-time.tsx";
 import { Page } from "../../../shared/page.tsx";
+import { leaveEveryTab } from "../../../shared/tabs.ts";
 import { useSave } from "../../../shared/use-save.ts";
 import styles from "./account-page.module.css";
 import { browserName } from "./browser-name.ts";
@@ -38,14 +38,7 @@ export function AccountPage() {
 }
 
 function SignOut() {
-  const navigate = useNavigate();
-  const signingOut = useSave(
-    () => answer(api.POST("/auth/sign-out")),
-    () => {
-      sessionStorage.clear(); // drafts, which the next person in this tab must not see
-      void navigate("/sign-in");
-    },
-  );
+  const signingOut = useSave(() => answer(api.POST("/auth/sign-out")), leaveEveryTab);
   return (
     <>
       <Button

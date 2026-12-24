@@ -174,7 +174,10 @@ async def main() -> None:
                 set_to = now
                 async with engine.begin() as conn:  # or months of jumping would sign everyone out
                     await conn.execute(
-                        text("UPDATE accounts.sign_ins SET last_used_at = :now"), {"now": now}
+                        text(
+                            "UPDATE accounts.sign_ins SET signed_in_at = :now, last_used_at = :now"
+                        ),
+                        {"now": now},
                     )
 
             @app.post("/test/cut-short/{action_id}", status_code=204)

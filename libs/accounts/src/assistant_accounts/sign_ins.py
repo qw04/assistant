@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, and_, delete, not_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_accounts.models import SignInRow
@@ -36,15 +36,23 @@ class UsedSignIn:
 
 
 class SignInStore:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessions: async_sessionmaker[AsyncSession], lasts_at_most: timedelta
+    ) -> None:
         self._sessions = sessions
+        self._lasts_at_most = lasts_at_most
+
+    def _still_lasts(self, now: datetime) -> ColumnElement[bool]:
+        return and_(
+            SignInRow.last_used_at > now - ENDS_AFTER_UNUSED,
+            SignInRow.signed_in_at > now - self._lasts_at_most,
+        )
 
     async def start(self, account_id: str, browser: str | None, now: datetime) -> str:
         """Sign a browser in. The secret returned is for its cookie and is kept nowhere else."""
         secret = new_secret()
         async with self._sessions.begin() as session:
-            unused = SignInRow.last_used_at <= now - ENDS_AFTER_UNUSED
-            await session.execute(delete(SignInRow).where(unused))
+            await session.execute(delete(SignInRow).where(not_(self._still_lasts(now))))
             session.add(
                 SignInRow(
                     id=uuid.uuid4(),
@@ -62,8 +70,7 @@ class SignInStore:
         async with self._sessions.begin() as session:
             row = await session.scalar(
                 select(SignInRow).where(
-                    SignInRow.secret_hash == hash_of(secret),
-                    SignInRow.last_used_at > now - ENDS_AFTER_UNUSED,
+                    SignInRow.secret_hash == hash_of(secret), self._still_lasts(now)
                 )
             )
             if row is None:
@@ -84,10 +91,7 @@ class SignInStore:
         async with self._sessions() as session:
             rows = await session.scalars(
                 select(SignInRow)
-                .where(
-                    SignInRow.account_id == account_id,
-                    SignInRow.last_used_at > now - ENDS_AFTER_UNUSED,
-                )
+                .where(SignInRow.account_id == account_id, self._still_lasts(now))
                 .order_by(SignInRow.last_used_at.desc(), SignInRow.id)
             )
             return [
@@ -109,12 +113,26 @@ class SignInStore:
                 )
             )
 
-    async def end_others(self, account_id: str, current: UUID) -> None:
-        """End all the account's sign-ins but the current one."""
+    async def end_others(self, account_id: str, current: UUID) -> str | None:
+        """End all the account's sign-ins but the current one, which gets the secret returned.
+
+        So whoever has a copy of its old secret is signed out too. None if it ended meanwhile, and
+        then the others stay.
+        """
+        secret = new_secret()
         async with self._sessions.begin() as session:
+            renewed = await session.scalar(
+                update(SignInRow)
+                .where(SignInRow.account_id == account_id, SignInRow.id == current)
+                .values(secret_hash=hash_of(secret))
+                .returning(SignInRow.id)
+            )
+            if renewed is None:
+                return None
             await session.execute(
                 delete(SignInRow).where(SignInRow.account_id == account_id, SignInRow.id != current)
             )
+        return secret
 
     async def end_with_secret(self, secret: str) -> None:
         """Sign out the browser that holds this secret."""

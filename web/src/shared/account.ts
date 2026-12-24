@@ -8,21 +8,33 @@ import {
 
 import { answer, api, queryDefaults } from "./api/client.ts";
 import { ApiFailure } from "./api/failure.ts";
+import { openPageFor } from "./tabs.ts";
 
 /** Who is signed in. Its error says that a sign-in has ended, and it then keeps who it was. */
 export const accountQuery = queryOptions({
   queryKey: ["account"],
-  queryFn: () => answer(api.GET("/account")),
+  queryFn: async () => {
+    const account = await answer(api.GET("/account"));
+    openPageFor(account.id); // before any view shows what this tab kept
+    return account;
+  },
 });
 
 export function isSignedOut(error: unknown): boolean {
   return error instanceof ApiFailure && error.status === 401;
 }
 
-/** Whenever the API answers anything with "not signed in", `accountQuery` finds out too. */
+/** The API's answer to a page that was opened by another account than is signed in now. */
+function isSomeoneElses(error: unknown): boolean {
+  return error instanceof ApiFailure && error.status === 412;
+}
+
+/** Whenever the API answers that the sign-in ended or changed, `accountQuery` finds out too. */
 export function newQueryClient(): QueryClient {
   const check = (error: DefaultError) => {
-    if (isSignedOut(error)) void client.refetchQueries(accountQuery, { cancelRefetch: false });
+    if (isSignedOut(error) || isSomeoneElses(error)) {
+      void client.refetchQueries(accountQuery, { cancelRefetch: false });
+    }
   };
   const client = new QueryClient({
     defaultOptions: queryDefaults,

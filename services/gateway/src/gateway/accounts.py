@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from starlette.datastructures import URL
 
@@ -180,6 +180,9 @@ async def end_sign_in(sign_in_id: UUID, owner: Owner, sign_ins: SignIns) -> None
 
 
 @router.post("/sign-ins/end-others", status_code=status.HTTP_204_NO_CONTENT)
-async def end_other_sign_ins(caller: CurrentCaller, sign_ins: SignIns) -> None:
-    """Sign out everywhere but in this browser."""
-    await sign_ins.end_others(caller.user_id, caller.sign_in_id)
+async def end_other_sign_ins(request: Request, caller: CurrentCaller, sign_ins: SignIns) -> None:
+    """Sign out everywhere but in this browser, whose cookie changes: a copy stops working."""
+    secret = await sign_ins.end_others(caller.user_id, caller.sign_in_id)
+    if secret is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
+    request.state.keep_signed_in = secret

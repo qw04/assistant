@@ -4,7 +4,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -122,7 +122,9 @@ def create_app(
     app.state.engine = db
     sessions = make_sessions(db)
     app.state.accounts = AccountStore(sessions, first_id=settings.owner_user_id)
-    app.state.sign_ins = SignInStore(sessions)
+    app.state.sign_ins = SignInStore(
+        sessions, lasts_at_most=timedelta(days=settings.longest_sign_in_days)
+    )
     app.state.attempts = AttemptStore(sessions)
     app.state.google = _google(settings, google_transport)
     app.state.sign_in_limit = SignInLimit()

@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response, status
 
 from assistant_accounts.attempts import ATTEMPT_LASTS
 from assistant_accounts.sign_ins import ENDS_AFTER_UNUSED
@@ -15,7 +15,22 @@ class SecretCookie:
         self._lasts = lasts
 
     def read(self, request: Request) -> str | None:
-        return request.cookies.get(self._full_name(request))
+        """What the cookie holds. 400 if it was sent twice, since only one can be this app's.
+
+        Not from `request.cookies`, which is lenient: it takes other names for this one, and the
+        last of two.
+        """
+        name = self._full_name(request)
+        sent = ";".join(request.headers.getlist("cookie")).split(";")
+        pairs = [pair.strip(" \t").partition("=") for pair in sent]
+        found = [value for key, _, value in pairs if key == name]
+        if len(found) > 1:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "the browser sent two cookies for signing in: clear the cookies of this address, "
+                "then sign in again",
+            )
+        return found[0] if found else None
 
     def set(self, request: Request, response: Response, secret: str) -> None:
         response.set_cookie(

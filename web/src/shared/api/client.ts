@@ -1,6 +1,7 @@
 import type { DefaultOptions } from "@tanstack/react-query";
 import createClient from "openapi-fetch";
 
+import { pageOpenedBy } from "../tabs.ts";
 import { ApiFailure, NoAnswer } from "./failure.ts";
 import type { components, paths } from "./types.gen.ts";
 
@@ -9,6 +10,17 @@ export type Schemas = components["schemas"];
 
 /** The API, with every address and field checked against its own description. */
 export const api = createClient<paths>();
+
+// The API then refuses to show or save anything if someone else has signed in since.
+api.use({
+  onRequest({ request, schemaPath }) {
+    const openedBy = pageOpenedBy();
+    // Who is signed in now is what `/account` is asked for, whoever that is.
+    if (openedBy !== null && schemaPath !== "/account") {
+      request.headers.set("X-Opened-By", openedBy);
+    }
+  },
+});
 
 /** What the API answered. Throws an `ApiFailure` if it refused, `NoAnswer` if none came. */
 export async function answer<Data>(
