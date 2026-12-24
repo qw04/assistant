@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useState } from "react";
+import { Link, useHref, useLocation, useNavigate, useParams } from "react-router";
 
 import { answer, api, type Schemas } from "../../shared/api/client.ts";
 import { AskFirst } from "../../shared/ask-first.tsx";
@@ -206,14 +206,9 @@ function Actions({ task }: { task: Task }) {
 /** Opens the list, unless the owner has gone to another page while waiting for the answer. */
 function useToList(): () => void {
   const navigate = useNavigate();
-  const isShown = useRef(false);
-  useEffect(() => {
-    isShown.current = true;
-    return () => {
-      isShown.current = false;
-    };
-  }, []);
+  const thisPage = useHref(useLocation().pathname);
   return () => {
-    if (isShown.current) void navigate("/tasks");
+    // The address changes as soon as a link is followed, before the next page is drawn.
+    if (window.location.pathname === thisPage) void navigate("/tasks");
   };
 }
