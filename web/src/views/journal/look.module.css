@@ -6,6 +6,22 @@
   text-decoration: none;
 }
 
+.plainLinkButton {
+  composes: button from "../../shared/button.module.css";
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.dialog {
+  composes: dialog from "../../shared/ask-first.module.css";
+}
+
+.content {
+  composes: content from "../../shared/ask-first.module.css";
+}
+
 .back {
   color: var(--accent);
 }

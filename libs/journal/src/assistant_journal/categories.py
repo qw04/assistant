@@ -1,15 +1,15 @@
 """The owner's own list of categories, which entries are filed into."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from assistant_database.changes import next_change
-from assistant_journal.models import CategoryRow, ChangeCounterRow
+from assistant_journal.models import CategoryRow, ChangeCounterRow, EntryCategoryRow, EntryRow
 
 
 @dataclass(frozen=True)
@@ -92,6 +92,17 @@ class CategoryStore:
         """Categories that aren't deleted, by name."""
         async with self._sessions() as session:
             return by_name(await current_categories(session, user_id))
+
+    async def count_entries(self, user_id: str) -> Mapping[UUID, int]:
+        """How many entries each category shows, quick ones included. Empty ones are left out."""
+        stmt = (
+            select(EntryCategoryRow.category_id, func.count())
+            .join(EntryRow, EntryRow.id == EntryCategoryRow.entry_id)
+            .where(EntryRow.user_id == user_id, EntryRow.deleted_at.is_(None))
+            .group_by(EntryCategoryRow.category_id)
+        )
+        async with self._sessions() as session:
+            return {category_id: count for category_id, count in await session.execute(stmt)}
 
     async def rename(self, user_id: str, category_id: UUID, name: str, now: datetime) -> Category:
         async with self._sessions.begin() as session:

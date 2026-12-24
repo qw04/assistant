@@ -1,22 +1,11 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
+import { CANT_REACH, cards, messages, written } from "./support/journal.ts";
 import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
 
-const CANT_REACH = "The assistant can't be reached. Check your connection, then try again.";
-
-const cards = (page: Page) => page.getByRole("main").getByRole("listitem");
 const text = (page: Page) => page.getByLabel("Text");
 const save = (page: Page) => page.getByRole("button", { name: "Save entry" });
-const messages = (page: Page) => page.getByRole("status", { name: "Messages" });
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
-
-/** Adds an entry as if it were written at `at`. */
-async function written(request: APIRequestContext, entry: string, at?: string): Promise<string> {
-  if (at !== undefined) await request.post("/test/clock", { data: { now: at } });
-  const answer = await request.post("/entries", { data: { text: entry } });
-  expect(answer.status()).toBe(201);
-  return ((await answer.json()) as { id: string }).id;
-}
 
 async function savedTexts(request: APIRequestContext): Promise<string[]> {
   const answer = await request.get("/entries?include_quick=true");

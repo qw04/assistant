@@ -89,6 +89,10 @@
     padding: 2.5rem 3rem;
   }
 
+  .main:has([data-wide="true"]) {
+    max-width: 64rem;
+  }
+
   .nav {
     position: sticky;
     top: 0;

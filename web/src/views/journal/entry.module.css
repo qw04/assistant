@@ -10,3 +10,22 @@
   gap: var(--gap-s);
   margin-top: var(--gap);
 }
+
+/* The photos, the categories and the priority. */
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+  margin-top: var(--gap-s);
+}
+
+.part h2:focus {
+  outline: none;
+}
+
+.part summary {
+  width: fit-content;
+  padding: 0.625rem 0;
+  color: var(--ink-quiet);
+  cursor: pointer;
+}

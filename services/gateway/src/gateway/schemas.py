@@ -212,6 +212,13 @@ class CategoryOut(BaseModel):
         )
 
 
+class ListedCategoryOut(CategoryOut):
+    entry_count: int = Field(
+        description="How many entries `category_id` lists for it, those of quick tasks included. "
+        "A change to this isn't a change to the category, so its change_number stays"
+    )
+
+
 class EntryCategoryOut(BaseModel):
     """A category that an entry is in."""
 
