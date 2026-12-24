@@ -159,7 +159,7 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 | Path | What it is |
 |---|---|
 | `services/gateway` | HTTP API: signing in, reminders, journal entries, their readings, categories, add-ons and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
-| `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
+| `services/planner` | For every account: keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
 | `libs/accounts` | The accounts domain: who was let in, signing in with Google, and where people are signed in |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |

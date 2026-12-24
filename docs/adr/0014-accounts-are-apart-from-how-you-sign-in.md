@@ -20,4 +20,4 @@ The gateway does the whole exchange with Google and keeps none of Google's token
 
 - Each request with a cookie reads its sign-in, and writes to it at most once a minute.
 - Attempts to sign in are counted in the gateway's memory by network address, so that nothing about anyone is kept. Several copies of the gateway each count for themselves, and behind a load balancer the gateway has to be told the real address (`docs/deploy/aws.md`).
-- The planner service still works for `OWNER_USER_ID` only, until [#52](https://github.com/qw04/assistant/issues/52).
+- The planner service reads the ids of all accounts before each round of work, so a new account needs no restart. It also works for `OWNER_USER_ID`, who may have no account while `API_TOKEN` works; #51 removes that too.

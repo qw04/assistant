@@ -17,7 +17,7 @@ from assistant_planner.store import NewTask, PlannerStore
 from assistant_reminders.lifecycle import ReminderStatus
 from assistant_reminders.store import ReminderStore
 from planner.app import create_app
-from planner.loop import ReminderSync
+from planner.loop import EveryAccount, ReminderSync
 from planner.settings import Settings
 
 ME = "me"
@@ -164,7 +164,11 @@ async def test_run_survives_a_failing_tick(
         return await real(self, user_id)
 
     monkeypatch.setattr(PlannerStore, "last_change", flaky)
-    sync = ReminderSync(plans, reminders, ME, clock=lambda: NOW, interval_seconds=0.01)
+
+    async def only_me() -> list[str]:
+        return [ME]
+
+    sync = EveryAccount(only_me, lambda _: make_sync(plans, reminders), interval_seconds=0.01)
     stop = asyncio.Event()
     running = asyncio.create_task(sync.run(stop))
     for _ in range(200):
