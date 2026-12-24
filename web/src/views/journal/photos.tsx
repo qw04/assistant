@@ -112,7 +112,7 @@ function Photo({ entryId, image: { id, media_type }, name }: PhotoProps) {
     <>
       <a
         href={address}
-        download={`${name}.${media_type.replace("image/", "")}`}
+        download={`${name.toLowerCase().replace(" ", "-")}.${media_type.replace("image/", "")}`}
         className={look.plainLinkButton}
       >
         Download

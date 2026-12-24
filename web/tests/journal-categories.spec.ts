@@ -149,6 +149,8 @@ test("categories are added, renamed and deleted", async ({ page, request }) => {
     await request.put(`/entries/${id}/categories`, { data: { category_ids: [music.id] } });
     await page.getByRole("link", { name: "Back to the journal" }).click();
     await page.getByRole("link", { name: "Add or change" }).click();
+    // Before that, the journal's cards name the category too.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Categories");
     await expect(row(page, "Music")).toContainText(text === "Scales" ? "1 entry" : "2 entries");
   }
   await row(page, "Music").getByRole("button", { name: "Delete" }).click();

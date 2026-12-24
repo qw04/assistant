@@ -8,9 +8,27 @@ const photos = (page: Page) =>
 const chooser = (page: Page) => page.getByLabel("Add photos");
 const heading = (page: Page) => page.getByRole("heading", { name: "Photos" });
 
-/** A real picture, made by the browser. */
+/** A real picture. Not a screenshot, which adds a style that the app's rules refuse in Safari. */
 async function picture(page: Page, name: string) {
-  return { name, mimeType: "image/jpeg", buffer: await page.screenshot({ type: "jpeg" }) };
+  const address = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.getContext("2d")?.fillRect(0, 0, 300, 150);
+    return canvas.toDataURL("image/jpeg");
+  });
+  const buffer = Buffer.from(address.replace(/^.*,/, ""), "base64");
+  return { name, mimeType: "image/jpeg", buffer };
+}
+
+/**
+ * Saves a photo that the page sends, but loses the answer. The photo is sent from here, because a
+ * test can't read a file on its way out of Safari.
+ */
+async function loseAnswers(page: Page, request: APIRequestContext, photo: Buffer): Promise<void> {
+  await page.route("**/images?*", async (route) => {
+    const answer = await request.post(route.request().url(), { data: photo });
+    expect(answer.ok()).toBe(true);
+    await route.abort("connectionreset");
+  });
 }
 
 /** The first bytes of an iPhone's own format, which are all that the API looks at. */
@@ -49,7 +67,7 @@ test("photos are added, opened and removed", async ({ page, request }) => {
   await expectAccessible(page);
   const download = page.waitForEvent("download");
   await opened.getByRole("link", { name: "Download" }).click();
-  expect((await download).suggestedFilename()).toBe("Photo 1.jpeg");
+  expect((await download).suggestedFilename()).toBe("photo-1.jpeg");
   await opened.getByRole("button", { name: "Close" }).click();
   await expect(opened).toBeHidden();
 
@@ -71,11 +89,9 @@ test("photos are added, opened and removed", async ({ page, request }) => {
 test("trying again after a lost answer adds no second photo", async ({ page, request }) => {
   const id = await written(request, "The new piano");
   await page.goto(`/app/journal/${id}`);
-  await page.route("**/images?*", async (route) => {
-    await route.fetch();
-    await route.abort("connectionreset");
-  });
-  await chooser(page).setInputFiles(await picture(page, "piano.jpg"));
+  const photo = await picture(page, "piano.jpg");
+  await loseAnswers(page, request, photo.buffer);
+  await chooser(page).setInputFiles(photo);
   await expect(page.getByText("piano.jpg wasn’t added.")).toBeVisible();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
   await expectNoSidewaysScroll(page);
@@ -136,7 +152,7 @@ test("a photo in the iPhone's own format can be downloaded where it can't be sho
   await expectAccessible(page);
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download" }).click();
-  expect((await download).suggestedFilename()).toBe("Photo 1.heic");
+  expect((await download).suggestedFilename()).toBe("photo-1.heic");
 });
 
 test("a photo that didn't load can be tried again", async ({ page, request }) => {
@@ -156,11 +172,9 @@ test("a photo is added anew if the one of an earlier try was removed", async ({
 }) => {
   const id = await written(request, "The new piano");
   await page.goto(`/app/journal/${id}`);
-  await page.route("**/images?*", async (route) => {
-    await route.fetch();
-    await route.abort("connectionreset");
-  });
-  await chooser(page).setInputFiles(await picture(page, "piano.jpg"));
+  const photo = await picture(page, "piano.jpg");
+  await loseAnswers(page, request, photo.buffer);
+  await chooser(page).setInputFiles(photo);
   await expect(page.getByText(CANT_REACH)).toBeVisible();
   await page.unroute("**/images?*");
   const [image] = (await saved(request, id)) as [{ id: string }];
