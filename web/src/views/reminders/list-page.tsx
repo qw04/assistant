@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useId, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { Button } from "../../shared/button.tsx";
@@ -16,6 +16,7 @@ import {
   useFinish,
 } from "./reminders.ts";
 import styles from "./reminders.module.css";
+import { useFocusAfter } from "./use-focus-after.ts";
 
 export function ListPage() {
   const reminders = useQuery(remindersQuery);
@@ -67,11 +68,7 @@ function OpenOnes(props: { name: string; none: string; reminders: Reminder[] }) 
       ) : (
         <ul className={styles.list}>
           {props.reminders.map((reminder) => (
-            <OpenRow
-              key={reminder.id}
-              reminder={reminder}
-              onLeavingWithFocus={() => heading.current?.focus()}
-            />
+            <OpenRow key={reminder.id} reminder={reminder} heading={heading} />
           ))}
         </ul>
       )}
@@ -81,15 +78,14 @@ function OpenOnes(props: { name: string; none: string; reminders: Reminder[] }) 
 
 function OpenRow({
   reminder,
-  onLeavingWithFocus,
+  heading,
 }: {
   reminder: Reminder;
-  onLeavingWithFocus: () => void;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const row = useRef<HTMLLIElement>(null);
-  const finishing = useFinish(reminder.id, () => {
-    if (row.current?.contains(document.activeElement)) onLeavingWithFocus();
-  });
+  useFocusAfter(row, heading);
+  const finishing = useFinish(reminder.id);
   return (
     <li ref={row} className={styles.row}>
       <Summary reminder={reminder}>{kindOf(reminder)}</Summary>

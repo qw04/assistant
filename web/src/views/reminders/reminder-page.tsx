@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { answer, api, type Schemas } from "../../shared/api/client.ts";
@@ -24,8 +24,10 @@ import {
   useShowSaved,
 } from "./reminders.ts";
 import styles from "./reminders.module.css";
+import { useFocusAfter } from "./use-focus-after.ts";
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 export function ReminderPage() {
   const { id } = useParams();
@@ -35,14 +37,18 @@ export function ReminderPage() {
       <Loaded from={reminders}>
         {(all) => {
           const reminder = all.find((each) => each.id === id);
-          return reminder ? <Details reminder={reminder} /> : <p>There is no such reminder.</p>;
+          return reminder ? (
+            <Details reminder={reminder} asOf={reminders.dataUpdatedAt} />
+          ) : (
+            <p>There is no such reminder.</p>
+          );
         }}
       </Loaded>
     </Page>
   );
 }
 
-function Details({ reminder }: { reminder: Reminder }) {
+function Details({ reminder, asOf }: { reminder: Reminder; asOf: number }) {
   const state = useRef<HTMLParagraphElement>(null);
   return (
     <div className={styles.sections}>
@@ -59,20 +65,30 @@ function Details({ reminder }: { reminder: Reminder }) {
           <Link to={`/journal/${reminder.entry_id}`}>Open the entry it came from</Link>
         )}
       </div>
-      {isOpen(reminder) && (
-        <>
-          {/* Its buttons go away once it is dealt with, and would take the focus with them. */}
-          <Finish id={reminder.id} onFinished={() => state.current?.focus()} />
-          <Snooze id={reminder.id} />
-        </>
-      )}
+      {isOpen(reminder) && <Changes reminder={reminder} asOf={asOf} focusAfter={state} />}
       <History id={reminder.id} />
     </div>
   );
 }
 
-function Finish({ id, onFinished }: { id: string; onFinished: () => void }) {
-  const finishing = useFinish(id, onFinished);
+/** What can be done to a reminder until it is dealt with. */
+function Changes(props: {
+  reminder: Reminder;
+  asOf: number;
+  focusAfter: RefObject<HTMLElement | null>;
+}) {
+  const place = useRef<HTMLDivElement>(null);
+  useFocusAfter(place, props.focusAfter);
+  return (
+    <div ref={place} className={styles.sections}>
+      <Finish id={props.reminder.id} />
+      <Snooze reminder={props.reminder} asOf={props.asOf} />
+    </div>
+  );
+}
+
+function Finish({ id }: { id: string }) {
+  const finishing = useFinish(id);
   return (
     <div className={styles.section}>
       <div className={styles.buttons}>
@@ -100,24 +116,30 @@ function Finish({ id, onFinished }: { id: string; onFinished: () => void }) {
   );
 }
 
-function Snooze({ id }: { id: string }) {
-  const [inAnHour] = useState(() => new Date(Date.now() + HOUR_MS).toISOString());
+/** `asOf` is when the reminder was last loaded: a page can stay open for hours. */
+function Snooze({ reminder, asOf }: { reminder: Reminder; asOf: number }) {
+  const after = Math.max(asOf, Date.parse(reminder.due_at));
+  const [suggested, setSuggested] = useState(() => anHourAfter(after));
+  if (Date.parse(suggested) <= after) setSuggested(anHourAfter(after));
   const [typed, setTyped] = useState<string>();
   const settings = useQuery(settingsQuery);
-  const until = typed ?? (settings.data ? clockAt(inAnHour, settings.data.timezone) : "");
+  const until = typed ?? (settings.data ? clockAt(suggested, settings.data.timezone) : "");
   const instantOf = useInstantOf();
   const showSaved = useShowSaved();
   const say = useSay();
   const snoozing = useSave(
-    async (clock: string) =>
+    async (until: { typed: string | undefined; suggested: string }) =>
       answer(
         api.POST("/reminders/{reminder_id}/snooze", {
-          params: { path: { reminder_id: id } },
-          body: { until: await instantOf(clock) },
+          params: { path: { reminder_id: reminder.id } },
+          body: {
+            until: until.typed === undefined ? until.suggested : await instantOf(until.typed),
+          },
         }),
       ),
     (snoozed) => {
       showSaved(snoozed);
+      setTyped(undefined);
       say("Reminder snoozed");
     },
   );
@@ -126,12 +148,17 @@ function Snooze({ id }: { id: string }) {
       action="Snooze"
       saving={snoozing}
       onSubmit={() => {
-        snoozing.save(until);
+        snoozing.save({ typed, suggested });
       }}
     >
       <DateTimeField label="Snooze until" value={until} onChange={setTyped} required />
     </Form>
   );
+}
+
+/** To the minute, as the field shows it. */
+function anHourAfter(moment: number): string {
+  return new Date(Math.floor((moment + HOUR_MS) / MINUTE_MS) * MINUTE_MS).toISOString();
 }
 
 function History({ id }: { id: string }) {

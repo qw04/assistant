@@ -9,11 +9,15 @@ export type Reminder = Schemas["ReminderOut"];
 /** How often an open page asks again, so that a reminder that fires moves by itself. */
 const ASK_AGAIN_MS = 10_000;
 
+/** After a first load that failed, asking again by itself would make its message come and go. */
+const onceLoaded = ({ state }: { state: { data: unknown } }) =>
+  state.data !== undefined && ASK_AGAIN_MS;
+
 /** Every reminder. All pages of this view read from it, so they never disagree. */
 export const remindersQuery = queryOptions({
   queryKey: ["reminders"],
   queryFn: () => answer(api.GET("/reminders")),
-  refetchInterval: ASK_AGAIN_MS,
+  refetchInterval: onceLoaded,
 });
 
 export const historyQuery = (id: string) =>
@@ -23,7 +27,7 @@ export const historyQuery = (id: string) =>
       answer(
         api.GET("/reminders/{reminder_id}/history", { params: { path: { reminder_id: id } } }),
       ),
-    refetchInterval: ASK_AGAIN_MS,
+    refetchInterval: onceLoaded,
   });
 
 export const STATUS_NAMES: Record<Reminder["status"], string> = {
@@ -54,7 +58,7 @@ export function useShowSaved(): (saved: Reminder) => void {
 }
 
 /** Completes or cancels a reminder, for good. */
-export function useFinish(id: string, onFinished: () => void): Saving<"complete" | "cancel"> {
+export function useFinish(id: string): Saving<"complete" | "cancel"> {
   const showSaved = useShowSaved();
   const say = useSay();
   const params = { params: { path: { reminder_id: id } } };
@@ -67,7 +71,6 @@ export function useFinish(id: string, onFinished: () => void): Saving<"complete"
       ),
     (finished) => {
       say(`Reminder ${finished.status}`);
-      onFinished();
       showSaved(finished);
     },
   );

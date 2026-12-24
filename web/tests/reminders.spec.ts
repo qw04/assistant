@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
+import { GATEWAY } from "./support/gateway.ts";
 import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
 
 const CANT_REACH = "The assistant can't be reached. Check your connection, then try again.";
@@ -29,6 +30,11 @@ async function change(request: APIRequestContext, { id }: Reminder, step: string
 /** What the planner and the scheduler do every few seconds. */
 async function letServicesWork(request: APIRequestContext) {
   expect((await request.post("/test/work")).status()).toBe(204);
+}
+
+async function expectFits(page: Page) {
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
 }
 
 const section = (page: Page, name: string) => page.getByRole("region", { name });
@@ -61,8 +67,7 @@ test("reminders are listed by whether they have fired, are to come or are dealt 
     /Buy stamps.*Cancelled/,
     /Ring Mum.*Completed/,
   ]);
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectFits(page);
 
   // It is still open on the way back from one of them.
   await page.getByRole("link", { name: "Ring Mum" }).click();
@@ -75,7 +80,7 @@ test("without reminders each list says so", async ({ page }) => {
   await page.goto("/app/reminders");
   await expect(section(page, "Fired")).toContainText("Nothing is waiting for you.");
   await expect(section(page, "To come")).toContainText("Nothing is to come.");
-  await expectAccessible(page);
+  await expectFits(page);
 });
 
 test("a block's reminder is told apart from a quick one", async ({ page, request }) => {
@@ -106,6 +111,7 @@ test("a block's reminder is told apart from a quick one", async ({ page, request
   await expect(row(page, "Write the essay")).toContainText("12:00");
   await expect(row(page, "Write the essay")).toContainText("Announces a block");
   await expect(row(page, "Write the essay")).not.toContainText("Quick reminder");
+  await expectFits(page);
 });
 
 test("a reminder that fires while the list is open moves without a reload", async ({
@@ -117,10 +123,12 @@ test("a reminder that fires while the list is open moves without a reload", asyn
   await page.goto("/app/reminders");
   await expect(section(page, "To come")).toContainText("Water the plants");
 
+  await page.getByRole("link", { name: "Water the plants" }).focus();
   await letServicesWork(request);
   await page.clock.fastForward("00:15");
   await expect(section(page, "Fired")).toContainText("Water the plants");
   await expect(section(page, "To come")).not.toContainText("Water the plants");
+  await expect(page.getByRole("heading", { name: "To come" })).toBeFocused();
 });
 
 test("a reminder is added on the owner's clock", async ({ page, request }) => {
@@ -130,8 +138,7 @@ test("a reminder is added on the owner's clock", async ({ page, request }) => {
   await page.getByLabel("Title").fill("Renew the passport");
   await page.getByLabel("Due").fill("2099-07-09T09:00");
   await page.getByLabel("Notes").fill("Bring two photos");
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectFits(page);
   await button(page, "Add reminder").click();
 
   await expect(page).toHaveURL("/app/reminders");
@@ -154,6 +161,7 @@ test("trying again after a lost answer adds no second reminder", async ({ page, 
   await button(page, "Add reminder").click();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
   await expect(page.getByLabel("Title")).toHaveValue("Practise scales");
+  await expectFits(page);
 
   await page.unroute("**/reminders");
   await button(page, "Add reminder").click();
@@ -169,7 +177,7 @@ test("a reminder is completed from the list, also after a failure", async ({ pag
   await page.route("**/complete", (route) => route.abort());
   await button(page, "Complete Ring Mum").click();
   await expect(row(page, "Ring Mum")).toContainText(CANT_REACH);
-  await expectNoSidewaysScroll(page);
+  await expectFits(page);
 
   await page.unroute("**/complete");
   await button(page, "Complete Ring Mum").press("Enter");
@@ -190,8 +198,7 @@ test("a fired reminder is snoozed, and its history says so", async ({ page, requ
   await expect(page.getByText("The fern")).toBeVisible();
   const history = page.getByRole("list", { name: "History" });
   await expect(history.getByRole("listitem")).toHaveText([/^Added/, /^Fired/]);
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectFits(page);
 
   await page.getByLabel("Snooze until").fill("2099-07-09T09:00");
   await button(page, "Snooze").click();
@@ -204,19 +211,79 @@ test("a fired reminder is snoozed, and its history says so", async ({ page, requ
   ]);
 });
 
-test("snoozing suggests an hour from now and refuses a time that has passed", async ({
+test("snoozing suggests an hour after it is due, or after now once that has passed", async ({
   page,
   request,
 }) => {
   await request.patch("/settings", { data: { timezone: "Asia/Kolkata" } });
-  const { id } = await remind(request, "Water the plants", "2099-01-09T09:00:00Z");
-  await page.clock.install({ time: "2099-01-01T10:00:00Z" });
+  const { id } = await remind(request, "Water the plants", "2099-01-01T10:00:00Z");
+  await page.clock.install({ time: "2099-01-01T08:00:00Z" });
   await page.goto(`/app/reminders/${id}`);
-  await expect(page.getByLabel("Snooze until")).toHaveValue("2099-01-01T16:30");
+  const until = page.getByLabel("Snooze until");
+  await expect(until).toHaveValue("2099-01-01T16:30");
 
+  // The page stays open past the suggested time.
+  await page.clock.fastForward("04:00:00");
+  await expect(until).toHaveValue("2099-01-01T18:30");
+  await button(page, "Snooze").click();
+  await expect(messages(page)).toContainText("Reminder snoozed");
+  await expect(page.getByText("Due Thu 1 Jan 2099, 18:30")).toBeVisible();
+});
+
+test("the suggested time is right when the clocks go back over it", async ({ page, request }) => {
+  await request.patch("/settings", { data: { timezone: "Europe/London" } });
+  // An hour later the clock says 01:10 for the second time.
+  const { id } = await remind(request, "Water the plants", "2027-10-31T00:10:00Z");
+  await page.goto(`/app/reminders/${id}`);
+  await expect(page.getByLabel("Snooze until")).toHaveValue("2027-10-31T01:10");
+  await button(page, "Snooze").click();
+  await expect(messages(page)).toContainText("Reminder snoozed");
+  expect(await (await request.get(`/reminders/${id}`)).json()).toMatchObject({
+    due_at: "2027-10-31T01:10:00Z",
+  });
+});
+
+test("snoozing to a time that has passed is refused", async ({ page, request }) => {
+  const { id } = await remind(request, "Water the plants", "2099-01-09T09:00:00Z");
+  await page.goto(`/app/reminders/${id}`);
   await page.getByLabel("Snooze until").fill("2026-01-01T09:00");
   await button(page, "Snooze").click();
   await expect(page.getByText("Until: must be in the future.")).toBeVisible();
+  await expectFits(page);
+});
+
+test("a slow answer to adding leaves the owner on the page they opened since", async ({ page }) => {
+  await page.goto("/app/reminders/new");
+  const held = Promise.withResolvers<undefined>();
+  await page.route("**/reminders", async (route) => {
+    if (route.request().method() === "POST") await held.promise;
+    await route.continue();
+  });
+  await page.getByLabel("Title").fill("Practise scales");
+  await page.getByLabel("Due").fill("2099-01-09T09:00");
+  await button(page, "Add reminder").click();
+  await page.getByRole("link", { name: "Tasks" }).click();
+  held.resolve(undefined);
+  await expect(messages(page)).toContainText("Reminder added");
+  await expect(page).toHaveURL("/app/tasks");
+});
+
+test("a first load that fails stays on the screen until it is tried again", async ({ page }) => {
+  await page.clock.install();
+  let asked = 0;
+  // Only the API: the page itself is at /app/reminders.
+  await page.route(`${GATEWAY.url}/reminders`, async (route) => {
+    asked += 1;
+    await route.fulfill({ status: 429, json: { detail: "too many requests" } });
+  });
+  await page.goto("/app/reminders");
+  await expect(page.getByText("Too many requests.")).toBeVisible();
+  await page.clock.fastForward("01:00");
+  expect(asked).toBe(1);
+
+  await page.unroute(`${GATEWAY.url}/reminders`);
+  await button(page, "Try again").click();
+  await expect(page.getByText("Nothing is to come.")).toBeVisible();
 });
 
 for (const { action, says, status } of [
@@ -235,7 +302,7 @@ for (const { action, says, status } of [
     ]);
     await expect(button(page, "Complete")).toBeHidden();
     await expect(button(page, "Snooze")).toBeHidden();
-    await expectAccessible(page);
+    await expectFits(page);
   });
 }
 
@@ -245,10 +312,11 @@ test("a reminder dealt with elsewhere says why it can't be changed", async ({ pa
   await page.goto(`/app/reminders/${reminder.id}`);
   await expect(button(page, "Complete")).toBeVisible();
   await change(request, reminder, "cancel");
-  await button(page, "Complete").click();
+  await button(page, "Complete").press("Enter");
   await expect(page.getByText("Cannot complete a reminder that is cancelled.")).toBeVisible();
+  await expectFits(page);
   await page.clock.fastForward("00:15");
-  await expect(page.getByText("Cancelled · Quick reminder")).toBeVisible();
+  await expect(page.getByText("Cancelled · Quick reminder")).toBeFocused();
 });
 
 test("the entry a reminder came from opens from it", async ({ page, request }) => {
@@ -272,5 +340,5 @@ test("the entry a reminder came from opens from it", async ({ page, request }) =
 test("an address without a reminder says so", async ({ page }) => {
   await page.goto("/app/reminders/00000000-0000-4000-8000-000000000000");
   await expect(page.getByText("There is no such reminder.")).toBeVisible();
-  await expectAccessible(page);
+  await expectFits(page);
 });

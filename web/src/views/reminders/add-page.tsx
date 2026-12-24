@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { answer, api } from "../../shared/api/client.ts";
@@ -19,6 +19,13 @@ export function AddPage() {
   const queries = useQueryClient();
   const say = useSay();
   const navigate = useNavigate();
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
   const adding = useSave(
     async (typed: { title: string; due: string; notes: string }, id) =>
       answer(
@@ -34,7 +41,8 @@ export function AddPage() {
     () => {
       void queries.invalidateQueries({ queryKey: remindersQuery.queryKey });
       say("Reminder added");
-      void navigate("/reminders");
+      // A slow answer must not take the owner away from where they have gone since.
+      if (isOpen.current) void navigate("/reminders");
     },
   );
   return (

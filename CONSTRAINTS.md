@@ -28,7 +28,7 @@ The quality bar for this repository. CI enforces every row; a pull request that 
 | Web app format | No diff | `npm run lint` in `web/` | every edit, CI |
 | Web app types | Zero errors, strict mode, against types made from the API's own description | `npm run typecheck` in `web/` | every edit, CI |
 | Web app tests | All pass in a real browser against the real gateway and Postgres, at iPhone and laptop sizes; CI adds Safari's engine | `npm test` in `web/` | task end, CI |
-| Web app coverage | Lines and branches at least `LEAST` in `web/tests/support/coverage.ts` (96% and 82%, measured 2026-12-24) | `npm test` in `web/` | task end, CI |
+| Web app coverage | Lines and branches at least `LEAST` in `web/tests/support/coverage.ts` (98% and 89%, measured 2026-12-24) | `npm test` in `web/` | task end, CI |
 | Web app accessibility | No serious or critical axe finding on any page, in light and dark | `expectAccessible` in `npm test` | task end, CI |
 | Web app dependencies | No known vulnerabilities in `web/package-lock.json` | `osv-scanner` as above; `npm audit` in `just check` | task end, CI |
 | Web app addresses | Nothing loaded from another address | the gateway's Content-Security-Policy, and every browser test | task end, CI |
