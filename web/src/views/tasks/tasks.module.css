@@ -76,7 +76,7 @@
   cursor: pointer;
 }
 
-.steps {
+.actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--gap-s);

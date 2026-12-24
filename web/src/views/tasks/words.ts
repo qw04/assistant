@@ -31,7 +31,7 @@ export function reasonInWords(reason: Reason, task: Task, now: Date): string {
     case "no_duration":
       return "It can't be planned until you say how long it takes";
     case "no_time":
-      return "It isn't planned for any day yet";
+      return "No time is planned for it";
     case "too_little_time":
       return `${lasting(task.unplanned_minutes ?? 0)} of it still isn't planned`;
     case "misses_deadline":
@@ -42,7 +42,7 @@ export function reasonInWords(reason: Reason, task: Task, now: Date): string {
 }
 
 /** Such as "Every Saturday". */
-export function repeats({ repeats, first_day }: Schemas["RepeatingTaskOut"]): string {
+export function repeatsInWords({ repeats, first_day }: Schemas["RepeatingTaskOut"]): string {
   if (repeats === "daily") return "Every day";
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
   return `Every ${weekday.format(new Date(first_day))}`;

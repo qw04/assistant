@@ -30,6 +30,11 @@ async function repeat(request: APIRequestContext, title: string, details = {}): 
 const read = async (request: APIRequestContext, address: string): Promise<unknown> =>
   (await request.get(address)).json();
 
+async function expectUsable(page: Page): Promise<void> {
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+}
+
 /** Someone who uses the keyboard goes on from here, not from the top of the page. */
 const focused = (page: Page) => page.locator("main div:focus");
 
@@ -140,6 +145,91 @@ test("what was typed is kept when saving a task fails", async ({ page, request }
   await expect(messages(page)).toContainText("Task saved");
 });
 
+test("changing back after a lost answer is saved too", async ({ page, request }) => {
+  const { id } = await make(request, "Write essay", { duration_minutes: 60 });
+  await page.goto(`/app/tasks/${id}`);
+  const stopLosing = await loseAnswers(page, `**/tasks/${id}`, "PATCH");
+  await page.getByLabel("How many minutes it takes").fill("90");
+  await button(page, "Save").click();
+  await expect(page.getByText(CANT_REACH)).toBeVisible();
+  await stopLosing();
+  await page.getByLabel("How many minutes it takes").fill("60");
+  await button(page, "Save").click();
+  await expect(messages(page)).toContainText("Task saved");
+  expect(await read(request, `/tasks/${id}`)).toMatchObject({ duration_minutes: 60 });
+});
+
+/** Keeps the answers to changes back until the returned function is called. */
+async function holdAnswers(page: Page, address: string) {
+  const held = Promise.withResolvers<undefined>();
+  await page.route(address, async (route) => {
+    if (route.request().method() !== "GET") await held.promise;
+    await route.fallback();
+  });
+  return () => {
+    held.resolve(undefined);
+  };
+}
+
+test("what is typed while saving is kept", async ({ page, request }) => {
+  const { id } = await make(request, "Write essay");
+  await page.goto(`/app/tasks/${id}`);
+  const answerSaving = await holdAnswers(page, `**/tasks/${id}`);
+  await page.getByLabel("Title").fill("Write the essay");
+  await button(page, "Save").click();
+  await page.getByLabel("Activity").fill("writing");
+  answerSaving();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Write the essay");
+  await expect(page.getByLabel("Activity")).toHaveValue("writing");
+
+  await page.getByRole("link", { name: "All tasks" }).click();
+  const answerAdding = await holdAnswers(page, "**/tasks");
+  await page.getByLabel("New task").fill("Tidy desk");
+  await button(page, "Add task").click();
+  await page.getByLabel("New task").fill("Book dentist");
+  answerAdding();
+  await expect(messages(page)).toContainText("Task added");
+  await expect(page.getByLabel("New task")).toHaveValue("Book dentist");
+});
+
+test("a late answer doesn't take the owner away from another page", async ({ page, request }) => {
+  const { id } = await make(request, "Write essay");
+  await page.goto(`/app/tasks/${id}`);
+  const letGo = await holdAnswers(page, "**/complete");
+  await button(page, "Complete").click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  letGo();
+  await expect(messages(page)).toContainText("“Write essay” completed");
+  await expect(page).toHaveURL("/app/settings");
+});
+
+test("while a task is being deleted, it is too late to keep it", async ({ page, request }) => {
+  const { id } = await make(request, "Write essay");
+  await page.goto(`/app/tasks/${id}`);
+  const letGo = await holdAnswers(page, `**/tasks/${id}`);
+  const dialog = page.getByRole("dialog");
+  await button(page, "Delete").click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(dialog.getByRole("button", { name: "Keep it" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  letGo();
+  await expect(messages(page)).toContainText("“Write essay” deleted");
+});
+
+test("a task that was closed elsewhere shows as closed", async ({ page, request }) => {
+  const { id } = await make(request, "Write essay");
+  await page.goto(`/app/tasks/${id}`);
+  await expect(button(page, "Complete")).toBeVisible();
+  await request.post(`/tasks/${id}/cancel`);
+  await button(page, "Complete").click();
+  await expect(page.getByText("Cannot complete a task that is cancelled.")).toBeVisible();
+  await expect(button(page, "Cancel task")).toBeHidden();
+});
+
 test("trying to add again after a lost answer makes no second task", async ({ page }) => {
   await page.goto("/app/tasks");
   const stopLosing = await loseAnswers(page, "**/tasks");
@@ -179,7 +269,7 @@ test("tasks that need attention say why in plain words", async ({ page, request 
   const row = (title: string) =>
     list(page, "Needs attention").locator("> li").filter({ hasText: title });
   await expect(row("Never planned").getByRole("listitem")).toHaveText([
-    "It isn't planned for any day yet",
+    "No time is planned for it",
   ]);
   await expect(row("Partly planned").getByRole("listitem")).toHaveText([
     "1 h of it still isn't planned",
@@ -191,8 +281,7 @@ test("tasks that need attention say why in plain words", async ({ page, request 
   ]);
   await expect(list(page, "Other open tasks")).toContainText("Planned");
   await expect(list(page, "Other open tasks").getByRole("listitem")).toHaveCount(1);
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectUsable(page);
 
   await page.getByRole("link", { name: "Partly planned" }).click();
   await expect(page.getByText("1 h of it still isn't planned")).toBeVisible();
@@ -212,7 +301,7 @@ test("a task is completed from the list", async ({ page, request }) => {
 
   await page.getByText("Closed (1)").click();
   await expect(list(page, "Closed")).toContainText("Completed");
-  await expectAccessible(page);
+  await expectUsable(page);
 });
 
 test("a completed task shows what it was, and can't be edited", async ({ page, request }) => {
@@ -233,13 +322,14 @@ test("a completed task shows what it was, and can't be edited", async ({ page, r
   await expect(button(page, "Complete")).toBeHidden();
   await expect(button(page, "Cancel task")).toBeHidden();
   await expect(button(page, "Delete")).toBeVisible();
-  await expectAccessible(page);
+  await expectUsable(page);
 });
 
 test("cancelling a task asks first", async ({ page, request }) => {
   const { id } = await make(request, "Write essay");
   await page.goto(`/app/tasks/${id}`);
   await button(page, "Cancel task").click();
+  await expectUsable(page);
   await page.getByRole("dialog").getByRole("button", { name: "Cancel task" }).click();
   await expect(messages(page)).toContainText("“Write essay” cancelled");
   await page.getByText("Closed (1)").click();
@@ -252,8 +342,7 @@ test("deleting a task asks first", async ({ page, request }) => {
   const dialog = page.getByRole("dialog", { name: "Delete “Write essay”?" });
   await button(page, "Delete").click();
   await expect(dialog).toBeVisible();
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectUsable(page);
   await dialog.getByRole("button", { name: "Keep it" }).click();
   await expect(dialog).toBeHidden();
   await expect(button(page, "Delete")).toBeFocused();
@@ -271,6 +360,7 @@ test("deleting a task asks first", async ({ page, request }) => {
 
   await page.goto(`/app/tasks/${id}`);
   await expect(page.getByText("Deleted")).toBeVisible();
+  await expectUsable(page);
   await expect(button(page, "Delete")).toBeHidden();
 });
 
@@ -279,8 +369,7 @@ test("a task leads to the entry it came from", async ({ page, request }) => {
   const { id: entryId } = (await entry.json()) as { id: string };
   const { id } = await make(request, "Write essay", { entry_id: entryId });
   await page.goto(`/app/tasks/${id}`);
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectUsable(page);
   await page.getByRole("link", { name: "Open the entry it came from" }).click();
   await expect(page).toHaveURL(`/app/journal/${entryId}`);
 });
@@ -308,8 +397,7 @@ test("a daily repeating task is added once, though its answer was lost", async (
   await expect(list(page, "Repeating tasks")).toContainText("Every day");
   await expect(list(page, "Repeating tasks")).toContainText("Due by 20:30 · 30 min");
   await expect(page.getByLabel("Title")).toHaveValue("");
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
+  await expectUsable(page);
 
   // Today's needs a time; those of the coming days wait, out of the way.
   await page.getByRole("link", { name: "All tasks" }).click();
@@ -317,6 +405,7 @@ test("a daily repeating task is added once, though its answer was lost", async (
   await page.getByText("From repeating tasks (6)").click();
   const coming = list(page, "From repeating tasks");
   await expect(coming.getByRole("listitem")).toHaveCount(6);
+  await expectUsable(page);
   await coming.getByRole("link").first().click();
   await expect(page.getByRole("link", { name: "From a repeating task" })).toBeVisible();
 });
@@ -342,6 +431,7 @@ test("stopping a repeating task asks first", async ({ page, request }) => {
     .getByRole("listitem")
     .filter({ hasText: "Practise scales" });
   await row.getByRole("button", { name: "Stop" }).click();
+  await expectUsable(page);
   await page
     .getByRole("dialog", { name: "Stop “Practise scales”?" })
     .getByRole("button", { name: "Stop" })
@@ -356,14 +446,15 @@ test("a long title fits the screen", async ({ page, request }) => {
   const { id } = await make(request, "Essay".repeat(40), { duration_minutes: 60 });
   for (const address of ["/app/tasks", `/app/tasks/${id}`]) {
     await page.goto(address);
-    await expect(page.getByText("It isn't planned for any day yet")).toBeVisible();
-    await expectNoSidewaysScroll(page);
+    await expect(page.getByText("No time is planned for it")).toBeVisible();
+    await expectUsable(page);
   }
 });
 
 test("a task that isn't there says so", async ({ page }) => {
   await page.goto("/app/tasks/00000000-0000-4000-8000-000000000000");
   await expect(page.getByText("Task not found.")).toBeVisible();
+  await expectUsable(page);
   await page.getByRole("link", { name: "All tasks" }).click();
   await expect(page.getByText("No task needs attention.")).toBeVisible();
 });

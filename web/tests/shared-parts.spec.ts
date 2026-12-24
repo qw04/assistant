@@ -179,3 +179,19 @@ test("the other fields and buttons take what the owner enters", async ({ page })
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("slowly, high, asks, pressed 1 times")).toBeVisible();
 });
+
+test("a button that asks first does nothing until it is told to", async ({ page }) => {
+  const forget = page.getByRole("button", { name: "Forget presses" });
+  const question = page.getByRole("dialog", { name: "Forget how often you pressed?" });
+  await page.getByRole("button", { name: "Delete" }).click();
+  await forget.click();
+  await expect(question.getByRole("button", { name: "Keep them" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+  await expect(page.getByText("pressed 1 times")).toBeVisible();
+
+  await forget.click();
+  await question.getByRole("button", { name: "Forget presses" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByText("pressed 0 times")).toBeVisible();
+});

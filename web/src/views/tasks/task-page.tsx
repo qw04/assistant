@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { answer, api, type Schemas } from "../../shared/api/client.ts";
@@ -14,10 +14,17 @@ import { settingsQuery, useInstantOf, When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { clockAt, shownDay } from "../../shared/time.ts";
 import { useSave } from "../../shared/use-save.ts";
-import { type Task, taskQuery, useTasksChanged } from "./data.ts";
-import { DetailFields, type Details, detailsOf, detailsToSend } from "./detail-fields.tsx";
-import { Facts, Reasons } from "./parts.tsx";
+import { canComplete, type Task, taskQuery, useShowTask, useTasksChanged } from "./data.ts";
+import {
+  DetailFields,
+  type Details,
+  detailsOf,
+  detailsToSend,
+  NO_DETAILS,
+} from "./detail-fields.tsx";
+import { EntryLink, Facts, Reasons } from "./parts.tsx";
 import styles from "./tasks.module.css";
+import { useTaskAction } from "./use-task-action.ts";
 import { IMPORTANCE, lasting, STATUS } from "./words.ts";
 
 export function TaskPage() {
@@ -38,7 +45,7 @@ export function TaskPage() {
                 <Link to="/tasks/repeating">From a repeating task</Link>
               )}
             </Facts>
-            <Link to={`/journal/${task.entry_id}`}>Open the entry it came from</Link>
+            <EntryLink of={task} />
             {isOpen(task) ? (
               <Loaded from={settings}>
                 {({ timezone }) => <EditTask key={task.id} task={task} timezone={timezone} />}
@@ -46,7 +53,7 @@ export function TaskPage() {
             ) : (
               <ClosedDetails task={task} />
             )}
-            {task.deleted_at === null && <Steps task={task} />}
+            {task.deleted_at === null && <Actions task={task} />}
           </div>
         )}
       </Loaded>
@@ -61,32 +68,33 @@ interface Fields extends Details {
 }
 
 function EditTask({ task, timezone }: { task: Task; timezone: string }) {
-  const fieldsOf = (task: Task): Fields => ({
+  // Only what the owner changed. The rest shows the task as it is now, also when it was edited
+  // on another device. A change stays until it is saved, since a try may have been saved though
+  // its answer was lost: then changing back has to be sent too.
+  const [changes, setChanges] = useState<Partial<Fields>>({});
+  const fields: Fields = {
     ...detailsOf(task),
     deadline: task.deadline === null ? "" : clockAt(task.deadline, timezone),
-  });
-  // What the fields started from, so that only what the owner changed is sent. It isn't `task`,
-  // which can change while they type, when it was edited on another device.
-  const [before, setBefore] = useState(() => fieldsOf(task));
-  const [fields, setFields] = useState(before);
+    ...changes,
+  };
+  const change = (changed: Partial<Fields>) => {
+    setChanges((earlier) => ({ ...earlier, ...changed }));
+  };
   const say = useSay();
   const instantOf = useInstantOf();
+  const showTask = useShowTask();
   const tasksChanged = useTasksChanged();
   const saving = useSave(
-    async (fields: Fields) => {
-      const body = await changesBetween(before, fields, instantOf);
-      if (Object.keys(body).length === 0) return null;
+    async (sent: Partial<Fields>) => {
+      const body = await editToSend(sent, instantOf);
       const path = { task_id: task.id };
-      return answer(api.PATCH("/tasks/{task_id}", { params: { path }, body }));
+      const saved = await answer(api.PATCH("/tasks/{task_id}", { params: { path }, body }));
+      return { sent, saved };
     },
-    (saved) => {
-      if (saved === null) {
-        say("Nothing to save: you changed nothing");
-        return;
-      }
+    ({ sent, saved }) => {
       say("Task saved");
-      setBefore(fieldsOf(saved));
-      setFields(fieldsOf(saved));
+      showTask(saved);
+      setChanges((now) => without(now, sent));
       tasksChanged();
     },
   );
@@ -95,40 +103,45 @@ function EditTask({ task, timezone }: { task: Task; timezone: string }) {
       action="Save"
       saving={saving}
       onSubmit={() => {
-        saving.save(fields);
+        if (Object.keys(changes).length === 0) say("Nothing to save: you changed nothing");
+        else saving.save(changes);
       }}
     >
       <DetailFields
         value={fields}
-        onChange={(details) => {
-          setFields({ ...fields, ...details });
-        }}
-        minutesRequired={before.minutes !== ""}
+        onChange={change}
+        minutesRequired={task.duration_minutes !== null}
       />
       <DateTimeField
         label="Deadline"
+        hint="On the clock of the time zone in your settings."
         value={fields.deadline}
         onChange={(deadline) => {
-          setFields({ ...fields, deadline });
+          change({ deadline });
         }}
       />
     </Form>
   );
 }
 
-async function changesBetween(
-  before: Fields,
-  after: Fields,
+/** What was typed while the rest was being saved. */
+function without(now: Partial<Fields>, saved: Partial<Fields>): Partial<Fields> {
+  const isNew = ([name, value]: [string, string]) => saved[name as keyof Fields] !== value;
+  return Object.fromEntries(Object.entries(now).filter(isNew));
+}
+
+async function editToSend(
+  { deadline, ...details }: Partial<Fields>,
   instantOf: (clock: string) => Promise<string>,
 ): Promise<Schemas["TaskEditIn"]> {
-  const all = detailsToSend(after);
+  const all = detailsToSend({ ...NO_DETAILS, ...details });
   return {
-    ...(after.title !== before.title && { title: all.title }),
-    ...(after.minutes !== before.minutes && { duration_minutes: all.duration_minutes }),
-    ...(after.importance !== before.importance && { importance: all.importance }),
-    ...(after.activity !== before.activity && { activity: all.activity }),
-    ...(after.deadline !== before.deadline && {
-      deadline: after.deadline === "" ? null : await instantOf(after.deadline),
+    ...("title" in details && { title: all.title }),
+    ...("minutes" in details && { duration_minutes: all.duration_minutes }),
+    ...("importance" in details && { importance: all.importance }),
+    ...("activity" in details && { activity: all.activity }),
+    ...(deadline !== undefined && {
+      deadline: deadline === "" ? null : await instantOf(deadline),
     }),
   };
 }
@@ -148,24 +161,18 @@ function ClosedDetails({ task }: { task: Task }) {
   );
 }
 
-/** What can be done with a task as a whole. Each leads back to the list. */
-function Steps({ task }: { task: Task }) {
-  const params = { path: { task_id: task.id } };
-  const completing = useStep(`“${task.title}” completed`, () =>
-    answer(api.POST("/tasks/{task_id}/complete", { params })),
-  );
-  const cancelling = useStep(`“${task.title}” cancelled`, () =>
-    answer(api.POST("/tasks/{task_id}/cancel", { params })),
-  );
-  const deleting = useStep(`“${task.title}” deleted`, () =>
-    answer(api.DELETE("/tasks/{task_id}", { params })),
-  );
+/** Each leads back to the list. */
+function Actions({ task }: { task: Task }) {
+  const toList = useToList();
+  const completing = useTaskAction(task, "complete", toList);
+  const cancelling = useTaskAction(task, "cancel", toList);
+  const deleting = useTaskAction(task, "delete", toList);
   return (
     <div className={styles.task}>
       <Failure of={completing.failure} />
-      <div className={styles.steps}>
-        {(task.status === "open" || task.status === "lapsed") && (
-          <Button busy={completing.busy} onClick={completing.take}>
+      <div className={styles.actions}>
+        {canComplete(task) && (
+          <Button busy={completing.busy} onClick={completing.run}>
             Complete
           </Button>
         )}
@@ -175,7 +182,7 @@ function Steps({ task }: { task: Task }) {
             question={`Cancel “${task.title}”?`}
             keep="Keep it"
             saving={cancelling}
-            onConfirm={cancelling.take}
+            onConfirm={cancelling.run}
           >
             You give up on it, and can't open it again. Its time that hasn't started leaves your day
             plans.
@@ -186,7 +193,7 @@ function Steps({ task }: { task: Task }) {
           question={`Delete “${task.title}”?`}
           keep="Keep it"
           saving={deleting}
-          onConfirm={deleting.take}
+          onConfirm={deleting.run}
         >
           It leaves your lists, and its time that hasn't started leaves your day plans. The entry it
           came from stays.
@@ -196,20 +203,17 @@ function Steps({ task }: { task: Task }) {
   );
 }
 
-function useStep(done: string, send: () => Promise<Task>) {
-  const say = useSay();
+/** Opens the list, unless the owner has gone to another page while waiting for the answer. */
+function useToList(): () => void {
   const navigate = useNavigate();
-  const tasksChanged = useTasksChanged();
-  const { save, busy, failure } = useSave(send, () => {
-    say(done);
-    void navigate("/tasks");
-    tasksChanged();
-  });
-  return {
-    busy,
-    failure,
-    take: () => {
-      save(undefined);
-    },
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
+  return () => {
+    if (isShown.current) void navigate("/tasks");
   };
 }

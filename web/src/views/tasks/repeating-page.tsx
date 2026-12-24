@@ -14,10 +14,10 @@ import { clockAt, shownDay } from "../../shared/time.ts";
 import { useSave } from "../../shared/use-save.ts";
 import { type RepeatingTask, repeatingTasksQuery, useTasksChanged } from "./data.ts";
 import { DetailFields, type Details, detailsToSend, NO_DETAILS } from "./detail-fields.tsx";
-import { Facts } from "./parts.tsx";
+import { EntryLink, Facts } from "./parts.tsx";
 import styles from "./tasks.module.css";
 import { useFocusKept } from "./use-focus-kept.ts";
-import { IMPORTANCE, lasting, repeats } from "./words.ts";
+import { IMPORTANCE, lasting, repeatsInWords } from "./words.ts";
 
 export function RepeatingPage() {
   const repeating = useQuery(repeatingTasksQuery);
@@ -68,14 +68,14 @@ function RepeatingRow({ repeating }: { repeating: RepeatingTask }) {
       <div className={styles.about}>
         <p>{repeating.title}</p>
         <Facts>
-          {repeats(repeating)}
+          {repeatsInWords(repeating)}
           {`From ${shownDay(repeating.first_day)}`}
           {repeating.deadline_time !== null && `Due by ${repeating.deadline_time.slice(0, 5)}`}
           {repeating.duration_minutes !== null && lasting(repeating.duration_minutes)}
           {repeating.importance !== null && IMPORTANCE[repeating.importance]}
           {repeating.activity}
         </Facts>
-        <Link to={`/journal/${repeating.entry_id}`}>Open the entry it came from</Link>
+        <EntryLink of={repeating} />
       </div>
       <AskFirst
         action="Stop"
@@ -108,26 +108,26 @@ function AddRepeating({ timezone }: { timezone: string }) {
   });
   const [fields, setFields] = useState(nothing);
   const change = (changed: Partial<Fields>) => {
-    setFields({ ...fields, ...changed });
+    setFields((now) => ({ ...now, ...changed }));
   };
   const say = useSay();
   const tasksChanged = useTasksChanged();
   const adding = useSave(
-    ({ repeats, firstDay, deadlineTime, ...details }: Fields, id) =>
-      answer(
-        api.POST("/repeating-tasks", {
-          body: {
-            ...detailsToSend(details),
-            id,
-            repeats,
-            first_day: firstDay,
-            deadline_time: deadlineTime === "" ? null : deadlineTime,
-          },
-        }),
-      ),
-    () => {
+    async (sent: Fields, id) => {
+      const { repeats, firstDay, deadlineTime, ...details } = sent;
+      const body = {
+        ...detailsToSend(details),
+        id,
+        repeats,
+        first_day: firstDay,
+        deadline_time: deadlineTime === "" ? null : deadlineTime,
+      };
+      await answer(api.POST("/repeating-tasks", { body }));
+      return sent;
+    },
+    (added) => {
       say("Repeating task added");
-      setFields(nothing());
+      setFields((now) => (now === added ? nothing() : now)); // the next one may be typed already
       tasksChanged();
     },
   );
@@ -164,7 +164,7 @@ function AddRepeating({ timezone }: { timezone: string }) {
       <TextField
         type="time"
         label="Deadline on its day"
-        hint="On your clock, wherever you are."
+        hint="On the clock of the time zone in your settings."
         value={fields.deadlineTime}
         onChange={(deadlineTime) => {
           change({ deadlineTime });

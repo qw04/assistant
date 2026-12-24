@@ -13,16 +13,23 @@ import { When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { shownDay } from "../../shared/time.ts";
 import { useSave } from "../../shared/use-save.ts";
-import { type Task, tasksQuery, type TaskWithReasons, useTasksChanged } from "./data.ts";
+import {
+  canComplete,
+  type Task,
+  tasksQuery,
+  type TaskWithReasons,
+  useTasksChanged,
+} from "./data.ts";
 import { Facts, Reasons } from "./parts.tsx";
 import styles from "./tasks.module.css";
 import { useFocusKept } from "./use-focus-kept.ts";
+import { useTaskAction } from "./use-task-action.ts";
 import { IMPORTANCE, lasting, STATUS } from "./words.ts";
 
 export function TasksPage() {
   const tasks = useQuery(tasksQuery);
-  const { attention = [], open = [], repeated = [] } = tasks.data ?? {};
-  const lists = useFocusKept(attention.length + open.length + repeated.length);
+  const { attention = [], open = [], occurrences = [] } = tasks.data ?? {};
+  const lists = useFocusKept(attention.length + open.length + occurrences.length);
   const row = (task: Task, reasons?: string[]) => (
     <TaskRow key={task.id} task={task} reasons={reasons ?? []} />
   );
@@ -32,7 +39,7 @@ export function TasksPage() {
       <Link to="repeating">Repeating tasks</Link>
       <div ref={lists} tabIndex={-1} className={styles.lists}>
         <Loaded from={tasks}>
-          {({ attention, open, repeated, closed }) => (
+          {({ attention, open, occurrences, closed }) => (
             <div className={styles.lists}>
               <h2>Needs attention</h2>
               {attention.length === 0 ? (
@@ -48,7 +55,7 @@ export function TasksPage() {
                   <TaskList name="Other open tasks">{open.map((task) => row(task))}</TaskList>
                 </>
               )}
-              <Folded name="From repeating tasks">{repeated.map((task) => row(task))}</Folded>
+              <Folded name="From repeating tasks">{occurrences.map((task) => row(task))}</Folded>
               <Folded name="Closed">{closed.map((task) => row(task))}</Folded>
             </div>
           )}
@@ -63,10 +70,13 @@ function AddTask() {
   const say = useSay();
   const tasksChanged = useTasksChanged();
   const adding = useSave(
-    (title: string, id) => answer(api.POST("/tasks", { body: { id, title } })),
-    () => {
+    async (title: string, id) => {
+      await answer(api.POST("/tasks", { body: { id, title } }));
+      return title;
+    },
+    (added) => {
       say("Task added");
-      setTitle("");
+      setTitle((now) => (now === added ? "" : now)); // the next one may be typed already
       tasksChanged();
     },
   );
@@ -110,15 +120,7 @@ function Folded({ name, children }: { name: string; children: ReactNode[] }) {
 }
 
 function TaskRow({ task, reasons }: TaskWithReasons) {
-  const say = useSay();
-  const tasksChanged = useTasksChanged();
-  const completing = useSave(
-    () => answer(api.POST("/tasks/{task_id}/complete", { params: { path: { task_id: task.id } } })),
-    () => {
-      say(`“${task.title}” completed`);
-      tasksChanged();
-    },
-  );
+  const completing = useTaskAction(task, "complete");
   return (
     <li className={styles.row}>
       <div className={styles.about}>
@@ -137,13 +139,8 @@ function TaskRow({ task, reasons }: TaskWithReasons) {
         </Facts>
         <Failure of={completing.failure} />
       </div>
-      {task.status === "open" && (
-        <Button
-          busy={completing.busy}
-          onClick={() => {
-            completing.save(undefined);
-          }}
-        >
+      {canComplete(task) && (
+        <Button busy={completing.busy} onClick={completing.run}>
           Complete<span className={styles.unseen}>{` ${task.title}`}</span>
         </Button>
       )}

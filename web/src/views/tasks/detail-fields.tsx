@@ -32,22 +32,20 @@ export function detailsToSend({ title, minutes, importance, activity }: Details)
 
 interface Props {
   value: Details;
-  onChange: (value: Details) => void;
+  /** Gets only what was changed. */
+  onChange: (changed: Partial<Details>) => void;
   /** A task that has a duration can get another one, but not lose it. */
   minutesRequired?: boolean;
 }
 
 export function DetailFields({ value, onChange, minutesRequired = false }: Props) {
-  const change = (changed: Partial<Details>) => {
-    onChange({ ...value, ...changed });
-  };
   return (
     <>
       <TextField
         label="Title"
         value={value.title}
         onChange={(title) => {
-          change({ title });
+          onChange({ title });
         }}
         required
         maxLength={200}
@@ -57,7 +55,7 @@ export function DetailFields({ value, onChange, minutesRequired = false }: Props
         label="How many minutes it takes"
         value={value.minutes}
         onChange={(minutes) => {
-          change({ minutes });
+          onChange({ minutes });
         }}
         required={minutesRequired}
       />
@@ -65,7 +63,7 @@ export function DetailFields({ value, onChange, minutesRequired = false }: Props
         label="Importance"
         value={value.importance}
         onChange={(importance) => {
-          change({ importance });
+          onChange({ importance });
         }}
         choices={[
           { value: "", name: "Not set" },
@@ -79,7 +77,7 @@ export function DetailFields({ value, onChange, minutesRequired = false }: Props
         hint="The kind of thing it is, such as piano practice."
         value={value.activity}
         onChange={(activity) => {
-          change({ activity });
+          onChange({ activity });
         }}
         maxLength={100}
       />

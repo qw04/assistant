@@ -103,6 +103,12 @@ function Others() {
   const [importance, setImportance] = useState<"low" | "high">("low");
   const [asks, setAsks] = useState(false);
   const [presses, setPresses] = useState(0);
+  const forgetting = useSave(
+    () => Promise.resolve(),
+    () => {
+      setPresses(0);
+    },
+  );
   return (
     <>
       <LongTextField label="Notes" value={notes} onChange={setNotes} maxLength={20} />
@@ -130,12 +136,12 @@ function Others() {
         Delete
       </Button>
       <AskFirst
-        action="Throw away"
-        question="Throw it away?"
-        keep="Keep it"
-        saving={{ busy: false, failure: null }}
+        action="Forget presses"
+        question="Forget how often you pressed?"
+        keep="Keep them"
+        saving={forgetting}
         onConfirm={() => {
-          setPresses(0);
+          forgetting.save(undefined);
         }}
       >
         This can't be undone.

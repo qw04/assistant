@@ -1,5 +1,7 @@
 import { Children, type ReactNode } from "react";
 
+import { Link } from "react-router";
+
 import styles from "./tasks.module.css";
 
 /** Why a task needs attention. */
@@ -12,6 +14,10 @@ export function Reasons({ of: reasons }: { of: string[] }) {
       ))}
     </ul>
   );
+}
+
+export function EntryLink({ of: { entry_id } }: { of: { entry_id: string } }) {
+  return <Link to={`/journal/${entry_id}`}>Open the entry it came from</Link>;
 }
 
 /** Small facts in one line. One that is false is left out. */
