@@ -1,5 +1,6 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
+import { pick } from "./support/journal.ts";
 import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
 
 const CANT_REACH = "The assistant can't be reached. Check your connection, then try again.";
@@ -48,15 +49,6 @@ async function list(request: APIRequestContext, address: string): Promise<object
 async function expectWellMade(page: Page): Promise<void> {
   await expectNoSidewaysScroll(page);
   await expectAccessible(page);
-}
-
-/** Picks words as a mouse, a finger or the keyboard would: the browser sees a selection. */
-async function pick(field: Locator, picked: string): Promise<void> {
-  await field.focus();
-  await field.evaluate((element: HTMLTextAreaElement, sought) => {
-    const start = element.value.indexOf(sought);
-    element.setSelectionRange(start, start + sought.length);
-  }, picked);
 }
 
 /** Where the selection in a field is, counted in characters. */

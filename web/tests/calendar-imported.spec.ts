@@ -1,9 +1,11 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import {
+  calendarFile,
   expectFits,
   FRIDAY_MORNING,
   heading,
+  ics,
   link,
   openBeside,
   setClock,
@@ -15,25 +17,7 @@ import { expect, test } from "./support/test.ts";
 
 const SECRET = "https://calendar.example.com/private-s3cret/basic.ics";
 
-/** A calendar file with these events, each an hour long. */
-function ics(...events: [title: string, start: string][]): string {
-  const lines = events.flatMap(([title, start]) => [
-    "BEGIN:VEVENT",
-    `UID:${title}`,
-    `DTSTART:${start}`,
-    "DURATION:PT1H",
-    `SUMMARY:${title}`,
-    "END:VEVENT",
-  ]);
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR", ""].join("\r\n");
-}
-
 const RECITAL = ics(["Recital", "20270109T150000Z"]);
-const file = (content: string) => ({
-  name: "family.ics",
-  mimeType: "text/calendar",
-  buffer: Buffer.from(content),
-});
 const linkLeadsTo = (request: APIRequestContext, content: string | null) =>
   send(request, "POST", "/test/calendar-link", { content });
 
@@ -54,7 +38,7 @@ async function importLink(page: Page, name: string, address = SECRET) {
 
 async function importFile(page: Page, name: string, content: string) {
   await from(page, "file").getByLabel("Name").fill(name);
-  await from(page, "file").getByLabel("File").setInputFiles(file(content));
+  await from(page, "file").getByLabel("File").setInputFiles(calendarFile(content));
   await button(page, "Import file").click();
 }
 
@@ -105,7 +89,9 @@ test("a calendar's file is replaced with a newer one", async ({ page, request })
   await calendars(page).getByText("Replace with a newer file").click();
   await calendars(page)
     .getByLabel("Newer file")
-    .setInputFiles(file(ics(["Recital", "20270109T170000Z"], ["Party", "20270109T190000Z"])));
+    .setInputFiles(
+      calendarFile(ics(["Recital", "20270109T170000Z"], ["Party", "20270109T190000Z"])),
+    );
   await button(calendars(page), "Replace").click();
   await said(page, "“Family” replaced");
   await expect(calendars(page).getByLabel("Newer file")).toHaveValue("");
@@ -211,7 +197,7 @@ test("a calendar that was removed elsewhere goes when it is replaced", async ({
   const [{ id }] = (await (await request.get("/calendars")).json()) as [{ id: string }];
   await send(request, "DELETE", `/calendars/${id}`);
   await calendars(page).getByText("Replace with a newer file").click();
-  await calendars(page).getByLabel("Newer file").setInputFiles(file(ics()));
+  await calendars(page).getByLabel("Newer file").setInputFiles(calendarFile(ics()));
   await expectFits(page);
   await button(calendars(page), "Replace").click();
   await expect(page.getByText("None yet.")).toBeVisible();

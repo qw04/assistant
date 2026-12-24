@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { expect } from "./test.ts";
 
@@ -39,4 +39,24 @@ export async function category(
     expect(filed.status()).toBe(200);
   }
   return id;
+}
+
+/** A real picture. Not a screenshot, which adds a style that the app's rules refuse in Safari. */
+export async function picture(page: Page, name: string) {
+  const address = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.getContext("2d")?.fillRect(0, 0, 300, 150);
+    return canvas.toDataURL("image/jpeg");
+  });
+  const buffer = Buffer.from(address.replace(/^.*,/, ""), "base64");
+  return { name, mimeType: "image/jpeg", buffer };
+}
+
+/** Picks words as a mouse, a finger or the keyboard would: the browser sees a selection. */
+export async function pick(field: Locator, picked: string): Promise<void> {
+  await field.focus();
+  await field.evaluate((element: HTMLTextAreaElement, sought) => {
+    const start = element.value.indexOf(sought);
+    element.setSelectionRange(start, start + sought.length);
+  }, picked);
 }

@@ -1,10 +1,18 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import { type APIRequestContext, test as base, expect, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  test as base,
+  expect,
+  type Page,
+  type PlaywrightWorkerArgs,
+} from "@playwright/test";
 
 import { addCoverage, measuresCoverage } from "./coverage.ts";
 import { GATEWAY } from "./gateway.ts";
 
 export { expect };
+
+type Playwright = PlaywrightWorkerArgs["playwright"];
 
 interface Fixtures {
   /** For every test: an empty database but for Ada, whose browser is signed in. */
@@ -26,28 +34,16 @@ export const test = base.extend<Fixtures>({
 
   /** The API, as Ada uses it on another device: `page` has a sign-in of its own. */
   request: async ({ playwright }, use) => {
-    const request = await playwright.request.newContext({
-      baseURL: GATEWAY.url,
-      extraHTTPHeaders: { Origin: GATEWAY.url }, // as the app's own pages send
-    });
-    await signIn(request);
+    const request = await otherDevice(playwright, "Ada");
     await use(request);
     await request.dispose();
   },
 
   watched: [
     async ({ page }, use) => {
-      const elsewhere: string[] = [];
-      const refused: string[] = [];
-      page.on("request", (request) => {
-        if (!request.url().startsWith(`${GATEWAY.url}/`)) elsewhere.push(request.url());
-      });
-      page.on("console", (message) => {
-        if (message.text().includes("Content Security Policy")) refused.push(message.text());
-      });
+      const expectNothingWrong = watch(page);
       await use(undefined);
-      expect(elsewhere, "loaded from another address").toEqual([]);
-      expect(refused, "refused by the browser").toEqual([]);
+      expectNothingWrong();
     },
     { auto: true },
   ],
@@ -59,6 +55,35 @@ export const test = base.extend<Fixtures>({
     if (measured) await addCoverage(await page.coverage.stopJSCoverage());
   },
 });
+
+/**
+ * Watches a page. Call what it gives at the end: that fails if the page loaded anything from another
+ * address, or if the browser refused something. `page` is watched already.
+ */
+export function watch(page: Page): () => void {
+  const elsewhere: string[] = [];
+  const refused: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith(`${GATEWAY.url}/`)) elsewhere.push(request.url());
+  });
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) refused.push(message.text());
+  });
+  return () => {
+    expect(elsewhere, "loaded from another address").toEqual([]);
+    expect(refused, "refused by the browser").toEqual([]);
+  };
+}
+
+/** Lets someone in, and gives the API as they use it on a device without a page. */
+export async function otherDevice({ request }: Playwright, who: "Ada" | "Bob") {
+  const device = await request.newContext({
+    baseURL: GATEWAY.url,
+    extraHTTPHeaders: { Origin: GATEWAY.url }, // as the app's own pages send
+  });
+  await signIn(device, who);
+  return device;
+}
 
 /** Lets someone in and signs them in, without the pages for it. */
 export async function signIn(request: APIRequestContext, who: "Ada" | "Bob" = "Ada") {
