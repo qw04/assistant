@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 
 import styles from "./ask-first.module.css";
 import { Button } from "./button.tsx";
@@ -14,7 +14,7 @@ interface Props {
   children: ReactNode;
   /** The answer that changes nothing, such as "Keep it". */
   keep: string;
-  /** From `useSave`. A failure shows inside the question, which stays open. */
+  /** From `useSave`. The question closes once it worked. A failure shows inside it instead. */
   saving: Pick<Saving<never>, "busy" | "failure">;
   onConfirm: () => void;
 }
@@ -23,6 +23,12 @@ interface Props {
 export function AskFirst({ action, question, children, keep, saving, onConfirm }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const { busy, failure } = saving;
+
+  useEffect(() => {
+    if (!busy && failure === null) dialog.current?.close();
+  }, [busy, failure]);
+
   return (
     <>
       <Button look="danger" onClick={() => dialog.current?.showModal()}>
@@ -33,15 +39,20 @@ export function AskFirst({ action, question, children, keep, saving, onConfirm }
         className={styles.dialog}
         aria-labelledby={`${id}-question`}
         aria-describedby={`${id}-details`}
+        onCancel={(event) => {
+          if (busy) event.preventDefault(); // it is too late for the Escape key to stop it
+        }}
       >
         <div className={styles.content}>
           <h2 id={`${id}-question`}>{question}</h2>
           <p id={`${id}-details`}>{children}</p>
-          <Failure of={saving.failure} />
+          <Failure of={failure} />
           {/* The browser puts the focus on the first button, so that is the safe one. */}
           <div className={styles.answers}>
-            <Button onClick={() => dialog.current?.close()}>{keep}</Button>
-            <Button look="danger" busy={saving.busy} onClick={onConfirm}>
+            <Button busy={busy} onClick={() => dialog.current?.close()}>
+              {keep}
+            </Button>
+            <Button look="danger" busy={busy} onClick={onConfirm}>
               {action}
             </Button>
           </div>

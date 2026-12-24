@@ -1,7 +1,7 @@
 import { CoverageReport } from "monocart-coverage-reports";
 
 /** The least share of the app's lines and branches that the browser tests run. Only goes up. */
-export const LEAST = { lines: 96, branches: 82 };
+export const LEAST = { lines: 98, branches: 91 };
 
 /** `npm test` runs everything and measures; a run of some tests by hand doesn't. */
 export const measuresCoverage = process.env.COVERAGE === "1";

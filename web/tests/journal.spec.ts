@@ -397,6 +397,21 @@ test("an entry that can't be deleted stays, and says why", async ({ page, reques
   await expect(question.getByText(CANT_REACH)).toBeVisible();
 });
 
+test("the question stays while the entry is being deleted", async ({ page, request }) => {
+  const id = await written(request, "Practise scales");
+  await page.goto(`/app/journal/${id}`);
+  const release = await holdChanges(page);
+  await page.getByRole("button", { name: "Delete" }).click();
+  const question = page.getByRole("dialog");
+  await question.getByRole("button", { name: "Delete" }).click();
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Keep it" }).click({ force: true });
+  await expect(question).toBeVisible();
+  release();
+  await expect(messages(page)).toContainText("Entry deleted");
+  await expect(heading(page)).toHaveText("Journal");
+});
+
 test("a deleted entry can be read but not changed", async ({ page, request }) => {
   const id = await written(request, "Practise scales");
   await request.delete(`/entries/${id}`);
