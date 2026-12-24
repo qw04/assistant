@@ -3,7 +3,7 @@
 import { shownDay } from "../../shared/time.ts";
 
 export const KINDS = ["day", "week", "month"] as const;
-export type Kind = (typeof KINDS)[number];
+export type PeriodKind = (typeof KINDS)[number];
 
 export interface Period {
   /** Such as "January 2027". */
@@ -45,7 +45,7 @@ function daysBetween(first: string, last: string): string[] {
 }
 
 /** The day, week or month that a day is in. */
-export function periodOf(kind: Kind, day: string): Period {
+export function periodOf(kind: PeriodKind, day: string): Period {
   switch (kind) {
     case "day":
       return { name: shownDay(day), first: day, last: day, days: [day] };
@@ -75,12 +75,12 @@ export function periodOf(kind: Kind, day: string): Period {
 }
 
 /** Where a period has its page, under the calendar's own address. */
-export function addressOf(kind: Kind, day: string): string {
+export function addressOf(kind: PeriodKind, day: string): string {
   return `/calendar/${kind}/${kind === "month" ? monthOf(day) : periodOf(kind, day).first}`;
 }
 
 /** The day that the end of an address names, or undefined if there is no such day or month. */
-export function dayNamed(kind: Kind, named: string): string | undefined {
+export function dayNamed(kind: PeriodKind, named: string): string | undefined {
   const day = kind === "month" ? `${named}-01` : named;
   const isDay =
     /^\d{4}-\d{2}-\d{2}$/.test(day) && !isNaN(inUtc(day).getTime()) && isoDay(inUtc(day)) === day;

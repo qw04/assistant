@@ -1,7 +1,7 @@
 /** What a day of the calendar holds, and where it goes in the day. */
 
 import type { Schemas } from "../../shared/api/client.ts";
-import { clockAt, instantAt, shown } from "../../shared/time.ts";
+import { clockAt, dayAt, instantAt, shown } from "../../shared/time.ts";
 import { addDays } from "./periods.ts";
 
 export type DayPlan = Schemas["DayPlanOut"];
@@ -21,7 +21,8 @@ const HOUR_MINUTES = 60;
 const DAY_MINUTES = 24 * HOUR_MINUTES;
 
 export const blockAddress = (day: string, id: string) => `/calendar/day/${day}/blocks/${id}`;
-const eventAddress = (day: string, id: string) => `/calendar/day/${day}/events/${id}`;
+/** Its day is the one it starts on, which tells the weeks of a weekly one apart. */
+const commitmentAddress = (day: string, id: string) => `/calendar/day/${day}/commitments/${id}`;
 export const allDayAddress = (day: string, id: string) => `/calendar/day/${day}/all-day/${id}`;
 
 /** Midnight to midnight on the owner's clock. */
@@ -47,7 +48,7 @@ export function isWithin(plan: DayPlan, block: { starts_at: string; ends_at: str
 
 /** Everything with a time in a day, whichever day's plan it is in, earliest first. */
 export function happeningsOf(plan: DayPlan): Happening[] {
-  const { day } = plan;
+  const { day, timezone } = plan;
   const blocks = [
     ...plan.blocks.map((block) => ({ ...block, address: blockAddress(day, block.id) })),
     ...plan.blocks_of_other_days.map((block) => ({
@@ -65,12 +66,12 @@ export function happeningsOf(plan: DayPlan): Happening[] {
         endsAt: ends_at,
         address,
       })),
-    ...plan.commitments.map((event) => ({
-      kind: event.calendar_id === null ? ("fixed" as const) : ("imported" as const),
-      title: event.title,
-      startsAt: event.starts_at,
-      endsAt: event.ends_at,
-      address: eventAddress(day, event.commitment_id),
+    ...plan.commitments.map((commitment) => ({
+      kind: commitment.calendar_id === null ? ("fixed" as const) : ("imported" as const),
+      title: commitment.title,
+      startsAt: commitment.starts_at,
+      endsAt: commitment.ends_at,
+      address: commitmentAddress(dayAt(commitment.starts_at, timezone), commitment.commitment_id),
     })),
     ...plan.reminders.map(({ id, title, due_at }) => ({
       kind: "reminder" as const,
@@ -83,15 +84,20 @@ export function happeningsOf(plan: DayPlan): Happening[] {
   return happenings.sort((one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt));
 }
 
-/** When it is, as short as the day it is shown in allows: "09:00 to 10:00", "from 22:00". */
+/**
+ * When it is, as short as the day it is shown in allows: "09:00 to 10:00", "from 22:00". It is on
+ * the clock that the day itself was worked out on, so the two always fit.
+ */
 export function timeWithin(
-  { day, timezone }: DayPlan,
+  plan: DayPlan,
   { startsAt, endsAt }: Pick<Happening, "startsAt" | "endsAt">,
 ): string {
+  const { timezone } = plan;
   const [from, to] = [shown(startsAt, timezone, "time"), shown(endsAt, timezone, "time")];
   if (startsAt === endsAt) return from;
-  const startsHere = clockAt(startsAt, timezone) >= `${day}T00:00`;
-  const endsHere = clockAt(endsAt, timezone) <= `${addDays(day, 1)}T00:00`;
+  const [start, end] = wholeDay(plan);
+  const startsHere = Date.parse(startsAt) >= start;
+  const endsHere = Date.parse(endsAt) <= end;
   if (startsHere) return endsHere ? `${from} to ${to}` : `from ${from}`;
   return endsHere ? `until ${to}` : "the whole day";
 }

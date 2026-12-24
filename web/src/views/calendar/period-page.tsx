@@ -13,23 +13,23 @@ import {
   addDays,
   addressOf,
   dayNamed,
-  type Kind,
+  type PeriodKind,
   KINDS,
   type Period,
   periodOf,
 } from "./periods.ts";
 
 /** The pages that always show the day, week or month it is now. */
-const NOW: Record<Kind, { title: string; link: string; address: string }> = {
+const NOW: Record<PeriodKind, { title: string; link: string; address: string }> = {
   day: { title: "Calendar", link: "Today", address: "/calendar" },
   week: { title: "This week", link: "This week", address: "/calendar/week" },
   month: { title: "This month", link: "This month", address: "/calendar/month" },
 };
-const NAMES: Record<Kind, string> = { day: "Day", week: "Week", month: "Month" };
+const NAMES: Record<PeriodKind, string> = { day: "Day", week: "Week", month: "Month" };
 const VIEWS = { day: DayView, week: WeekView, month: MonthView };
 
 /** A day, week or month: the one in the address or, without one, the one it is now. */
-export function PeriodPage({ kind }: { kind: Kind }) {
+export function PeriodPage({ kind }: { kind: PeriodKind }) {
   const { named } = useParams();
   const today = useToday();
   const settings = useQuery(settingsQuery);
@@ -54,7 +54,7 @@ export function PeriodPage({ kind }: { kind: Kind }) {
 }
 
 interface Props {
-  kind: Kind;
+  kind: PeriodKind;
   period: Period;
   today: string | undefined;
 }

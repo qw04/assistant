@@ -5,11 +5,11 @@ import { Link, useParams } from "react-router";
 import { UnknownPage } from "../../frame/problem-pages.tsx";
 import type { Schemas } from "../../shared/api/client.ts";
 import { Loaded } from "../../shared/loaded.tsx";
-import { When } from "../../shared/owner-time.tsx";
+import { settingsQuery, When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
-import { clockAt, shownDay } from "../../shared/time.ts";
+import { dayAt, shownDay } from "../../shared/time.ts";
 import styles from "./calendar.module.css";
-import { daysQuery, eventQuery, importedCalendarQuery } from "./data.ts";
+import { daysQuery, commitmentQuery, importedCalendarQuery } from "./data.ts";
 import type { DayPlan } from "./happenings.ts";
 import { KIND_NAMES } from "./kinds.tsx";
 import { addressOf, dayNamed } from "./periods.ts";
@@ -64,7 +64,7 @@ export function BlockPage() {
           <>
             <h2>{block.title}</h2>
             <p>
-              <Span startsAt={block.starts_at} endsAt={block.ends_at} timezone={plan.timezone} />
+              <Span startsAt={block.starts_at} endsAt={block.ends_at} />
             </p>
             {reasons.length > 0 && (
               <div className={styles.notice}>
@@ -102,22 +102,27 @@ function HowItWent({ block }: { block: Schemas["BlockOut"] }) {
 const minutes = (count: number) => (count === 1 ? "1 minute" : `${count.toString()} minutes`);
 
 /** A fixed or imported event. Changing fixed ones (#61) adds what can be done with it here. */
-export function EventPage() {
+export function CommitmentPage() {
   return (
     <DetailsPage
       title="Event"
-      find={(plan, id) => plan.commitments.find(({ commitment_id }) => commitment_id === id)}
+      find={(plan, id) =>
+        plan.commitments.find(
+          ({ commitment_id, starts_at }) =>
+            commitment_id === id && dayAt(starts_at, plan.timezone) === plan.day,
+        )
+      }
     >
-      {(event, plan) => (
+      {(commitment) => (
         <>
-          <h2>{event.title}</h2>
+          <h2>{commitment.title}</h2>
           <p>
-            <Span startsAt={event.starts_at} endsAt={event.ends_at} timezone={plan.timezone} />
+            <Span startsAt={commitment.starts_at} endsAt={commitment.ends_at} />
           </p>
-          {event.calendar_id === null ? (
-            <FixedEvent id={event.commitment_id} />
+          {commitment.calendar_id === null ? (
+            <AddedByOwner id={commitment.commitment_id} />
           ) : (
-            <ImportedFrom kind="imported" calendarId={event.calendar_id} />
+            <ImportedFrom kind="imported" calendarId={commitment.calendar_id} />
           )}
         </>
       )}
@@ -146,12 +151,12 @@ export function AllDayEventPage() {
   );
 }
 
-function FixedEvent({ id }: { id: string }) {
-  const event = useQuery(eventQuery(id));
+function AddedByOwner({ id }: { id: string }) {
+  const commitment = useQuery(commitmentQuery(id));
   return (
     <>
       <p>{KIND_NAMES.fixed}, added by you. Plans work around it.</p>
-      <Loaded from={event}>
+      <Loaded from={commitment}>
         {({ repeats, last_day }) =>
           repeats !== null && (
             <p>{`Every week${last_day === null ? "" : `, until ${shownDay(last_day)}`}.`}</p>
@@ -174,14 +179,14 @@ function ImportedFrom({ kind, calendarId }: { kind: "imported" | "all-day"; cale
 }
 
 /** From when to when, with the day again only if it ends on another one. */
-function Span(props: { startsAt: string; endsAt: string; timezone: string }) {
-  const { startsAt, endsAt, timezone } = props;
+function Span({ startsAt, endsAt }: { startsAt: string; endsAt: string }) {
+  const settings = useQuery(settingsQuery);
   if (startsAt === endsAt) return <When at={startsAt} />;
-  const [startDay, endDay] = [startsAt, endsAt].map((at) => clockAt(at, timezone).slice(0, 10));
+  const zone = settings.data?.timezone;
+  const sameDay = zone !== undefined && dayAt(startsAt, zone) === dayAt(endsAt, zone);
   return (
     <>
-      <When at={startsAt} /> to{" "}
-      <When at={endsAt} show={startDay === endDay ? "time" : "day and time"} />
+      <When at={startsAt} /> to <When at={endsAt} show={sameDay ? "time" : "day and time"} />
     </>
   );
 }

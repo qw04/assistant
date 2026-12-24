@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { answer, api } from "../../shared/api/client.ts";
 import { settingsQuery } from "../../shared/owner-time.tsx";
-import { clockAt } from "../../shared/time.ts";
+import { dayAt } from "../../shared/time.ts";
 
 const MINUTE_MS = 60 * 1000;
 
@@ -20,9 +20,9 @@ export const daysQuery = (first: string, last: string) =>
     refetchInterval: ({ state }) => state.data !== undefined && MINUTE_MS,
   });
 
-export const eventQuery = (id: string) =>
+export const commitmentQuery = (id: string) =>
   queryOptions({
-    queryKey: [...CALENDAR_KEY, "event", id],
+    queryKey: [...CALENDAR_KEY, "commitment", id],
     queryFn: () =>
       answer(api.GET("/commitments/{commitment_id}", { params: { path: { commitment_id: id } } })),
   });
@@ -46,5 +46,5 @@ export function useToday(): string | undefined {
     };
   }, []);
   const settings = useQuery(settingsQuery);
-  return settings.data && clockAt(now, settings.data.timezone).slice(0, "2027-01-09".length);
+  return settings.data && dayAt(now, settings.data.timezone);
 }

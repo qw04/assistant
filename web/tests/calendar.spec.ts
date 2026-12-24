@@ -223,6 +223,7 @@ test("a day on which the clocks go back shows both times it is half past one", a
     "Late23:50 to 00:00Fixed event",
   ]);
   await expectNoneCovered(page);
+  await expectFits(page);
 });
 
 /** Fails if one thing in a day lies over another. */
@@ -240,6 +241,33 @@ async function expectNoneCovered(page: Page) {
   }
 }
 
+test("an event ends at midnight even where the clocks skip it", async ({ page, request }) => {
+  await setZone(request, "America/Santiago");
+  await addEvent(request, "Party", "2027-09-05T02:00:00Z", "2027-09-05T04:00:00Z");
+  await page.goto("/app/calendar/day/2027-09-04");
+  await expect(timed(page)).toHaveText("Party22:00 to 01:00Fixed event");
+});
+
+test("a weekly event that lasts almost until its next week opens the right one", async ({
+  page,
+  request,
+}) => {
+  await setZone(request, "Europe/London");
+  await addEvent(request, "On call", "2027-01-04T22:00:00Z", "2027-01-11T06:00:00Z", {
+    repeats: "weekly",
+  });
+  await page.goto("/app/calendar/day/2027-01-11");
+  await expect(timed(page)).toHaveText([
+    "On calluntil 06:00Fixed event",
+    "On callfrom 22:00Fixed event",
+  ]);
+  await page.getByRole("link", { name: "On call" }).last().click();
+  await expect(page.getByText("Mon 11 Jan 2027, 22:00 to Mon 18 Jan 2027, 06:00")).toBeVisible();
+  await page.goBack();
+  await page.getByRole("link", { name: "On call" }).first().click();
+  await expect(page.getByText("Mon 4 Jan 2027, 22:00 to Mon 11 Jan 2027, 06:00")).toBeVisible();
+});
+
 test("things at the same time are side by side", async ({ page, request }) => {
   await setZone(request, "Europe/London");
   await addEvent(request, "Fair", "2027-01-09T09:00:00Z", "2027-01-09T12:00:00Z");
@@ -249,6 +277,7 @@ test("things at the same time are side by side", async ({ page, request }) => {
   await page.goto("/app/calendar/day/2027-01-09");
   await expect(timed(page)).toHaveCount(4);
   await expectNoneCovered(page);
+  await expectFits(page);
 
   const [fair, talk, lunch, film] = await Promise.all((await timed(page).all()).map(box));
   expect(lunch?.x).toBe(talk?.x); // free again once the talk is over
@@ -330,6 +359,7 @@ test("the calendar opens on the owner's today, and moves on at midnight", async 
   await link(page, "Week").click();
   await expect(weekday(page, "Sat 9 Jan")).toContainText("Today");
   await expect(link(page, "Sat 9 Jan")).toHaveAttribute("aria-current", "date");
+  await expectFits(page);
 
   // From the week it is now, the other views open on today and not on Monday.
   await link(page, "Day").click();
@@ -350,6 +380,7 @@ test("the calendar opens on the owner's today, and moves on at midnight", async 
   await link(page, "This month").click();
   await expect(heading(page)).toHaveText("This month");
   await expect(link(page, "Sun 10 Jan 2027")).toHaveAttribute("aria-current", "date");
+  await expectFits(page);
 });
 
 test("a change made elsewhere comes in by itself", async ({ page, request }) => {
@@ -431,11 +462,12 @@ test("an event that was deleted meanwhile says so", async ({ page, request }) =>
   const { id } = await addEvent(request, "Gym", "2027-01-09T09:00:00Z", "2027-01-09T10:00:00Z", {
     repeats: "weekly",
   });
-  await page.goto(`/app/calendar/day/2027-01-16/events/${id}`);
+  await page.goto(`/app/calendar/day/2027-01-16/commitments/${id}`);
   await expect(page.getByText("Every week.")).toBeVisible();
   await send(request, "DELETE", `/commitments/${id}`);
   await page.reload();
   await expect(page.getByText("This is no longer in Sat 16 Jan 2027.")).toBeVisible();
+  await expectFits(page);
 });
 
 test("a block that a change of time zone moved is on the day it is now in", async ({
@@ -452,6 +484,7 @@ test("a block that a change of time zone moved is on the day it is now in", asyn
   await expect(page.getByRole("region", { name: "On another day" })).toContainText(
     "Scales, Sun 10 Jan 2027, 00:30",
   );
+  await expectFits(page);
   await link(page, "Next day").click();
   await expect(timed(page)).toHaveText("Scales00:30 to 01:30Block");
   await page.getByRole("link", { name: "Scales" }).click();
@@ -471,6 +504,7 @@ test("without the owner's time zone the calendar says why it can't show today", 
   await page.route("**/settings", (route) => route.abort());
   await page.goto("/app/calendar");
   await expect(page.getByText("The assistant can't be reached.")).toBeVisible();
+  await expectFits(page);
   await page.unroute("**/settings");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Nothing is on this day.")).toBeVisible();
