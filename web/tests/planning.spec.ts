@@ -536,9 +536,8 @@ for (const address of ["day/2027-02-30/versions", "day/9/add/1"]) {
   });
 }
 
-test("a started block is checked in, and the answer corrected", async ({ page, request }) => {
+test("a block is checked in once it has started", async ({ page, request }) => {
   await addBlock(request, "Scales", "09:00", "10:00");
-  await addBlock(request, "Essay", "10:30", "11:30");
   await open(page, "Scales");
   await expect(button(page, "Check in")).toBeHidden(); // it hasn't started
   await itIs(page, request, at("10:05"));
@@ -554,7 +553,14 @@ test("a started block is checked in, and the answer corrected", async ({ page, r
   await button(page, "Check in").click();
   await expect(said(page)).toContainText("Check-in saved");
   await expect(page.getByText("Done. It took 55 minutes. Planned for 60 minutes.")).toBeVisible();
+});
 
+test("a check-in is corrected, and the day changed after it", async ({ page, request }) => {
+  const scales = await addBlock(request, "Scales", "09:00", "10:00");
+  await addBlock(request, "Essay", "10:30", "11:30");
+  await itIs(page, request, at("10:05"));
+  await send(request, "PUT", `/blocks/${scales}/check-in`, { outcome: "done", actual_minutes: 55 });
+  await open(page, "Scales");
   await page.getByLabel("What happened").selectOption("I need more time");
   await expect(page.getByText("This adds no time by itself.")).toBeVisible();
   await button(page, "Correct it").click();
