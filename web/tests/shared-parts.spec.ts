@@ -162,7 +162,7 @@ test("a list that can't be loaded says so and can be tried again", async ({ page
   await expect(page.getByText("Loading…")).toBeVisible();
   await expect(page.getByText("Something went wrong in the assistant. Try again.")).toBeVisible();
 
-  answers = { status: 401, json: { detail: "missing or invalid API token" } };
+  answers = { status: 401, json: { detail: "not signed in" } };
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("You aren't signed in.")).toBeVisible();
 

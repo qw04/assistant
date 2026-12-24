@@ -1,17 +1,23 @@
 """Run with: uvicorn gateway.app:create_app --factory"""
 
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_accounts.attempts import AttemptStore
+from assistant_accounts.google import Google
+from assistant_accounts.sign_ins import SignInStore
+from assistant_accounts.store import AccountStore
 from assistant_database.engine import make_engine, make_sessions
 from assistant_ical.fetching import fetch_calendar
 from assistant_journal.actions import ActionStore
@@ -34,12 +40,14 @@ from assistant_planner.settings_store import SettingsStore
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 from gateway import (
+    accounts,
     actions,
     add_ons,
     calendars,
     categories,
     check_ins,
     commitments,
+    cookies,
     images,
     journal,
     owner_settings,
@@ -50,6 +58,7 @@ from gateway import (
     suggestions,
 )
 from gateway.settings import Settings
+from gateway.slowing import SignInLimit
 from gateway.web_app import serve_web_app
 
 log = structlog.get_logger()
@@ -60,6 +69,23 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _google(settings: Settings, transport: httpx.AsyncBaseTransport | None) -> Google | None:
+    """None until the app is registered with Google and its values are set."""
+    if not settings.google_client_id:
+        return None
+    return Google(
+        settings.google_client_id,
+        settings.google_client_secret.get_secret_value(),
+        way_back=f"{settings.app_address}/auth/google/callback",
+        transport=transport,
+    )
+
+
+def _logged_path(path: str) -> str:
+    """The address without the id of a sign-in, which stays out of the logs."""
+    return "/sign-ins/..." if path.startswith("/sign-ins/") else path
+
+
 def create_app(
     settings: Settings | None = None,
     engine: AsyncEngine | None = None,
@@ -68,9 +94,13 @@ def create_app(
     entry_reader: readings.EntryReader | None = None,
     fetch_calendar: FetchCalendar = fetch_calendar,
     journal_add_ons: Sequence[AddOn[Any]] = ADD_ONS,
+    google_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or Settings.model_validate({})  # fields come from the environment
     configure_logging(settings.log_level)
+    # It writes whole addresses, and the one Google sends people back to holds its answer.
+    # Every request is logged below without them.
+    logging.getLogger("uvicorn.access").disabled = True
     owns_engine = engine is None
     db = engine or make_engine(settings.database_url)
 
@@ -85,6 +115,11 @@ def create_app(
     app.state.settings = settings
     app.state.engine = db
     sessions = make_sessions(db)
+    app.state.accounts = AccountStore(sessions, first_id=settings.owner_user_id)
+    app.state.sign_ins = SignInStore(sessions)
+    app.state.attempts = AttemptStore(sessions)
+    app.state.google = _google(settings, google_transport)
+    app.state.sign_in_limit = SignInLimit()
     app.state.store = ReminderStore(sessions)
     app.state.journal = JournalStore(sessions)
     app.state.categories = CategoryStore(sessions)
@@ -104,6 +139,7 @@ def create_app(
     app.state.day_planner = day_planner
     app.state.entry_reader = entry_reader
     for module in (
+        accounts,
         reminders,
         journal,
         categories,
@@ -130,10 +166,12 @@ def create_app(
         structlog.contextvars.bind_contextvars(request_id=request_id)
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        if secret := getattr(request.state, "keep_signed_in", None):
+            cookies.SIGN_IN.set(request, response, secret)
         log.info(
             "http.request",
             method=request.method,
-            path=request.url.path,
+            path=_logged_path(request.url.path),
             status=response.status_code,
         )
         return response

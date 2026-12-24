@@ -23,7 +23,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["assistant_database", "assistant_journal", "assistant_planner", "assistant_events", "assistant_ical", "assistant_observability", "assistant_reminders", "gateway", "planner", "scheduler"]
+known-first-party = ["assistant_accounts", "assistant_database", "assistant_journal", "assistant_planner", "assistant_events", "assistant_ical", "assistant_observability", "assistant_reminders", "gateway", "planner", "scheduler"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106"]  # pytest asserts; fake tokens in fixtures
@@ -33,23 +33,23 @@ known-first-party = ["assistant_database", "assistant_journal", "assistant_plann
 python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "libs/database/src:libs/journal/src:libs/planner/src:libs/events/src:libs/ical/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/planner/src:services/scheduler/src"
+mypy_path = "libs/accounts/src:libs/database/src:libs/journal/src:libs/planner/src:libs/events/src:libs/ical/src:libs/observability/src:libs/reminders/src:services/gateway/src:services/planner/src:services/scheduler/src"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["tests", "libs/ical/tests", "libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
+testpaths = ["tests", "libs/accounts/tests", "libs/ical/tests", "libs/journal/tests", "libs/planner/tests", "libs/reminders/tests", "services/gateway/tests", "services/planner/tests", "services/scheduler/tests"]
 addopts = "--import-mode=importlib"
 pythonpath = ["."]  # so the tests of whole weeks can share tests/simulated_week.py
 
 [tool.coverage.run]
-source = ["libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/ical/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/planner/src", "services/scheduler/src"]
+source = ["libs/accounts/src", "libs/database/src", "libs/journal/src", "libs/planner/src", "libs/events/src", "libs/ical/src", "libs/observability/src", "libs/reminders/src", "services/gateway/src", "services/planner/src", "services/scheduler/src"]
 omit = ["*/migrations/*"]
 patch = ["subprocess"]  # imported calendars are read in a process of their own
 
 [tool.coverage.report]
-# Measured 99.25% on 2026-12-23. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
-fail_under = 99.2
+# Measured 99.43% on 2026-12-24. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+fail_under = 99.4
 show_missing = true

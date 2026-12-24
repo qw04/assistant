@@ -1,0 +1,19 @@
+[project]
+name = "assistant-accounts"
+version = "0.1.0"
+description = "The accounts domain: accounts, sign-ins and signing in with Google"
+requires-python = ">=3.14"
+dependencies = [
+    "assistant-database",
+    "alembic>=1.20",
+    "httpx>=0.29",
+    "pyjwt[crypto]>=2.15",
+    "sqlalchemy[asyncio]>=2.1",
+]
+
+[tool.uv.sources]
+assistant-database = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.15"]
+build-backend = "uv_build"
