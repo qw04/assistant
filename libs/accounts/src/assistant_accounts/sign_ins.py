@@ -109,13 +109,12 @@ class SignInStore:
                 )
             )
 
-    async def end_others(self, account_id: str, current: UUID | None) -> None:
-        """End all the account's sign-ins but the current one, or all if there is none."""
-        others = delete(SignInRow).where(SignInRow.account_id == account_id)
-        if current is not None:
-            others = others.where(SignInRow.id != current)
+    async def end_others(self, account_id: str, current: UUID) -> None:
+        """End all the account's sign-ins but the current one."""
         async with self._sessions.begin() as session:
-            await session.execute(others)
+            await session.execute(
+                delete(SignInRow).where(SignInRow.account_id == account_id, SignInRow.id != current)
+            )
 
     async def end_with_secret(self, secret: str) -> None:
         """Sign out the browser that holds this secret."""

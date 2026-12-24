@@ -181,11 +181,6 @@ async def test_unknown_records_are_404(client: httpx.AsyncClient) -> None:
     assert (await client.get(f"/entries/{uuid4()}")).status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/tasks", "/entries/x", SATURDAY])
-async def test_the_planner_needs_the_api_token(anon: httpx.AsyncClient, path: str) -> None:
-    assert (await anon.get(path)).status_code == 401
-
-
 async def test_a_submitted_plan_replaces_the_day(client: httpx.AsyncClient) -> None:
     scales = await add(client, "Practise scales", 60)
     desk = await add(client, "Tidy desk", 30)

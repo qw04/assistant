@@ -1,0 +1,500 @@
+.now {
+  color: var(--ink-quiet);
+}
+
+.moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s) var(--gap-l);
+}
+
+.moves ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moves a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+  margin-left: -1px;
+  padding: 0 0.875rem;
+  border: 1px solid var(--control-line);
+  font-weight: 600;
+  color: inherit;
+  background: var(--surface);
+  text-decoration: none;
+}
+
+.moves a:hover {
+  text-decoration: underline;
+}
+
+.moves a:focus-visible {
+  position: relative;
+}
+
+.moves li:first-child a {
+  border-radius: var(--round) 0 0 var(--round);
+}
+
+.moves li:last-child a {
+  border-radius: 0 var(--round) var(--round) 0;
+}
+
+.moves a[aria-current] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.sections,
+.section,
+.dayView {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.section {
+  gap: var(--gap-s);
+}
+
+.section ul,
+.notice ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.quiet {
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
+
+.notice {
+  display: grid;
+  gap: var(--gap-s);
+  padding: 0.75rem var(--gap);
+  border: 1px solid var(--bad);
+  border-radius: var(--round);
+  background: var(--bad-soft);
+}
+
+.outOfDate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bad);
+}
+
+.outOfDate svg,
+.icon svg {
+  flex: none;
+  display: block;
+}
+
+.icon {
+  flex: none;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
+
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* One thing in a day or a week. */
+
+.happening {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0 0.375rem;
+  min-height: 2rem;
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--control-line);
+  border-radius: 0.375rem;
+  overflow: hidden;
+  line-height: 1.5rem;
+  color: var(--ink);
+  background: var(--surface);
+  text-decoration: none;
+}
+
+.happening:hover .title {
+  text-decoration: underline;
+}
+
+.happening[data-kind="block"] {
+  border-color: var(--accent);
+  border-left-width: 0.375rem;
+  background: var(--accent-soft);
+}
+
+.happening[data-kind="imported"],
+.happening[data-kind="all-day"] {
+  border-style: dashed;
+}
+
+.happening[data-kind="reminder"] {
+  border-radius: 1rem;
+}
+
+.title {
+  min-width: 0;
+  max-width: calc(100% - 1.5rem);
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time,
+.kind {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Too low for a second line, so all is on one: first its title, then what else fits. */
+.happening[data-short] {
+  flex-wrap: nowrap;
+}
+
+.happening[data-short] .title {
+  flex: none;
+}
+
+.allDay {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The columns, on which everything is placed by its time. */
+
+.dayColumns,
+.week {
+  --hour: 4rem;
+  --clock: 3rem;
+}
+
+.dayView {
+  max-width: 48rem;
+}
+
+.dayColumns {
+  display: grid;
+  grid-template-columns: var(--clock) minmax(0, 1fr);
+}
+
+.hours {
+  display: grid;
+  grid-auto-rows: var(--hour);
+  font-size: 0.75rem;
+  color: var(--ink-quiet);
+}
+
+.timed {
+  position: relative;
+  height: calc((var(--close) - var(--open)) * var(--hour));
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+  background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px var(--hour));
+}
+
+.timed li {
+  position: absolute;
+  top: calc((var(--from) / 60 - var(--open)) * var(--hour));
+  left: calc(100% * var(--lane) / var(--lanes));
+  width: calc(100% / var(--lanes));
+  height: calc((var(--to) - var(--from)) / 60 * var(--hour));
+  container-type: size;
+  padding: 1px 2px 1px 0;
+}
+
+.timed .happening {
+  height: 100%;
+  min-height: 0;
+}
+
+/* Its third line would be cut in half. */
+@container (max-width: 16rem) and (max-height: 5rem) {
+  .timed .kind {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+.dayHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--gap-s);
+}
+
+.dayHeading h2 {
+  font-size: 1rem;
+}
+
+.dayHeading a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  color: inherit;
+}
+
+.dayHeading a[aria-current] {
+  padding: 0 0.5rem;
+  border-radius: var(--round);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.nothing {
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
+
+@media (min-width: 64rem) {
+  .week {
+    display: grid;
+    grid-template-columns: var(--clock) repeat(7, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+  }
+
+  .weekday {
+    display: grid;
+    grid-row: 1 / 4;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    border-left: 1px solid var(--line);
+  }
+
+  .week .hours,
+  .weekday .timed {
+    grid-row: 3;
+  }
+
+  .dayHeading {
+    align-content: flex-start;
+    padding: 0 0.375rem 0.375rem;
+  }
+
+  .weekday .allDay {
+    grid-row: 2;
+    align-content: start;
+    padding: 0 2px 0.375rem 0;
+  }
+
+  .week .happening {
+    padding: 0.1875rem 0.25rem;
+  }
+
+  /* No room for these: the sign and the place in the column say the same. */
+  .week .kind,
+  .week .happening[data-short] .time,
+  .nothing {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 63.99rem) {
+  .week {
+    display: grid;
+    gap: var(--gap);
+  }
+
+  .week .hours {
+    display: none;
+  }
+
+  .weekday {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .week .timed {
+    display: grid;
+    gap: 0.25rem;
+    height: auto;
+    border: 0;
+    background: none;
+  }
+
+  .week .timed:empty {
+    display: none;
+  }
+
+  .week .timed li {
+    position: static;
+    container-type: normal;
+    width: auto;
+    height: auto;
+    padding: 0;
+  }
+
+  .week .happening {
+    min-height: var(--control);
+    flex-wrap: wrap;
+    align-content: center;
+  }
+}
+
+/* The month. */
+
+.month {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.month th {
+  padding: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
+
+.month td {
+  position: relative;
+  height: 5.5rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  vertical-align: top;
+}
+
+.month td[data-outside] {
+  background: none;
+}
+
+.month td > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 1rem;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+}
+
+.month td[data-outside] > a {
+  font-weight: 400;
+  color: var(--ink-quiet);
+}
+
+/* All of the day can be pressed. */
+.month td > a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.month td:hover > a {
+  text-decoration: underline;
+}
+
+.month td > a:focus-visible {
+  outline: none;
+}
+
+.month td > a:focus-visible::after {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.month td > a[aria-current] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.month ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+}
+
+.month li {
+  display: flex;
+  align-items: center;
+}
+
+@media (min-width: 50rem) {
+  .month td {
+    height: 7.5rem;
+  }
+
+  .month ul {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .month li {
+    gap: 0.25rem;
+    font-size: 0.8125rem;
+  }
+
+  .month .outOfDate {
+    margin-left: 0.25rem;
+  }
+
+  .month li > .unseenOnPhone {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Only for screen readers. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 49.99rem) {
+  .unseenOnPhone {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

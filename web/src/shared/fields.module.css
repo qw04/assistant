@@ -41,6 +41,16 @@
   accent-color: var(--accent);
 }
 
+.field > [aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.problem {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bad);
+}
+
 .hint {
   font-size: 0.875rem;
   color: var(--ink-quiet);

@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from ipaddress import IPv6Address, IPv6Network, ip_address
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request
 
 # Signing in takes two requests: to Google and back.
 REQUESTS_ALLOWED = 20
@@ -20,15 +20,15 @@ class SignInLimit:
     def __init__(self) -> None:
         self._counts: dict[str, tuple[int, datetime]] = {}
 
-    def count(self, address: str, now: datetime) -> timedelta | None:
-        """Count a request. How long to wait if it is one too many."""
+    def is_too_often(self, address: str, now: datetime) -> bool:
+        """Count a request, and say whether it is one too many."""
         self._counts = {a: used for a, used in self._counts.items() if used[1] > now}
         sender = _sender(address)
         used, until = self._counts.get(sender, (0, now + WINDOW))
         if used >= REQUESTS_ALLOWED:
-            return until - now
+            return True
         self._counts[sender] = (used + 1, until)
-        return None
+        return False
 
 
 def _sender(address: str) -> str:
@@ -40,14 +40,8 @@ def _sender(address: str) -> str:
     return str(IPv6Network((ip, 64), strict=False)) if isinstance(ip, IPv6Address) else address
 
 
-def slow_down(request: Request) -> None:
-    """429 for someone who has tried to sign in too often."""
+def is_too_often(request: Request) -> bool:
+    """Whether whoever sent this has tried to sign in too often."""
     limit: SignInLimit = request.app.state.sign_in_limit
     clock: Callable[[], datetime] = request.app.state.planner_clock
-    wait = limit.count(request.client.host if request.client else "", clock())
-    if wait is not None:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "too many attempts to sign in; try again later",
-            headers={"Retry-After": str(int(wait.total_seconds()) + 1)},
-        )
+    return limit.is_too_often(request.client.host if request.client else "", clock())

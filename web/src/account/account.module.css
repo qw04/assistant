@@ -1,0 +1,29 @@
+/* A page without the navigation around it. */
+.alone {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: max(3rem, env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right))
+    var(--gap-l) max(var(--gap), env(safe-area-inset-left));
+}
+
+.problem {
+  padding: 0.75rem var(--gap);
+  border-left: 4px solid var(--bad);
+  border-radius: var(--round);
+  background: var(--bad-soft);
+}
+
+/* Always there, so that a screen reader notices when it gets text. */
+.notice:not(:empty) {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-s) var(--gap);
+  padding: max(0.75rem, env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right))
+    0.75rem max(var(--gap), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--bad);
+  background: var(--bad-soft);
+}

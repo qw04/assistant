@@ -36,23 +36,19 @@ def create_app(
     owns_engine = engine is None
     db = engine or make_engine(settings.database_url)
     sessions = make_sessions(db)
-    accounts = AccountStore(sessions, first_id=settings.owner_user_id)
+    accounts = AccountStore(sessions)
     plans, reminders = PlannerStore(sessions), ReminderStore(sessions)
     calendars, repeating = CalendarStore(sessions), RepeatingTaskStore(sessions)
-
-    async def everyone() -> set[str]:
-        # The API token's owner has work to do before anyone is let in (ADR 0014).
-        return {settings.owner_user_id, *await accounts.ids()}
 
     # Apart, so a slow calendar never holds up reminders.
     runners = (
         EveryAccount(
-            everyone,
+            accounts.ids,
             lambda owner: ReminderSync(plans, reminders, owner),
             settings.poll_interval_seconds,
         ),
-        EveryAccount(everyone, lambda owner: CalendarRefresh(calendars, owner), EVERY_MINUTE),
-        EveryAccount(everyone, lambda owner: RepeatingTasks(repeating, owner), EVERY_MINUTE),
+        EveryAccount(accounts.ids, lambda owner: CalendarRefresh(calendars, owner), EVERY_MINUTE),
+        EveryAccount(accounts.ids, lambda owner: RepeatingTasks(repeating, owner), EVERY_MINUTE),
     )
 
     @asynccontextmanager

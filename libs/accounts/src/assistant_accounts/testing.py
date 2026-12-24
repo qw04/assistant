@@ -13,8 +13,10 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
-from assistant_accounts.google import EXCHANGE, KEYS
+from assistant_accounts.google import EXCHANGE, KEYS, GooglePerson
 from assistant_accounts.secrets import new_secret
+from assistant_accounts.sign_ins import SignInStore
+from assistant_accounts.store import AccountStore
 
 CLIENT_ID = "assistant.apps.googleusercontent.com"
 CLIENT_SECRET = new_secret()
@@ -32,6 +34,23 @@ class Person:
     email: str
     name: str = "Ada"
     email_verified: bool = True
+
+
+ADA = Person("1001", "ada@example.com", "Ada")
+BOB = Person("1002", "bob@example.com", "Bob")
+
+
+async def signed_in(
+    accounts: AccountStore,
+    sign_ins: SignInStore,
+    person: Person,
+    now: datetime,
+    browser: str | None = None,
+) -> str:
+    """Let someone in and sign them in without going to Google. What their cookie holds."""
+    await accounts.let_in(person.email, now)
+    known_as = GooglePerson(person.subject, person.email, person.email_verified, person.name)
+    return await sign_ins.start(await accounts.account_of(known_as, now), browser, now)
 
 
 @dataclass

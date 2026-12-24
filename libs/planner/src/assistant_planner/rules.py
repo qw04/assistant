@@ -54,8 +54,8 @@ class PlanningRules:
     def __post_init__(self) -> None:
         if self.min_block_minutes > self.max_block_minutes:
             raise InvalidRulesError(
-                f"min_block_minutes ({self.min_block_minutes}) must not be more than "
-                f"max_block_minutes ({self.max_block_minutes})"
+                f"the shortest block ({self.min_block_minutes} minutes) must not be longer than "
+                f"the longest ({self.max_block_minutes} minutes)"
             )
 
 

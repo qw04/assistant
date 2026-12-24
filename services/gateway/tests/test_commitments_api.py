@@ -249,10 +249,6 @@ async def test_unknown_commitments_are_404(client: httpx.AsyncClient) -> None:
     assert (await client.delete(f"/commitments/{uuid4()}")).status_code == 404
 
 
-async def test_commitments_need_the_api_token(anon: httpx.AsyncClient) -> None:
-    assert (await anon.get("/commitments")).status_code == 401
-
-
 @pytest.mark.parametrize(
     "bad",
     [

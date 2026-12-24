@@ -9,11 +9,11 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+# The browser itself refuses anything from another company's address.
+_POLICY = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+_API_DOCS = "api-docs.html"
 _HEADERS = {
-    # The browser itself refuses anything from another company's address.
-    "Content-Security-Policy": (
-        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
-    ),
+    "Content-Security-Policy": _POLICY,
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
@@ -35,6 +35,8 @@ class _WebApp(StaticFiles):
                 raise
             response = await super().get_response("index.html", scope)
         response.headers.update(_HEADERS)
+        if path == _API_DOCS:  # its icons are written into its style sheet
+            response.headers["Content-Security-Policy"] = f"{_POLICY}; img-src 'self' data:"
         response.headers["Cache-Control"] = (
             "public, max-age=31536000, immutable" if is_built_file else "no-cache"
         )
@@ -48,5 +50,9 @@ def serve_web_app(app: FastAPI, folder: Path) -> None:
     @app.get("/", include_in_schema=False)
     async def open_the_app() -> RedirectResponse:
         return RedirectResponse("/app/")
+
+    @app.get("/docs", include_in_schema=False)
+    async def open_the_docs() -> RedirectResponse:
+        return RedirectResponse(f"/app/{_API_DOCS}")
 
     app.mount("/app", _WebApp(directory=folder, html=True), name="web_app")

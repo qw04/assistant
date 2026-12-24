@@ -1,30 +1,39 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import { test as base, expect, type Page } from "@playwright/test";
+import { type APIRequestContext, test as base, expect, type Page } from "@playwright/test";
 
 import { addCoverage, measuresCoverage } from "./coverage.ts";
-import { GATEWAY, TOKEN } from "./gateway.ts";
+import { GATEWAY } from "./gateway.ts";
 
 export { expect };
 
 interface Fixtures {
-  /** An empty database, for every test. */
-  emptied: undefined;
+  /** For every test: an empty database but for Ada, whose browser is signed in. */
+  signedIn: undefined;
   /** Fails a test whose pages load anything from elsewhere, or break without saying so. */
   watched: undefined;
 }
 
 /** Every browser test starts from this one. */
 export const test = base.extend<Fixtures>({
-  // The one place where tests get their access to the API. Sign-in (#51) changes it here.
-  extraHTTPHeaders: { Authorization: `Bearer ${TOKEN}` },
-
-  emptied: [
-    async ({ request }, use) => {
-      expect((await request.post("/test/empty")).status()).toBe(204);
+  signedIn: [
+    async ({ context }, use) => {
+      expect((await context.request.post("/test/empty")).status()).toBe(204);
+      await signIn(context.request);
       await use(undefined);
     },
     { auto: true },
   ],
+
+  /** The API, as Ada uses it on another device: `page` has a sign-in of its own. */
+  request: async ({ playwright }, use) => {
+    const request = await playwright.request.newContext({
+      baseURL: GATEWAY.url,
+      extraHTTPHeaders: { Origin: GATEWAY.url }, // as the app's own pages send
+    });
+    await signIn(request);
+    await use(request);
+    await request.dispose();
+  },
 
   watched: [
     async ({ page }, use) => {
@@ -50,6 +59,11 @@ export const test = base.extend<Fixtures>({
     if (measured) await addCoverage(await page.coverage.stopJSCoverage());
   },
 });
+
+/** Lets someone in and signs them in, without the pages for it. */
+export async function signIn(request: APIRequestContext, who: "Ada" | "Bob" = "Ada") {
+  expect((await request.post("/test/sign-in", { params: { who } })).status()).toBe(204);
+}
 
 /** Fails on every serious or critical accessibility problem of the page, in light and in dark. */
 export async function expectAccessible(page: Page): Promise<void> {

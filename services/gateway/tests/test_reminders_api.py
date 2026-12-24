@@ -16,14 +16,6 @@ def body(**overrides: Any) -> dict[str, Any]:
     return {"title": "Practise left-hand arpeggios", "due_at": SOON} | overrides
 
 
-@pytest.mark.parametrize("auth", [None, "Bearer wrong", "Basic test-token"])
-async def test_reminders_need_the_api_token(anon: httpx.AsyncClient, auth: str | None) -> None:
-    headers = {"Authorization": auth} if auth else {}
-    response = await anon.get("/reminders", headers=headers)
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
-
-
 async def test_create_get_and_list(client: httpx.AsyncClient) -> None:
     created = await client.post("/reminders", json=body())
     assert created.status_code == 201

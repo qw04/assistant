@@ -231,10 +231,6 @@ async def test_only_real_add_ons_and_entries_can_be_used(client: httpx.AsyncClie
     assert (refused.status_code, refused.json()["detail"]) == (409, "the entry is deleted")
 
 
-async def test_add_ons_need_the_token(anon: httpx.AsyncClient) -> None:
-    assert (await anon.get("/add-ons")).status_code == 401
-
-
 async def importance(client: httpx.AsyncClient, **body: Any) -> str | None:
     task = await make(client, "/tasks", title="Ring the hall", **body)
     given: str | None = task["importance"]

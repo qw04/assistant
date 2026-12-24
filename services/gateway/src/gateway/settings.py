@@ -14,9 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
-    # Works beside sign-ins until the app has its sign-in page (ADR 0014).
-    api_token: SecretStr
-    # Who the API token acts as, and the id the first account gets.
+    # The id the first account gets, and so everything saved before there were accounts.
     owner_user_id: str = "me"
     # Where the app is opened, such as https://assistant.example. Nothing after the host.
     app_address: str = "http://localhost:8000"
