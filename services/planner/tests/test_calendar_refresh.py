@@ -214,6 +214,68 @@ async def test_a_reading_that_was_overtaken_is_dropped(
     assert await starts(sessions) == []
 
 
+async def test_a_calendar_deleted_while_it_is_read_stays_deleted(
+    calendars: CalendarStore,
+    sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calendar_id = await add(calendars)
+
+    async def fetch(link: str) -> bytes:
+        await calendars.delete(ME, calendar_id, LATER)
+        return ics(14)
+
+    monkeypatch.setattr(calendars, "_fetch", fetch)
+    await refresh(calendars)
+    deleted = await calendars.get(ME, calendar_id)
+    assert deleted is not None
+    assert (deleted.deleted_at, deleted.read_at) == (LATER, NOW)
+    assert await starts(sessions) == []
+
+
+async def test_calendars_are_read_again_one_at_a_time_whoever_has_them(
+    calendars: CalendarStore, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for owner in (ME, "bob"):
+        for name in ("one", "two"):
+            link = f"https://example.com/{owner}/{name}.ics"
+            site.holds[link] = ics(10)
+            await calendars.add(owner, NewCalendar(uuid4(), name, CalendarLink(link)), NOW)
+    now_reading, most = 0, 0
+
+    async def fetch(link: str) -> bytes:
+        nonlocal now_reading, most
+        now_reading += 1
+        most = max(most, now_reading)
+        await asyncio.sleep(0.01)
+        now_reading -= 1
+        return ics(14)
+
+    monkeypatch.setattr(calendars, "_fetch", fetch)
+    await asyncio.gather(
+        *(CalendarRefresh(calendars, owner, clock=lambda: LATER).tick() for owner in (ME, "bob"))
+    )
+    assert most == 1
+    for owner in (ME, "bob"):
+        assert {calendar.read_at for calendar in await calendars.list(owner)} == {LATER}
+
+
+async def test_a_reading_with_more_events_than_fit_keeps_the_last_good_copy(
+    calendars: CalendarStore,
+    site: Site,
+    sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("assistant_planner.calendars.MAX_EVENTS_OF_ACCOUNT", 3)
+    await add(calendars)
+    site.holds[LINK] = ics(14, rule="RRULE:FREQ=DAILY;COUNT=4")
+    await refresh(calendars)
+    failed = await only(calendars)
+    assert failed.failure is not None
+    assert "more than 3 events" in failed.failure
+    assert await starts(sessions) == [sunday(10)]
+
+
 async def test_a_database_error_does_not_show_the_link(
     calendars: CalendarStore, engine: AsyncEngine
 ) -> None:

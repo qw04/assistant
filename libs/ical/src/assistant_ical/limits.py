@@ -1,10 +1,11 @@
-"""Reads a calendar within limits on time, memory and number of events.
+"""Reads a calendar within limits on time, memory, number of events and size of the answer.
 
 A repeat rule can take far longer to work out than its size suggests, and code
 that is busy can't be stopped from inside its own process. So the reading
 happens in a separate process that is stopped when time runs out.
 """
 
+import pickle
 import resource
 import sys
 from datetime import date
@@ -14,7 +15,11 @@ from zoneinfo import ZoneInfo
 
 from assistant_ical.reading import CalendarReading, UnreadableCalendar, read_calendar
 
-MAX_EVENTS = 20_000
+MAX_EVENTS = 5_000
+# Each of these has a reason that is kept and shown.
+_MAX_UNREADABLE = 500
+# The process that asks has no memory limit of its own, so what it is sent has one.
+_MAX_ANSWER_BYTES = 5_000_000
 _MEMORY_BYTES = 2**30
 
 # A fresh interpreter: copying a process that has threads and connections isn't safe.
@@ -59,8 +64,12 @@ def _read(
     answer: CalendarReading | UnreadableCalendar
     try:
         answer = read_calendar(content, zone, first_day, last_day)
-        if len(answer.events) + len(answer.unreadable) > MAX_EVENTS:
-            answer = UnreadableCalendar("it has too many events")
+        if len(answer.events) > MAX_EVENTS:
+            raise UnreadableCalendar(f"it has too many events: at most {MAX_EVENTS:,} fit")
+        if len(answer.unreadable) > _MAX_UNREADABLE:
+            raise UnreadableCalendar("it has too many events that can't be understood")
     except UnreadableCalendar as error:
         answer = error
+    if len(pickle.dumps(answer)) > _MAX_ANSWER_BYTES:
+        answer = UnreadableCalendar("its events hold too much text")
     answer_here.send(answer)

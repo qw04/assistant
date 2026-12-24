@@ -7,12 +7,15 @@ line with it, and moves the year along. Nothing is ever sent back to the calenda
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import ColumnElement, and_, any_, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -28,7 +31,11 @@ from assistant_planner.settings import current_settings
 READ_EVERY = timedelta(hours=1)
 READ_AHEAD = timedelta(days=366)
 READING_LIMIT_SECONDS = 30.0
-MAX_TITLE = 200
+MAX_CALENDARS = 20
+MAX_EVENTS_OF_ACCOUNT = 20_000
+
+# Each reading takes a process of its own and a thread to wait for it. Any more wait their turn.
+_readings = ThreadPoolExecutor(2, thread_name_prefix="calendar-reading")
 
 type FetchCalendar = Callable[[str], Awaitable[bytes]]
 
@@ -104,7 +111,6 @@ class DueCalendar:
     id: UUID
     user_id: str
     change_number: int
-    origin: CalendarFile | CalendarLink
 
 
 class CalendarIdConflictError(Exception):
@@ -119,6 +125,10 @@ class CalendarNotReplaceableError(Exception):
     """It was deleted, or it comes from a link, so a new file can't replace it."""
 
 
+class CalendarLimitError(Exception):
+    """The account can't hold this too. The message is a reason to show the owner."""
+
+
 class CalendarStore:
     """Raises CalendarLinkError or UnreadableCalendar when a calendar can't be read."""
 
@@ -127,16 +137,18 @@ class CalendarStore:
     ) -> None:
         self._sessions = sessions
         self._fetch = fetch
+        self._reading_again = asyncio.Lock()
 
     async def add(self, user_id: str, new: NewCalendar, now: datetime) -> tuple[Calendar, bool]:
         """Read a calendar and keep it. Returns it and whether it is new.
 
         The same file or link again gives the calendar that is already there. One
-        that can't be read isn't kept.
+        that can't be read isn't kept. Raises CalendarLimitError if the account is full.
         """
         async with self._sessions() as session:
             if (row := await _with_origin(session, user_id, new.origin)) is not None:
                 return Calendar.from_row(row), False
+            await _check_room_for_calendar(session, user_id)
             zone = (await current_settings(session, user_id)).zone
         reading = await self._read(new.origin, zone, now)
         async with self._sessions.begin() as session:
@@ -145,6 +157,8 @@ class CalendarStore:
                 return Calendar.from_row(row), False
             if await session.get(CalendarRow, new.id) is not None:
                 raise CalendarIdConflictError(new.id)
+            await _check_room_for_calendar(session, user_id)
+            await _check_room_for_events(session, user_id, new.id, reading, zone, now)
             row = CalendarRow(
                 id=new.id,
                 user_id=user_id,
@@ -164,7 +178,10 @@ class CalendarStore:
     async def replace_file(
         self, user_id: str, calendar_id: UUID, content: bytes, now: datetime
     ) -> Calendar:
-        """Bring a calendar into line with a newer file. If that can't be read, nothing changes."""
+        """Bring a calendar into line with a newer file. If that can't be read, nothing changes.
+
+        Raises CalendarLimitError if the account can't hold its events.
+        """
         async with self._sessions() as session:
             await _replaceable(session, user_id, calendar_id)
             zone = (await current_settings(session, user_id)).zone
@@ -172,6 +189,7 @@ class CalendarStore:
         async with self._sessions.begin() as session:
             change = await next_change(session, ChangeCounterRow, user_id)
             row = await _replaceable(session, user_id, calendar_id)
+            await _check_room_for_events(session, user_id, calendar_id, reading, zone, now)
             row.content = content
             await _keep(session, row, reading, zone, now, change)
             return Calendar.from_row(row)
@@ -221,9 +239,8 @@ class CalendarStore:
         """
         async with self._sessions() as session:
             timezone = (await current_settings(session, user_id)).timezone
-            rows = await session.scalars(
-                select(CalendarRow)
-                .options(undefer(CalendarRow.link), undefer(CalendarRow.content))
+            rows = await session.execute(
+                select(CalendarRow.id, CalendarRow.change_number)
                 .where(
                     CalendarRow.user_id == user_id,
                     CalendarRow.deleted_at.is_(None),
@@ -234,11 +251,7 @@ class CalendarStore:
                 )
                 .order_by(CalendarRow.checked_at)
             )
-            return [
-                DueCalendar(row.id, user_id, row.change_number, origin)
-                for row in rows
-                if (origin := _origin(row)) is not None
-            ]
+            return [DueCalendar(id_, user_id, change_number) for id_, change_number in rows]
 
     async def read_again(self, due: DueCalendar, now: datetime) -> str | None:
         """Bring a due calendar's events up to date. Returns why it couldn't, if it couldn't.
@@ -246,12 +259,22 @@ class CalendarStore:
         A failure keeps every event as it was. An unexpected error is recorded as
         one too, then raised. If the calendar was changed, deleted
         or read by another copy of the service meanwhile, this reading is dropped.
+
+        One at a time, whoever's they are, because each is held in memory whole. They
+        take turns in the order they asked.
         """
+        async with self._reading_again:
+            return await self._read_again(due, now)
+
+    async def _read_again(self, due: DueCalendar, now: datetime) -> str | None:
         async with self._sessions() as session:
             zone = (await current_settings(session, due.user_id)).zone
+            origin = await _origin(session, due)
+        if origin is None:
+            return None
         failure = reading = crash = None
         try:
-            reading = await self._read(due.origin, zone, now)
+            reading = await self._read(origin, zone, now)
         except (CalendarLinkError, UnreadableCalendar) as error:
             failure = str(error)
         except Exception as error:
@@ -260,8 +283,13 @@ class CalendarStore:
             change = await next_change(session, ChangeCounterRow, due.user_id)
             row = await session.get_one(CalendarRow, due.id)
             if row.change_number != due.change_number:
-                failure = None
-            elif reading is not None:
+                return None
+            if reading is not None:
+                try:
+                    await _check_room_for_events(session, due.user_id, due.id, reading, zone, now)
+                except CalendarLimitError as error:
+                    failure, reading = str(error), None
+            if reading is not None:
                 await _keep(session, row, reading, zone, now, change)
             else:
                 row.checked_at = now
@@ -281,8 +309,14 @@ class CalendarStore:
             case CalendarLink(address):
                 content = await self._fetch(address)
         today = now.astimezone(zone).date()
-        return await asyncio.to_thread(
-            read_calendar_within, READING_LIMIT_SECONDS, content, zone, today, today + READ_AHEAD
+        return await asyncio.get_running_loop().run_in_executor(
+            _readings,
+            read_calendar_within,
+            READING_LIMIT_SECONDS,
+            content,
+            zone,
+            today,
+            today + READ_AHEAD,
         )
 
 
@@ -292,8 +326,15 @@ async def _find(session: AsyncSession, user_id: str, calendar_id: UUID) -> Calen
     )
 
 
-def _origin(row: CalendarRow) -> CalendarFile | CalendarLink | None:
-    """None once the calendar is deleted."""
+async def _origin(session: AsyncSession, due: DueCalendar) -> CalendarFile | CalendarLink | None:
+    """None if the calendar was changed or deleted since it was due."""
+    row = await session.scalar(
+        select(CalendarRow)
+        .options(undefer(CalendarRow.link), undefer(CalendarRow.content))
+        .where(CalendarRow.id == due.id, CalendarRow.change_number == due.change_number)
+    )
+    if row is None:
+        return None
     if row.link is not None:
         return CalendarLink(row.link)
     return None if row.content is None else CalendarFile(row.content)
@@ -323,6 +364,49 @@ async def _replaceable(session: AsyncSession, user_id: str, calendar_id: UUID) -
     return row
 
 
+async def _check_room_for_calendar(session: AsyncSession, user_id: str) -> None:
+    count = await session.scalar(
+        select(func.count()).where(CalendarRow.user_id == user_id, CalendarRow.deleted_at.is_(None))
+    )
+    if count is not None and count >= MAX_CALENDARS:
+        raise CalendarLimitError(
+            f"you can have at most {MAX_CALENDARS} imported calendars, so remove one first"
+        )
+
+
+async def _check_room_for_events(
+    session: AsyncSession,
+    user_id: str,
+    calendar_id: UUID,
+    reading: CalendarReading,
+    zone: ZoneInfo,
+    now: datetime,
+) -> None:
+    """The reading replaces what the calendar holds from today on, so that isn't counted."""
+    kept = await session.scalar(
+        select(func.count()).where(
+            CalendarEventRow.user_id == user_id,
+            CalendarEventRow.deleted_at.is_(None),
+            or_(
+                CalendarEventRow.calendar_id != calendar_id,
+                ~_is_ahead(now.astimezone(zone).date(), zone),
+            ),
+        )
+    )
+    if (kept or 0) + len(reading.events) > MAX_EVENTS_OF_ACCOUNT:
+        raise CalendarLimitError(
+            f"your calendars would hold more than {MAX_EVENTS_OF_ACCOUNT:,} events together, "
+            "so remove one you no longer need"
+        )
+
+
+def _is_ahead(today: date, zone: ZoneInfo) -> ColumnElement[bool]:
+    """Whether an event isn't over before today starts."""
+    return func.coalesce(
+        CalendarEventRow.ends_at > whole_day(today, zone).start, CalendarEventRow.last_day >= today
+    )
+
+
 async def _keep(
     session: AsyncSession,
     calendar: CalendarRow,
@@ -347,11 +431,18 @@ async def _keep(
     calendar.change_number = change
     await session.flush()
 
+    wanted = {_event_id(calendar.id, event): event for event in reading.events}
+    # Not the others: a calendar can leave any number of past and deleted ones behind.
     rows = await session.scalars(
-        select(CalendarEventRow).where(CalendarEventRow.calendar_id == calendar.id)
+        select(CalendarEventRow).where(
+            CalendarEventRow.calendar_id == calendar.id,
+            or_(
+                CalendarEventRow.id == any_(literal(list(wanted), ARRAY(PG_UUID(as_uuid=True)))),
+                and_(CalendarEventRow.deleted_at.is_(None), _is_ahead(today, zone)),
+            ),
+        )
     )
     kept = {row.id: row for row in rows}
-    wanted = {_event_id(calendar.id, event): event for event in reading.events}
     for event_id, event in wanted.items():
         row = kept.get(event_id)
         if row is None:
@@ -369,19 +460,8 @@ async def _keep(
         row.change_number = change
 
     not_understood = {_storable(event.uid) for event in reading.unreadable}
-    today_starts = whole_day(today, zone).start
     for row in kept.values():
-        is_past = (
-            row.ends_at <= today_starts
-            if row.ends_at is not None
-            else row.last_day is not None and row.last_day < today
-        )
-        if (
-            row.id not in wanted
-            and row.deleted_at is None
-            and not is_past
-            and row.uid not in not_understood
-        ):
+        if row.id not in wanted and row.uid not in not_understood:
             row.deleted_at = now
             row.change_number = change
 
@@ -407,8 +487,7 @@ def _wanted_details(event: CalendarEvent) -> _Details:
 
 
 def _title(text: str) -> str:
-    title = _storable(text).strip() or "(no title)"
-    return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
+    return _storable(text).strip() or "(no title)"
 
 
 def _storable(text: str) -> str:

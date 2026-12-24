@@ -13,6 +13,8 @@ import asyncio
 import logging
 import socket
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from ipaddress import IPv4Address, IPv6Network, ip_address
 
 import httpx
@@ -27,6 +29,10 @@ _WRAPPED_IPV4 = IPv6Network("2002::/16")
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)  # httpx logs each full address
 
+# A lookup goes on after we stop waiting for it. In threads of their own, slow ones only
+# hold up other calendars' lookups, not whatever else needs a thread.
+_lookups = ThreadPoolExecutor(4, thread_name_prefix="calendar-lookup")
+
 type Resolve = Callable[[str, int], Awaitable[list[str]]]
 
 
@@ -35,7 +41,9 @@ class CalendarLinkError(Exception):
 
 
 async def _look_up(host: str, port: int) -> list[str]:
-    found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    found = await asyncio.get_running_loop().run_in_executor(
+        _lookups, partial(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
+    )
     return [str(address[0]) for *_, address in found]
 
 

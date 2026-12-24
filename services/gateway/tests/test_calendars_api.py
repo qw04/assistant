@@ -1,8 +1,10 @@
 """Importing calendars, and plans working around them, as a client does."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from multiprocessing import active_children
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -325,6 +327,55 @@ async def test_awkward_events_are_stored(client: httpx.AsyncClient) -> None:
     plan = await day_plan(client)
     assert [c["title"] for c in plan["commitments"]] == ["x" * 199 + "…", "At midnight"]
     assert [e["title"] for e in plan["all_day_events"]] == ["(no title)"]
+
+
+async def test_an_account_has_a_limited_number_of_calendars(client: httpx.AsyncClient) -> None:
+    calendars = [await imported(client, ics(DENTIST.replace("dentist", str(n)))) for n in range(20)]
+    for refused in (await upload(client, ics()), await add_link(client)):
+        assert refused.status_code == 409
+        assert "at most 20 imported calendars" in refused.json()["detail"]
+    # What is there can still be sent again and replaced, and removing one makes room.
+    assert (await upload(client, ics(DENTIST.replace("dentist", "0")))).status_code == 200
+    path = f"/calendars/{calendars[0]['id']}"
+    assert (await client.put(f"{path}/file", content=ics(DENTIST))).status_code == 200
+    assert (await client.delete(path)).status_code == 200
+    assert (await add_link(client)).status_code == 201
+
+
+async def test_an_account_has_a_limited_number_of_events(
+    client: httpx.AsyncClient, clock: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("assistant_planner.calendars.MAX_EVENTS_OF_ACCOUNT", 5)
+
+    def daily(count: int) -> bytes:
+        return ics(f"{DENTIST}\nRRULE:FREQ=DAILY;COUNT={count}")
+
+    first = await imported(client, daily(3))
+    path = f"/calendars/{first['id']}/file"
+    second = await imported(client, ics(DENTIST))
+    for refused in (await upload(client, daily(2)), await client.put(path, content=daily(5))):
+        assert refused.status_code == 409
+        assert "more than 5 events together" in refused.json()["detail"]
+    assert len(await fixed(client)) == 2
+    assert (await client.get(path.removesuffix("/file"))).json() == first
+    assert (await client.get(f"/calendars/{second['id']}")).json() == second
+    # The new events take the place of the old ones, so only the past ones count as well.
+    clock.now += timedelta(days=1)
+    assert (await client.put(path, content=daily(4))).status_code == 200
+    assert (await client.put(path, content=daily(5))).status_code == 409
+
+
+async def test_only_a_few_calendars_are_read_at_once(client: httpx.AsyncClient) -> None:
+    imports = [
+        asyncio.create_task(upload(client, ics(DENTIST.replace("dentist", str(n)))))
+        for n in range(6)
+    ]
+    most = 0
+    while not all(each.done() for each in imports):
+        most = max(most, len(active_children()))
+        await asyncio.sleep(0.005)
+    assert [(await each).status_code for each in imports] == [201] * 6
+    assert 1 <= most <= 2
 
 
 async def test_a_file_that_is_too_big_is_refused(client: httpx.AsyncClient) -> None:

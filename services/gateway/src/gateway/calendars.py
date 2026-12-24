@@ -11,6 +11,7 @@ from assistant_ical.reading import UnreadableCalendar
 from assistant_planner.calendars import (
     CalendarFile,
     CalendarIdConflictError,
+    CalendarLimitError,
     CalendarLink,
     CalendarNotFoundError,
     CalendarNotReplaceableError,
@@ -44,10 +45,15 @@ _REPEAT: dict[int | str, dict[str, Any]] = {
 _UNREADABLE: dict[int | str, dict[str, Any]] = {
     422: {"description": "The calendar can't be read, and why. Nothing is saved"}
 }
+_NO_ROOM: dict[int | str, dict[str, Any]] = {
+    409: {"description": "You have too many calendars or events in them, or the id is taken"}
+}
 _TOO_BIG: dict[int | str, dict[str, Any]] = {413: {"description": "The file is too big"}}
 
 
-@router.post("/link", status_code=status.HTTP_201_CREATED, responses=_REPEAT | _UNREADABLE)
+@router.post(
+    "/link", status_code=status.HTTP_201_CREATED, responses=_REPEAT | _UNREADABLE | _NO_ROOM
+)
 async def import_link(
     body: CalendarLinkIn,
     owner: Owner,
@@ -67,7 +73,7 @@ async def import_link(
 @router.post(
     "/file",
     status_code=status.HTTP_201_CREATED,
-    responses=_REPEAT | _UNREADABLE | _TOO_BIG,
+    responses=_REPEAT | _UNREADABLE | _NO_ROOM | _TOO_BIG,
     openapi_extra=_FILE_BODY,
 )
 async def import_file(
@@ -91,7 +97,7 @@ async def import_file(
     "/{calendar_id}/file",
     responses=_UNREADABLE
     | _TOO_BIG
-    | {409: {"description": "The calendar was deleted, or comes from a link"}},
+    | {409: {"description": "It was deleted or comes from a link, or its events don't fit"}},
     openapi_extra=_FILE_BODY,
 )
 async def replace_file(
@@ -100,7 +106,7 @@ async def replace_file(
     """Replace an imported file with a newer one. Its events are added, changed and removed."""
     content = await _uploaded(request)
     try:
-        with _refusing_unreadable("body"):
+        with _refusing("body"):
             return CalendarOut.of(
                 await calendars.replace_file(owner, calendar_id, content, _now(request))
             )
@@ -150,7 +156,7 @@ async def _import(
 ) -> CalendarOut:
     where = ("body", "link") if isinstance(new.origin, CalendarLink) else ("body",)
     try:
-        with _refusing_unreadable(*where):
+        with _refusing(*where):
             calendar, created = await calendars.add(owner, new, _now(request))
     except CalendarIdConflictError:
         raise HTTPException(
@@ -163,8 +169,8 @@ async def _import(
 
 
 @contextmanager
-def _refusing_unreadable(*where: str) -> Iterator[None]:
-    """Answer 422 with the reason, in the same shape as FastAPI's own validation errors."""
+def _refusing(*where: str) -> Iterator[None]:
+    """Answer with the reason, and if it can't be read, in the shape of FastAPI's own errors."""
     try:
         yield
     except (CalendarLinkError, UnreadableCalendar) as error:
@@ -172,6 +178,8 @@ def _refusing_unreadable(*where: str) -> Iterator[None]:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             [{"type": "calendar", "loc": where, "msg": str(error)}],
         ) from None
+    except CalendarLimitError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
 
 
 def _now(request: Request) -> datetime:

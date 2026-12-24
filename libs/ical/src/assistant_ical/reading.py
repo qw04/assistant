@@ -22,6 +22,10 @@ import recurring_ical_events
 from icalendar import Calendar, Component
 from icalendar.timezone import tzp
 
+# What is kept of these. Each repeat of an event has its own copy.
+MAX_TITLE = 200
+MAX_UID = 255
+
 _DAY = timedelta(days=1)
 
 # icalendar remembers the zones a file defines and reuses them for later files, even
@@ -72,7 +76,8 @@ class CalendarEvent:
     `uid` and `original_start` together identify it each time the calendar is
     read. `original_start` is when a repeating event's rule put this date, even
     if the date was moved since: a UTC instant, or a day for an all-day event.
-    It is None for an event that doesn't repeat.
+    It is None for an event that doesn't repeat. A UID that is too long to keep is
+    replaced with a short one, the same each time. `title` is cut to `MAX_TITLE`.
     """
 
     uid: str
@@ -149,8 +154,14 @@ def _by_uid(calendar: Calendar) -> dict[str, list[Component]]:
     for component in calendar.walk("VEVENT"):
         if not component.get("UID"):
             component["UID"] = _made_up_uid(component)
-        series[str(component["UID"])].append(component)
+        series[_short_uid(str(component["UID"]))].append(component)
     return series
+
+
+def _short_uid(uid: str) -> str:
+    if len(uid) <= MAX_UID:
+        return uid
+    return f"long-uid-{sha256(uid.encode(errors='replace')).hexdigest()}"
 
 
 def _made_up_uid(component: Component) -> str:
@@ -263,7 +274,8 @@ def _day_or_time(component: Component, name: str) -> date | datetime:
 
 def _title(component: Component) -> str:
     titles = _as_list(component.get("SUMMARY"))
-    return str(titles[0]) if titles else ""
+    title = str(titles[0]).strip() if titles else ""
+    return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
 
 
 def _as_list(value: Any) -> list[Any]:

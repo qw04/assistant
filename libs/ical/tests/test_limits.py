@@ -48,3 +48,18 @@ def test_too_many_events_are_refused() -> None:
 def test_content_that_is_not_a_calendar_gives_the_same_reason() -> None:
     with pytest.raises(UnreadableCalendar, match="isn't a calendar file"):
         read(b"<html>Sign in</html>")
+
+
+def test_events_that_cannot_be_understood_have_a_limit_too() -> None:
+    times = "DTSTART:20270301T000000Z\r\nDTEND:20260301T000000Z"
+    events = "".join(f"BEGIN:VEVENT\r\nUID:{n}\r\n{times}\r\nEND:VEVENT\r\n" for n in range(501))
+    with pytest.raises(UnreadableCalendar, match="can't be understood"):
+        read(f"BEGIN:VCALENDAR\r\n{events}END:VCALENDAR\r\n".encode())
+
+
+def test_events_with_too_much_text_together_are_refused() -> None:
+    # Within every other limit, but a character here takes four bytes.
+    event = "BEGIN:VEVENT\r\nUID:{}\r\nDTSTART:20270301T000000Z\r\nSUMMARY:{}\r\nEND:VEVENT\r\n"
+    events = "".join(event.format(f"{n:04}" + "🎹" * 250, "🎹" * 200) for n in range(3000))
+    with pytest.raises(UnreadableCalendar, match="too much text"):
+        read(f"BEGIN:VCALENDAR\r\n{events}END:VCALENDAR\r\n".encode())

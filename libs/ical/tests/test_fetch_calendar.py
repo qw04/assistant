@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import logging
 import socket
+import threading
 import traceback
 from collections.abc import AsyncIterator, Callable
 
@@ -46,6 +47,27 @@ async def test_it_connects_to_the_address_it_checked_but_as_the_named_site() -> 
     assert request.url.raw_path == b"/private-s3cret/basic.ics?key=s3cret"
     assert request.headers["host"] == "calendar.example.com:8443"
     assert request.extensions["sni_hostname"] == "calendar.example.com"
+
+
+async def test_slow_lookups_leave_threads_for_other_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+
+    def slow(*_: object, **__: object) -> list[object]:
+        release.wait(10)
+        return []
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    monkeypatch.setattr("assistant_ical.fetching.TIME_LIMIT_SECONDS", 0.05)
+    try:
+        # More than Python's shared pool has at most.
+        tries = await asyncio.gather(
+            *(fetch_calendar(LINK) for _ in range(40)), return_exceptions=True
+        )
+        assert {str(error) for error in tries} == {"the calendar took too long to answer"}
+        async with asyncio.timeout(2):
+            assert await asyncio.to_thread(lambda: "free") == "free"
+    finally:
+        release.set()
 
 
 async def test_a_webcal_link_is_fetched_over_https() -> None:

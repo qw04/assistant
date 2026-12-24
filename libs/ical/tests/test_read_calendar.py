@@ -300,6 +300,23 @@ class TestTitlesAndIds:
         assert len({event.uid for event in reading.events}) == 2
         assert read(exported("20270102T000000Z")) == reading
 
+    def test_a_long_title_is_cut(self) -> None:
+        [event] = read(calendar(f"UID:1\nDTSTART:20270301T100000Z\nSUMMARY:{'x' * 5000}")).events
+        assert event.title == "x" * 199 + "…"
+
+    def test_a_long_uid_becomes_the_same_short_one_each_time(self) -> None:
+        uid, other = "x" * 5000, "x" * 4999 + "y"
+        weekly = "DTSTART:20270301T100000Z\nRRULE:FREQ=WEEKLY;COUNT=2\nSUMMARY:Choir"
+        moved = "DTSTART:20270309T100000Z\nRECURRENCE-ID:20270308T100000Z\nSUMMARY:Moved"
+        choir, moved_choir = read(calendar(f"UID:{uid}\n{weekly}", f"UID:{uid}\n{moved}")).events
+        assert (choir.title, moved_choir.title) == ("Choir", "Moved")
+        assert choir.uid == moved_choir.uid
+        assert len(choir.uid) <= 255
+        [again, *_] = read(calendar(f"UID:{uid}\n{weekly}")).events
+        assert again == choir
+        [another, *_] = read(calendar(f"UID:{other}\n{weekly}")).events
+        assert another.uid != choir.uid
+
 
 class TestBrokenContent:
     @pytest.mark.parametrize(
