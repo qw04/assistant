@@ -72,6 +72,77 @@
   color: var(--ink-quiet);
 }
 
+.sections {
+  width: 100%;
+}
+
+.section:focus,
+.sections:focus {
+  outline: none;
+}
+
+.waysOn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--gap-l);
+}
+
+.waysOn a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section .rows {
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-s) var(--gap);
+  padding: 0.75rem var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--surface);
+}
+
+.row > .section {
+  flex: 1;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
+.summary {
+  min-height: var(--control);
+  padding: 0.5rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.careful {
+  padding: 0.75rem var(--gap);
+  border: 1px solid var(--accent);
+  border-radius: var(--round);
+  background: var(--accent-soft);
+}
+
 .notice {
   display: grid;
   gap: var(--gap-s);

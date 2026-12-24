@@ -144,7 +144,7 @@ def not_skipping(commitment: Commitment, day: date) -> Commitment:
 def check_commitment(new: NewCommitment, timezone: str) -> None:
     """Raise InvalidCommitmentError unless it makes sense on the clock of `timezone`."""
     if new.span.end <= new.span.start:
-        raise InvalidCommitmentError("ends_at must be after starts_at")
+        raise InvalidCommitmentError("it must end after it starts")
     if new.repeats is None:
         if new.last_day is not None:
             raise InvalidCommitmentError("only a commitment that repeats can have a last_day")
@@ -154,7 +154,7 @@ def check_commitment(new: NewCommitment, timezone: str) -> None:
     first_day = new.span.start.astimezone(ZoneInfo(timezone)).date()
     if new.last_day is not None and new.last_day < first_day:
         raise InvalidCommitmentError(
-            f"last_day must not be before the first day, {first_day} in {timezone}"
+            f"its last day must not be before its first, {first_day} in {timezone}"
         )
 
 

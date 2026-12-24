@@ -12,6 +12,7 @@ import { useSay } from "../../shared/messages.tsx";
 import { When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { shownDay } from "../../shared/time.ts";
+import { useFocusKept } from "../../shared/use-focus-kept.ts";
 import { useSave } from "../../shared/use-save.ts";
 import {
   canComplete,
@@ -22,7 +23,6 @@ import {
 } from "./data.ts";
 import { Facts, Reasons } from "./parts.tsx";
 import styles from "./tasks.module.css";
-import { useFocusKept } from "./use-focus-kept.ts";
 import { useTaskAction } from "./use-task-action.ts";
 import { IMPORTANCE, lasting, STATUS } from "./words.ts";
 

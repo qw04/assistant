@@ -18,6 +18,7 @@ import {
   type Period,
   periodOf,
 } from "./periods.ts";
+import { WaysOn } from "./ways-on.tsx";
 
 /** The pages that always show the day, week or month it is now. */
 const NOW: Record<PeriodKind, { title: string; link: string; address: string }> = {
@@ -38,12 +39,14 @@ export function PeriodPage({ kind }: { kind: PeriodKind }) {
 
   const day = asked ?? today;
   const period = day === undefined ? undefined : periodOf(kind, day);
+  const nearest = period && nearestDay(period, today);
   return (
     <Page title={asked === undefined || !period ? NOW[kind].title : period.name} wide>
-      {period ? (
+      {period && nearest !== undefined ? (
         <>
           {asked === undefined && <p className={styles.now}>{period.name}</p>}
-          <Moves kind={kind} period={period} today={today} />
+          <Moves kind={kind} period={period} near={nearest} />
+          <WaysOn day={nearest} />
           <Days kind={kind} period={period} today={today} />
         </>
       ) : (
@@ -59,10 +62,13 @@ interface Props {
   today: string | undefined;
 }
 
-function Moves({ kind, period, today }: Props) {
-  // From this week, "Day" opens today rather than Monday.
-  const hasToday = today !== undefined && today >= period.first && today <= period.last;
-  const near = hasToday ? today : period.first;
+/** Today, if it is in the period, and otherwise its first day. */
+function nearestDay({ first, last }: Period, today: string | undefined): string {
+  return today !== undefined && today >= first && today <= last ? today : first;
+}
+
+/** From this week, "Day" opens `near`, which is today, rather than Monday. */
+function Moves({ kind, period, near }: Omit<Props, "today"> & { near: string }) {
   return (
     <nav aria-label="Calendar" className={styles.moves}>
       <ul>
