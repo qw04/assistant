@@ -363,23 +363,25 @@ test("a block is dragged to another time, and out of the day", async ({
   request,
   isMobile,
 }) => {
-  await addBlock(request, "Scales", "09:00", "10:00");
+  await addBlock(request, "Practise scales", "09:00", "10:00");
   await page.goto(DAY_PAGE);
   let drag = await pickUp(page, timed(page), isMobile);
   const [nine, ten] = [await pointAt(page, "09:00"), await pointAt(page, "10:00")];
   await drag.moveTo(drag.from.x, drag.from.y + ten.y - nine.y);
-  await expect(page.getByText("Scales, 10:00 to 11:00")).toBeVisible();
+  await expect(page.getByText("Practise scales, 10:00 to 11:00")).toBeVisible();
   await expectFits(page);
   await drag.letGo();
-  await expect(timed(page)).toHaveText("Scales10:00 to 11:00Block");
+  await expect(timed(page)).toHaveText("Practise scales10:00 to 11:00Block");
   await expect(page).toHaveURL(DAY_PAGE); // letting go doesn't open it
 
+  // Also while the message shows, which on a phone is as wide as it can be with this title.
+  await expect(said(page)).toContainText("moved to 10:00");
   drag = await pickUp(page, timed(page), isMobile);
   const out = await page.getByText("Drop here to take it out of the day").boundingBox();
   await drag.moveTo((out?.x ?? 0) + 40, (out?.y ?? 0) + 10);
   await drag.letGo();
-  await expect(said(page)).toContainText("“Scales” taken out");
-  await expect(waiting(page)).toContainText("Scales");
+  await expect(said(page)).toContainText("“Practise scales” taken out");
+  await expect(waiting(page)).toContainText("Practise scales");
   expect(await saved(request)).toEqual([]);
 });
 

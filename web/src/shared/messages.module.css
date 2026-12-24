@@ -1,8 +1,9 @@
 .place {
   position: fixed;
   z-index: 1;
-  /* Above the navigation of a phone. */
-  inset: auto var(--gap) calc(5rem + env(safe-area-inset-bottom));
+  /* Above the navigation of a phone, and beside what blocks are dragged by. */
+  inset: auto calc(var(--gap) + var(--control) + var(--gap-s))
+    calc(5rem + env(safe-area-inset-bottom)) var(--gap);
   display: grid;
   justify-items: center;
   pointer-events: none;
@@ -23,6 +24,6 @@
 
 @media (min-width: 50rem) {
   .place {
-    bottom: var(--gap-l);
+    inset: auto var(--gap) var(--gap-l);
   }
 }
