@@ -404,8 +404,10 @@ test("the question stays while the entry is being deleted", async ({ page, reque
   await page.getByRole("button", { name: "Delete" }).click();
   const question = page.getByRole("dialog");
   await question.getByRole("button", { name: "Delete" }).click();
+  const keep = question.getByRole("button", { name: "Keep it" });
+  await expect(keep).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
-  await question.getByRole("button", { name: "Keep it" }).click({ force: true });
+  await keep.click({ force: true });
   await expect(question).toBeVisible();
   release();
   await expect(messages(page)).toContainText("Entry deleted");
