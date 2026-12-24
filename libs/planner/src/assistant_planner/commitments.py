@@ -4,6 +4,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from itertools import islice
 from typing import TypedDict
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -11,6 +12,10 @@ from zoneinfo import ZoneInfo
 from assistant_planner.rules import Span
 
 WEEK = timedelta(weeks=1)
+# Imported calendars can put thousands of events in one day. An answer about a day gives
+# this many with a time, as many that last all day, and this many overlaps with its blocks.
+MAX_IN_DAY = 100
+MAX_CLASHES = 100
 
 
 class Repeat(StrEnum):
@@ -184,6 +189,31 @@ class AllDayEvent:
 
 def overlapping(span: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:
     return [commitment for commitment in commitments if commitment.span.overlaps(span)]
+
+
+def clashes(
+    spans: Sequence[Span], commitments: Iterable[Occurrence]
+) -> list[tuple[int, Occurrence]]:
+    """Each place in `spans` with a commitment that overlaps it, up to `MAX_CLASHES`."""
+    if not spans:
+        return []
+    near = overlapping(spans[0].stretched_over(spans), commitments)
+    # Plain comparisons, because there can be millions.
+    found = (
+        (place, commitment)
+        for place, span in enumerate(spans)
+        for commitment in near
+        if commitment.span.start < span.end and span.start < commitment.span.end
+    )
+    return list(islice(found, MAX_CLASHES))
+
+
+def first_of_day(happening: Sequence[Occurrence]) -> Sequence[Occurrence]:
+    """Up to `MAX_IN_DAY` of them in the same order, leaving out imported ones first."""
+    own_first = sorted(
+        range(len(happening)), key=lambda place: happening[place].calendar_id is not None
+    )
+    return [happening[place] for place in sorted(own_first[:MAX_IN_DAY])]
 
 
 def happening(within: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:

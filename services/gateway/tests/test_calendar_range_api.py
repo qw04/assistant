@@ -248,6 +248,44 @@ async def test_generated_weeks_read_the_same_across_changes_of_clock_and_zone(
     assert any(day["blocks_of_other_days"] for day in in_new_york)
 
 
+async def test_a_very_full_calendar_gives_a_limited_answer_that_says_so(
+    client: httpx.AsyncClient,
+) -> None:
+    task = await add_task(client, "Practise scales", 600)
+    await plan(client, SUNDAY, (task, "09:00", "10:00"), (task, "10:30", "11:30"))
+    dentist = f"{SUNDAY}T20:00:00Z", f"{SUNDAY}T21:00:00Z"
+    await send(
+        client, "POST", "/commitments", title="Dentist", starts_at=dentist[0], ends_at=dentist[1]
+    )
+    long = "DTSTART:20270108T000000Z\nDTEND:20270301T000000Z"
+    all_day = "DTSTART;VALUE=DATE:20270108\nDTEND;VALUE=DATE:20270301"
+    events = "".join(
+        f"BEGIN:VEVENT\nUID:{kind[:12]}{n}\n{kind}\nSUMMARY:Event {n}\nEND:VEVENT\n"
+        for kind in (long, all_day)
+        for n in range(150)
+    )
+    content = f"BEGIN:VCALENDAR\nVERSION:2.0\n{events}END:VCALENDAR\n".replace("\n", "\r\n")
+    assert (await client.post("/calendars/file?name=Full", content=content)).status_code == 201
+
+    days = await read(client, "2027-01-07", "2027-02-17")
+    assert days == await one_by_one(client, "2027-01-07", "2027-02-17")
+    empty, friday, _, sunday, *_ = days
+    assert empty["events_left_out"] == 0
+    assert (len(friday["commitments"]), len(friday["all_day_events"])) == (100, 100)
+    assert friday["events_left_out"] == 100
+    # The owner's own is there, although it is the last.
+    assert (len(sunday["commitments"]), sunday["events_left_out"]) == (100, 101)
+    assert sunday["commitments"][-1]["title"] == "Dentist"
+    assert len(sunday["out_of_date_reasons"]) == 100
+
+    # Those left out still count.
+    block = {"task_id": task, "starts_at": f"{MONDAY}T09:00:00Z", "ends_at": f"{MONDAY}T10:00:00Z"}
+    refused = await client.put(
+        f"/day-plans/{MONDAY}", json={"day": MONDAY, "base_version": 0, "blocks": [block]}
+    )
+    assert (refused.status_code, len(refused.json()["detail"])) == (422, 100)
+
+
 async def test_more_days_take_no_more_database_queries(
     client: httpx.AsyncClient, engine: AsyncEngine
 ) -> None:

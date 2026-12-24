@@ -66,7 +66,7 @@ POST /calendars/link
 {"name": "Work", "link": "https://example.com/private/basic.ics"}
 ```
 
-Its events count as commitments for the year ahead, and all-day ones are shown without blocking time. The original calendar is never changed. For a newer export of the same file, use `PUT /calendars/{id}/file`. `GET /calendars` says when each was last read and why one has stopped working. A private link works like a password, so it is never logged or shown again (ADR 0008).
+Its events count as commitments for the year ahead, and all-day ones are shown without blocking time. The original calendar is never changed. An account can have 20 calendars, with up to 5,000 events each and 20,000 together. For a newer export of the same file, use `PUT /calendars/{id}/file`. `GET /calendars` says when each was last read and why one has stopped working. A private link works like a password, so it is never logged or shown again (ADR 0008).
 
 `GET /day-plans?first_day=2027-01-04&last_day=2027-02-14` gives every day in a range of up to 42 days, each as `GET /day-plans/{day}` gives it.
 

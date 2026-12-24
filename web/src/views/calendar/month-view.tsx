@@ -66,7 +66,7 @@ function Inside({ plan }: { plan: DayPlan }) {
     })),
   ];
   if (inside.length === 0) return null;
-  const more = inside.length - MOST;
+  const more = inside.length - MOST + plan.events_left_out;
   return (
     <ul>
       {inside.slice(0, MOST).map(({ kind, title, time }, place) => (

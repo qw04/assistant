@@ -26,7 +26,7 @@ from assistant_planner.checking import (
     check,
 )
 from assistant_planner.commitment_store import commitments_during
-from assistant_planner.commitments import Occurrence, overlapping
+from assistant_planner.commitments import Occurrence, clashes
 from assistant_planner.lifecycle import Importance, TaskState, TaskStatus
 from assistant_planner.models import (
     BlockRow,
@@ -270,12 +270,11 @@ class DayPlan:
     def clashes(
         self, commitments: Sequence[Occurrence], now: datetime
     ) -> Sequence[tuple[Block, Occurrence]]:
-        """Each block that a commitment overlaps, unless the block is already over."""
+        """Each block, not over yet, with a commitment that overlaps it, up to `MAX_CLASHES`."""
+        ahead = [block for block in self.blocks if block.ends_at > now]
         return [
-            (block, commitment)
-            for block in self.blocks
-            if block.ends_at > now
-            for commitment in overlapping(block.span, commitments)
+            (ahead[place], commitment)
+            for place, commitment in clashes([block.span for block in ahead], commitments)
         ]
 
 

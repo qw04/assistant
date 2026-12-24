@@ -36,6 +36,9 @@ export function DayView({ plans, today }: ViewProps) {
       <ElsewhereOnTheClock plan={plan} />
       <AllDay plan={plan} />
       {isEmpty(plan, placed) && <p className={styles.quiet}>Nothing is on this day.</p>}
+      {plan.events_left_out > 0 && (
+        <p>{`This day has too many events to show them all. Left out: ${plan.events_left_out.toString()}.`}</p>
+      )}
       {plan.version > 1 && <Link to={versionsAddress(plan.day)}>Earlier versions of this day</Link>}
       <PlanByHand plan={plan} today={today}>
         {(drag, hours) => {
@@ -74,6 +77,11 @@ export function WeekView({ plans, today }: ViewProps) {
               </h2>
               {plan.day === today && <span className={styles.quiet}>Today</span>}
               {plan.out_of_date && <OutOfDate />}
+              {plan.events_left_out > 0 && (
+                <span
+                  className={styles.quiet}
+                >{`${plan.events_left_out.toString()} more left out`}</span>
+              )}
             </div>
             <AllDay plan={plan} />
             {isEmpty(plan, placed) && <p className={styles.nothing}>Nothing</p>}

@@ -5,6 +5,7 @@ import {
   expectFits,
   FRIDAY_MORNING,
   heading,
+  ics,
   link,
   setClock,
   setZone,
@@ -471,6 +472,34 @@ test("an event that goes on for days fills those in the middle", async ({ page, 
   await addEvent(request, "Conference", "2027-01-08T09:00:00Z", "2027-01-10T17:00:00Z");
   await page.goto("/app/calendar/day/2027-01-09");
   await expect(timed(page)).toHaveText("Conferencethe whole dayFixed event");
+});
+
+/** Another device imports a calendar with 103 events on one day, a minute apart. */
+async function importFullDay(request: APIRequestContext) {
+  const events = Array.from({ length: 103 }, (_, n): [string, string] => {
+    const start = new Date(Date.UTC(2027, 0, 9, 8, n)).toISOString().slice(0, 19);
+    return [`Event ${n.toString()}`, `${start.replaceAll(/[-:]/g, "")}Z`];
+  });
+  const data = ics(...events);
+  await expect(
+    request.post("/calendars/file", { params: { name: "Full" }, data }),
+  ).resolves.toBeOK();
+}
+
+test("a day with more events than it can show says so", async ({ page, request }) => {
+  await importFullDay(request);
+  await page.goto("/app/calendar/day/2027-01-09");
+  await expect(page.getByText("too many events to show them all. Left out: 3.")).toBeVisible();
+  await expect(timed(page)).toHaveCount(100);
+  await link(page, "Month").click();
+  await expect(page.getByRole("cell").filter({ hasText: "+100" })).toBeVisible();
+});
+
+test("a week marks a day with more events than it can show", async ({ page, request }) => {
+  await importFullDay(request);
+  await page.goto("/app/calendar/week/2027-01-04");
+  await expect(page.getByText("3 more left out")).toBeVisible();
+  await expectFits(page);
 });
 
 test("without the owner's time zone the calendar says why it can't show today", async ({

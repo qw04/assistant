@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from assistant_planner.commitments import Occurrence, overlapping
+from assistant_planner.commitments import Occurrence, clashes
 from assistant_planner.lifecycle import TaskState, TaskStatus
 from assistant_planner.rules import DayRules, PlanningRules, Span, Weekday
 
@@ -68,6 +68,8 @@ def check(
 ) -> list[Problem]:
     """Everything wrong with `proposed` as the whole plan for one day.
 
+    Of the blocks that overlap commitments, only the first `MAX_CLASHES` are there.
+
     `started` are the day's blocks that have begun, and `pinned` those the owner
     pinned. They must all be there, unchanged, so no other rule is checked for them,
     except that the others must leave a break around them. A pinned block that
@@ -90,15 +92,15 @@ def check(
                     block, tasks.get(block.task_id), other_days, rules, now
                 )
             ]
-        if block not in started:
-            problems += [
-                Problem(
-                    index,
-                    f'must not overlap "{c.title}", '
-                    f"{rules.shown(c.span.start)} to {rules.shown(c.span.end)}",
-                )
-                for c in overlapping(block.span, commitments)
-            ]
+    movable = [index for index, block in enumerate(proposed) if block not in started]
+    problems += [
+        Problem(
+            movable[place],
+            f'must not overlap "{c.title}", '
+            f"{rules.shown(c.span.start)} to {rules.shown(c.span.end)}",
+        )
+        for place, c in clashes([proposed[index].span for index in movable], commitments)
+    ]
     return problems + _spacing_problems(proposed, fixed, rules.limits)
 
 

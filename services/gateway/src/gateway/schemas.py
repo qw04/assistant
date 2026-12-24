@@ -35,12 +35,15 @@ from assistant_planner.calendars import Calendar
 from assistant_planner.check_ins import Answer, CheckIn, Outcome, RealTime
 from assistant_planner.checking import OtherDayBlock
 from assistant_planner.commitments import (
+    MAX_CLASHES,
+    MAX_IN_DAY,
     AllDayEvent,
     CalendarSource,
     Commitment,
     CommitmentEdit,
     Occurrence,
     Repeat,
+    first_of_day,
 )
 from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.repeating import RepeatingTask, TaskRepeat
@@ -1049,13 +1052,19 @@ class DayPlanOut(BaseModel):
     out_of_date_reasons: list[OutOfDateReason] = Field(
         description="Each block, not over yet, that a commitment overlaps; each block, not "
         "started or pinned, that breaks a rule you changed since; and each check-in "
-        "since the day was last planned that says a block didn't start or ran into another"
+        "since the day was last planned that says a block didn't start or ran into another. "
+        f"At most {MAX_CLASHES} overlaps are given"
     )
     commitments: list[OccurrenceOut] = Field(
         description="What is fixed this day. Blocks must not overlap these"
     )
     all_day_events: list[AllDayEventOut] = Field(
         description="Whole-day events from imported calendars. They block no time"
+    )
+    events_left_out: int = Field(
+        description=f"How many more events are in the day. At most {MAX_IN_DAY} commitments and "
+        f"{MAX_IN_DAY} all-day events are given, and your own commitments come first. Blocks must "
+        "not overlap the commitments left out either"
     )
     reminders: list[ReminderOut] = Field(
         description="Quick reminders due this day. They take no time, so blocks may cover them"
@@ -1084,6 +1093,7 @@ class DayPlanOut(BaseModel):
         if plan:
             reasons += [MissedBlockOut.of(block) for block in plan.unsettled_misses()]
             reasons += [OverrunOut.of(overrun) for overrun in plan.unsettled_overruns()]
+        given, given_all_day = first_of_day(commitments), all_day_events[:MAX_IN_DAY]
         return cls(
             day=day,
             timezone=timezone,
@@ -1093,8 +1103,12 @@ class DayPlanOut(BaseModel):
             blocks=[BlockOut.of(block) for block in plan.blocks] if plan else [],
             out_of_date=bool(reasons),
             out_of_date_reasons=reasons,
-            commitments=[OccurrenceOut.of(commitment) for commitment in commitments],
-            all_day_events=[AllDayEventOut.of(event) for event in all_day_events],
+            commitments=[OccurrenceOut.of(commitment) for commitment in given],
+            all_day_events=[AllDayEventOut.of(event) for event in given_all_day],
+            events_left_out=len(commitments)
+            - len(given)
+            + len(all_day_events)
+            - len(given_all_day),
             reminders=[ReminderOut.of(reminder) for reminder in reminders],
             blocks_of_other_days=[OtherDayBlockOut.of(block) for block in other_days],
         )

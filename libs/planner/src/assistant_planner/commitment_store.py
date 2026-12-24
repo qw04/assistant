@@ -169,8 +169,14 @@ class CommitmentStore:
     ) -> Sequence[AllDayEvent]:
         """Imported events that last the whole of one of these days. They block no time."""
         async with self._sessions() as session:
-            rows = await session.scalars(
-                select(CalendarEventRow)
+            rows = await session.execute(
+                select(
+                    CalendarEventRow.id,
+                    CalendarEventRow.calendar_id,
+                    CalendarEventRow.title,
+                    CalendarEventRow.first_day,
+                    CalendarEventRow.last_day,
+                )
                 .where(
                     CalendarEventRow.user_id == user_id,
                     CalendarEventRow.deleted_at.is_(None),
@@ -180,9 +186,9 @@ class CommitmentStore:
                 .order_by(CalendarEventRow.first_day, CalendarEventRow.title, CalendarEventRow.id)
             )
             return [
-                AllDayEvent(row.id, row.calendar_id, row.title, row.first_day, row.last_day)
-                for row in rows
-                if row.first_day is not None and row.last_day is not None
+                AllDayEvent(id_, calendar_id, title, first, last)
+                for id_, calendar_id, title, first, last in rows
+                if first is not None and last is not None
             ]
 
 
@@ -206,8 +212,15 @@ async def commitments_during(
 async def _imported_during(
     session: AsyncSession, user_id: str, within: Span
 ) -> Sequence[Occurrence]:
-    rows = await session.scalars(
-        select(CalendarEventRow).where(
+    # Only these columns: there can be thousands of rows, and whole ones take far longer.
+    rows = await session.execute(
+        select(
+            CalendarEventRow.id,
+            CalendarEventRow.title,
+            CalendarEventRow.starts_at,
+            CalendarEventRow.ends_at,
+            CalendarEventRow.calendar_id,
+        ).where(
             CalendarEventRow.user_id == user_id,
             CalendarEventRow.deleted_at.is_(None),
             CalendarEventRow.starts_at < within.end,
@@ -219,9 +232,9 @@ async def _imported_during(
         )
     )
     return [
-        Occurrence(row.id, row.title, Span(row.starts_at, row.ends_at), row.calendar_id)
-        for row in rows
-        if row.starts_at is not None and row.ends_at is not None
+        Occurrence(id_, title, Span(starts_at, ends_at), calendar_id)
+        for id_, title, starts_at, ends_at, calendar_id in rows
+        if starts_at is not None and ends_at is not None
     ]
 
 
