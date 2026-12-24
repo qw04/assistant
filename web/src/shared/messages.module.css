@@ -1,0 +1,28 @@
+.place {
+  position: fixed;
+  z-index: 1;
+  /* Above the navigation of a phone. */
+  inset: auto var(--gap) calc(5rem + env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  max-width: 100%;
+  padding: var(--gap-s) var(--gap-s) var(--gap-s) var(--gap);
+  border: 1px solid var(--accent);
+  border-radius: var(--round);
+  background: var(--accent-soft);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  pointer-events: auto;
+}
+
+@media (min-width: 50rem) {
+  .place {
+    bottom: var(--gap-l);
+  }
+}
