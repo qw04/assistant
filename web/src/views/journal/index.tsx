@@ -3,6 +3,8 @@ import type { View } from "../view.ts";
 import { BrowsePage } from "./browse.tsx";
 import { EditPage } from "./edit.tsx";
 import { EntryPage } from "./entry.tsx";
+import { MakePage } from "./found/make.tsx";
+import { WaitingPage } from "./found/waiting.tsx";
 import { WritePage } from "./write.tsx";
 
 export const journal: View = {
@@ -12,8 +14,10 @@ export const journal: View = {
   routes: [
     { index: true, element: <BrowsePage /> },
     { path: "write", element: <WritePage /> },
+    { path: "waiting", element: <WaitingPage /> },
     // Tasks and reminders link to the entry they came from here.
     { path: ":entryId", element: <EntryPage /> },
     { path: ":entryId/edit", element: <EditPage /> },
+    { path: ":entryId/make", element: <MakePage /> },
   ],
 };

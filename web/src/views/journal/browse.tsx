@@ -11,6 +11,7 @@ import { Page } from "../../shared/page.tsx";
 import { clockAt } from "../../shared/time.ts";
 import styles from "./browse.module.css";
 import { type Filters, PROGRESSES, useFilters } from "./filters.ts";
+import { WaitingLink } from "./found/waiting.tsx";
 import look from "./look.module.css";
 import { entriesQuery, type Entry } from "./queries.ts";
 
@@ -25,6 +26,7 @@ export function BrowsePage() {
       <Link to={{ pathname: "write", search }} className={look.linkButton}>
         Write an entry
       </Link>
+      <WaitingLink />
       <FilterBar filters={filters} onChange={change} />
       <Entries
         // Other filters give another list, which starts at its top.

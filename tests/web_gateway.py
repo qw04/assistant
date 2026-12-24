@@ -2,9 +2,11 @@
 
 python -m tests.web_gateway   # Playwright starts it; see web/playwright.config.ts
 
-It serves the app built for tests, and adds two addresses the real gateway doesn't have:
+It serves the app built for tests, and adds three addresses the real gateway doesn't have:
 POST /test/empty takes everything out of the database, so each test starts with nothing.
 POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
+POST /test/cut-short/<action id> saves the answer "confirm" or "undo" and stops there, as a
+crash would before the task or reminder is made or removed.
 """
 
 import asyncio
@@ -12,7 +14,8 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 import uvicorn
 from fastapi import Body
@@ -21,7 +24,9 @@ from sqlalchemy import make_url, text
 
 from assistant_database.engine import make_engine
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
+from assistant_journal.actions import ActionStore
 from gateway.app import create_app
+from gateway.auth import Owner
 from gateway.settings import Settings
 from tests.libraries import LIBRARIES
 
@@ -67,6 +72,15 @@ async def main() -> None:
             async def set_clock(now: Annotated[AwareDatetime, Body(embed=True)]) -> None:
                 nonlocal set_to
                 set_to = now
+
+            @app.post("/test/cut-short/{action_id}", status_code=204)
+            async def cut_short(
+                action_id: UUID,
+                step: Annotated[Literal["confirm", "undo"], Body(embed=True)],
+                owner: Owner,
+            ) -> None:
+                actions: ActionStore = app.state.actions
+                await (actions.confirm if step == "confirm" else actions.undo)(owner, action_id)
 
             port = int(os.environ["PORT"])
             await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
