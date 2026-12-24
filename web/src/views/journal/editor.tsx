@@ -6,11 +6,11 @@ import { Button } from "../../shared/button.tsx";
 import { LongTextField } from "../../shared/fields.tsx";
 import { Form } from "../../shared/form.tsx";
 import { useSay } from "../../shared/messages.tsx";
+import { useGoOnTo } from "../../shared/use-go-on-to.ts";
 import { useSave } from "../../shared/use-save.ts";
 import { draftOf, forgetDraft, keepDraft, useDraft } from "./drafts.ts";
 import styles from "./editor.module.css";
 import { entriesKey } from "./queries.ts";
-import { useIsOpen } from "./use-is-open.ts";
 
 interface Props {
   /** The name of the draft that keeps what is typed until it is saved. */
@@ -28,7 +28,7 @@ interface Props {
 export function Editor({ draft, saved, send, onDone, next }: Props) {
   const typed = useDraft(draft);
   const text = typed ?? saved;
-  const isOpen = useIsOpen();
+  const goOn = useGoOnTo(next, { replace: true });
   const navigate = useNavigate();
   const queries = useQueryClient();
   const say = useSay();
@@ -43,7 +43,7 @@ export function Editor({ draft, saved, send, onDone, next }: Props) {
       onDone?.();
       say("Entry saved");
       void queries.invalidateQueries({ queryKey: entriesKey });
-      if (isOpen.current) void navigate(next, { replace: true });
+      goOn();
     },
   );
   const leave = () => {

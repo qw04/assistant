@@ -84,6 +84,21 @@ test("a calendar is imported from a file", async ({ page }) => {
 const importedAs = (request: APIRequestContext, name: string, content: string) =>
   expect(request.post("/calendars/file", { params: { name }, data: content })).resolves.toBeOK();
 
+test("the forms are drawn below the list only once it is known", async ({ page }) => {
+  await page.goto("/app/calendar");
+  const answered = Promise.withResolvers<undefined>();
+  await page.route("**/calendars", async (route) => {
+    await answered.promise;
+    await route.continue();
+  });
+  await link(page, "Imported calendars").click();
+  await expect(page.getByText("Loading…")).toBeVisible();
+  await expect(from(page, "link")).toBeHidden();
+  answered.resolve(undefined);
+  await expect(page.getByText("None yet.")).toBeVisible();
+  await expect(from(page, "link")).toBeVisible();
+});
+
 test("a calendar's file is replaced with a newer one", async ({ page, request }) => {
   await importedAs(request, "Family", RECITAL);
   await page.goto("/app/calendar/imported");

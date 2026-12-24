@@ -8,7 +8,7 @@ import { FileField } from "../../../shared/fields.tsx";
 import { Form } from "../../../shared/form.tsx";
 import { Loaded } from "../../../shared/loaded.tsx";
 import { useSay } from "../../../shared/messages.tsx";
-import { When } from "../../../shared/owner-time.tsx";
+import { settingsQuery, When } from "../../../shared/owner-time.tsx";
 import { Page } from "../../../shared/page.tsx";
 import { shownDay } from "../../../shared/time.ts";
 import { useFocusKept } from "../../../shared/use-focus-kept.ts";
@@ -24,6 +24,9 @@ import { ImportFile, ImportLink } from "./import-forms.tsx";
 
 export function ImportedPage() {
   const calendars = useQuery(importedCalendarsQuery);
+  const settings = useQuery(settingsQuery); // for the times in the list
+  // The forms are below the list, so they would move if they were drawn before it.
+  const isDrawn = settings.data !== undefined && calendars.data !== undefined;
   const list = useFocusKept(calendars.data?.length ?? 0);
   return (
     <Page title="Imported calendars">
@@ -33,32 +36,40 @@ export function ImportedPage() {
         come from, and nothing is ever sent back.
       </p>
       <div ref={list} tabIndex={-1} className={styles.sections}>
-        <Loaded from={calendars}>
-          {(all) =>
-            all.length === 0 ? (
-              <p>None yet.</p>
-            ) : (
-              <ul aria-label="Imported calendars" className={styles.rows}>
-                {all.map((calendar) => (
-                  <li key={calendar.id} className={styles.row}>
-                    <OneCalendar calendar={calendar} />
-                  </li>
-                ))}
-              </ul>
-            )
-          }
+        <Loaded from={settings}>
+          {() => (
+            <Loaded from={calendars}>
+              {(all) =>
+                all.length === 0 ? (
+                  <p>None yet.</p>
+                ) : (
+                  <ul aria-label="Imported calendars" className={styles.rows}>
+                    {all.map((calendar) => (
+                      <li key={calendar.id} className={styles.row}>
+                        <OneCalendar calendar={calendar} />
+                      </li>
+                    ))}
+                  </ul>
+                )
+              }
+            </Loaded>
+          )}
         </Loaded>
       </div>
-      <section aria-labelledby="import-link" className={styles.sections}>
-        <h2 id="import-link">Import from a link</h2>
-        <p>It is read again every hour, so it stays up to date.</p>
-        <ImportLink />
-      </section>
-      <section aria-labelledby="import-file" className={styles.sections}>
-        <h2 id="import-file">Import from a file</h2>
-        <p>It stays as it is until you replace it with a newer file.</p>
-        <ImportFile />
-      </section>
+      {isDrawn && (
+        <>
+          <section aria-labelledby="import-link" className={styles.sections}>
+            <h2 id="import-link">Import from a link</h2>
+            <p>It is read again every hour, so it stays up to date.</p>
+            <ImportLink />
+          </section>
+          <section aria-labelledby="import-file" className={styles.sections}>
+            <h2 id="import-file">Import from a file</h2>
+            <p>It stays as it is until you replace it with a newer file.</p>
+            <ImportFile />
+          </section>
+        </>
+      )}
     </Page>
   );
 }
