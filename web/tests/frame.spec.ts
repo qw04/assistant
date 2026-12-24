@@ -34,7 +34,7 @@ test("every view opens from the navigation, and the way back works", async ({ pa
   }
 
   await page.goBack();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tasks");
+  await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeFocused();
 });
 
 test("the navigation works by keyboard", async ({ page, browserName }) => {

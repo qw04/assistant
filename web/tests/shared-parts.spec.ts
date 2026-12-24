@@ -45,8 +45,15 @@ test("times are shown and taken on the owner's clock, not the device's", async (
   await fillIn(page, "Practise scales", "2027-07-09T09:00");
   await add(page).click();
   await expect(reminders(page)).toHaveText("Practise scales: Fri 9 Jul 2027, 09:00");
+
+  // Changed on another device, while this page is open.
+  await request.patch("/settings", { data: { timezone: "Europe/London" } });
+  await fillIn(page, "Practise arpeggios", "2027-07-09T10:00");
+  await add(page).click();
+  await expect(reminders(page)).toContainText("Practise arpeggios: Fri 9 Jul 2027, 10:00");
   expect(await (await request.get("/reminders")).json()).toMatchObject([
     { due_at: "2027-07-09T03:30:00Z" },
+    { due_at: "2027-07-09T09:00:00Z" },
   ]);
 });
 
@@ -145,7 +152,7 @@ test("pressing twice while it is saving sends it once", async ({ page }) => {
 test("a refusal gives the API's reason", async ({ page }) => {
   await fillIn(page, " "); // the browser takes a space for a title; the API doesn't
   await add(page).click();
-  await expect(page.getByText("Title: String should have at least 1 character.")).toBeVisible();
+  await expect(page.getByText("Title is empty.")).toBeVisible();
 });
 
 test("a list that can't be loaded says so and can be tried again", async ({ page }) => {

@@ -1,0 +1,7 @@
+.place {
+  width: 100%;
+}
+
+.place:focus {
+  outline: none;
+}

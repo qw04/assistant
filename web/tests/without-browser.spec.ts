@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
 import { ApiFailure, inPlainWords } from "../src/shared/api/failure.ts";
-import { clockAt, instantAt, shown } from "../src/shared/time.ts";
+import { clockAt, instantAt, shown, shownDay } from "../src/shared/time.ts";
 import { TOKEN } from "./support/gateway.ts";
 
 test("a moment is shown on the clock of the time zone", () => {
@@ -12,6 +13,10 @@ test("a moment is shown on the clock of the time zone", () => {
   expect(shown(instant, "Asia/Kolkata", "day")).toBe("Sun 10 Jan 2027");
   expect(shown(instant, "Asia/Kolkata", "time")).toBe("01:00");
   expect(shown("2027-01-09T00:05:00Z", "Europe/London", "time")).toBe("00:05");
+});
+
+test("a whole day is the same day everywhere", () => {
+  expect(shownDay("2027-01-09")).toBe("Sat 9 Jan 2027");
 });
 
 test("what the clock says becomes an instant", () => {
@@ -40,10 +45,21 @@ test("failures are told in plain words", () => {
       new ApiFailure(422, {
         detail: [
           { type: "missing", loc: ["body", "due_at"], msg: "Field required" },
+          {
+            type: "string_too_long",
+            loc: ["body", "title"],
+            msg: "String should have at most 200 characters",
+            ctx: { max_length: 200 },
+          },
+          {
+            type: "greater_than",
+            loc: ["body", "break_minutes"],
+            msg: "Input should be more than 0",
+          },
           { type: "settings", loc: ["body"], msg: "Value error, the day ends before it starts" },
         ],
       }),
-      "Due at: Field required. The day ends before it starts.",
+      "Due at is empty. Title is longer than 200 characters. Break minutes: Input should be more than 0. The day ends before it starts.",
     ],
     [
       new ApiFailure(500, "Internal Server Error"),
@@ -55,11 +71,17 @@ test("failures are told in plain words", () => {
   for (const [failure, words] of cases) expect(inPlainWords(failure)).toBe(words);
 });
 
-test("the API token is not in the built app", () => {
-  // `npm test` sets it while building, as a developer's own .env would.
-  expect(process.env.API_TOKEN).toBe(TOKEN);
-  const files = readdirSync("dist-test", { recursive: true, withFileTypes: true });
-  for (const file of files.filter((each) => each.isFile())) {
-    expect(readFileSync(`${file.parentPath}/${file.name}`, "utf8")).not.toContain(TOKEN);
+test("neither the API token nor the gallery is in the built app", () => {
+  const folder = test.info().outputPath("dist");
+  execFileSync("npm", ["run", "build", "--", "--outDir", folder], {
+    env: { ...process.env, API_TOKEN: TOKEN },
+  });
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((each) =>
+    each.isFile(),
+  );
+  expect(files.map(({ name }) => name)).toContain("index.html");
+  expect(files.map(({ name }) => name)).not.toContain("gallery.html");
+  for (const { parentPath, name } of files) {
+    expect(readFileSync(`${parentPath}/${name}`, "utf8")).not.toContain(TOKEN);
   }
 });

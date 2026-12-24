@@ -11,9 +11,9 @@
     "api-types": "cd .. && uv run python -m gateway.openapi > web/openapi.json && cd web && openapi-typescript openapi.json --output src/shared/api/types.gen.ts",
     "lint": "eslint --max-warnings 0 . && prettier --check .",
     "typecheck": "npm run api-types && tsc --noEmit",
-    "test": "API_TOKEN=token-of-the-browser-tests npm run build:test && API_TOKEN=token-of-the-browser-tests COVERAGE=1 playwright test",
+    "test": "npm run build:test && COVERAGE=1 playwright test",
     "build:test": "vite build --mode test",
-    "check": "npm run typecheck && npm run lint && npm test",
+    "check": "npm run typecheck && npm run lint && npm audit && npm test",
     "fix": "eslint --fix . && prettier --write ."
   },
   "dependencies": {

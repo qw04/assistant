@@ -15,6 +15,11 @@ export function shown(instant: string, timeZone: string, show: Show): string {
   return show === "time" ? time : `${day}, ${time}`;
 }
 
+/** A whole day, such as "2027-01-09", which is the same day in every time zone. */
+export function shownDay(day: string): string {
+  return shown(`${day}T00:00:00Z`, "UTC", "day");
+}
+
 /** What the clock says at an instant, as a date and time field holds it: "2027-01-09T14:30". */
 export function clockAt(instant: string, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", {

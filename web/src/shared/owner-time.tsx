@@ -21,11 +21,14 @@ export function When({ at, show = "day and time" }: { at: string; show?: Show })
   }
 }
 
-/** Gives a function that turns what a `DateTimeField` holds into an instant for the API. */
+/**
+ * Gives a function that turns what a `DateTimeField` holds into an instant for the API. It asks
+ * for the time zone each time, because the owner may have changed it on another device.
+ */
 export function useInstantOf(): (clock: string) => Promise<string> {
   const client = useQueryClient();
   return async (clock) => {
-    const { timezone } = await client.query({ ...settingsQuery, staleTime: "static" });
+    const { timezone } = await client.query(settingsQuery);
     return instantAt(clock, timezone);
   };
 }

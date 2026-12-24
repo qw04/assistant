@@ -1,3 +1,6 @@
+/** The API could not be reached, or its answer was lost on the way. */
+export class NoAnswer extends Error {}
+
 /** The API answered, but not with what was asked for. `body` is what it sent. */
 export class ApiFailure extends Error {
   constructor(
@@ -26,12 +29,10 @@ const ID_TAKEN = /\bwas already used for a different\b/;
 
 /** What to tell the owner about anything that was thrown. */
 export function inPlainWords(error: unknown): string {
-  if (!(error instanceof ApiFailure)) {
-    // `fetch` throws a TypeError when it gets no answer at all.
-    return error instanceof TypeError
-      ? "The assistant can't be reached. Check your connection, then try again."
-      : "Something went wrong in the app. Try again.";
+  if (error instanceof NoAnswer) {
+    return "The assistant can't be reached. Check your connection, then try again.";
   }
+  if (!(error instanceof ApiFailure)) return "Something went wrong in the app. Try again.";
   if (error.status === 401) return "You aren't signed in.";
   if (error.isSavedAlready) {
     return "This was already saved, as it was before your last changes. Load the page again to see it, or save again to add this as another one.";
@@ -47,12 +48,20 @@ function reasonsIn(detail: unknown): string[] {
   if (typeof detail === "string") return [detail];
   if (!Array.isArray(detail)) return [];
   return detail.filter(isRecord).flatMap((problem) => {
-    if (typeof problem.msg !== "string") return [];
-    const reason = problem.msg.replace(/^Value error, /, "");
-    const field = Array.isArray(problem.loc) ? (problem.loc.at(-1) as unknown) : undefined;
-    return typeof field === "string" && field !== "body"
-      ? [`${field.replaceAll("_", " ")}: ${reason}`]
-      : [reason];
+    const { type, msg, loc, ctx } = problem;
+    if (typeof msg !== "string") return [];
+    const field = Array.isArray(loc) ? (loc.at(-1) as unknown) : undefined;
+    const reason = msg.replace(/^Value error, /, "");
+    if (typeof field !== "string" || field === "body") return [reason];
+    const name = field.replaceAll("_", " ");
+    const limits = isRecord(ctx) ? ctx : {};
+    if (type === "missing" || (type === "string_too_short" && limits.min_length === 1)) {
+      return [`${name} is empty`];
+    }
+    if (type === "string_too_long") {
+      return [`${name} is longer than ${String(limits.max_length)} characters`];
+    }
+    return [`${name}: ${reason}`];
   });
 }
 
