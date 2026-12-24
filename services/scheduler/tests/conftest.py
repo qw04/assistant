@@ -11,7 +11,9 @@ from assistant_reminders.store import ReminderStore
 
 @pytest.fixture(scope="session")
 async def engine() -> AsyncIterator[AsyncEngine]:
-    async with migrated_engine({"assistant_reminders": Base.metadata}) as engine:
+    async with migrated_engine(
+        {"assistant_reminders": Base.metadata}, "assistant_scheduler"
+    ) as engine:
         yield engine
 
 

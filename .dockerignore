@@ -13,3 +13,4 @@ web/test-results
 .claude
 docs
 data
+*.dump

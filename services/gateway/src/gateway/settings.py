@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
+    # Holds the password, when database_url doesn't.
+    database_password_file: Path | None = None
     # The id the first account gets, and so everything saved before there were accounts.
     owner_user_id: str = "me"
     # Where the app is opened, such as https://assistant.example. Nothing after the host.

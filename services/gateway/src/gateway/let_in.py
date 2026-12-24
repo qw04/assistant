@@ -27,7 +27,7 @@ _SAID = {
 
 async def let_in(settings: Settings, email: str, *, undo: bool) -> str:
     """Do it and say what happened. Exits with a message if it can't be done."""
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_url, settings.database_password_file)
     accounts = AccountStore(make_sessions(engine), first_id=settings.owner_user_id)
     try:
         if not undo:

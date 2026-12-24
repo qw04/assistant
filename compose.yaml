@@ -1,42 +1,74 @@
 # Local development: `just up` (or `docker compose up --build`).
-# Gateway on http://localhost:8000 (docs at /docs), Postgres on localhost:5432.
+# Gateway on http://localhost:8000 (docs at /docs), Postgres on localhost:5432, both for this
+# computer only. `database-users` makes the database's users and their passwords, which are kept
+# in volumes; each service sees only its own (ADR 0016).
 x-app-env: &app-env
-  DATABASE_URL: postgresql+asyncpg://assistant:assistant@db:5432/assistant
+  DATABASE_PASSWORD_FILE: /run/database/password
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:
   db:
     image: postgres:18
+    # The image insists on a password for the first user of a new volume. Nobody needs this one:
+    # `database-users` takes it away again.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        export POSTGRES_PASSWORD="$$(head -c 32 /dev/urandom | base64)"
+        exec docker-entrypoint.sh postgres
     environment:
       POSTGRES_USER: assistant
-      POSTGRES_PASSWORD: assistant
       POSTGRES_DB: assistant
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql   # Postgres 18+ images keep data under a versioned subfolder here
-      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U assistant -d assistant"]
+      # By address, because a new volume is first set up by a server that has none.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U assistant -d assistant"]
       interval: 2s
       timeout: 3s
       retries: 30
 
+  # Runs before every start. It repeats safely, and moves a volume from before there were users.
+  database-users:
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    command: ["python", "-m", "assistant_database.users"]
+    user: root   # new volumes belong to root
+    network_mode: service:db   # the first user gets in only from the database's own computer
+    environment:
+      DATABASE_URL: postgresql+asyncpg://assistant@127.0.0.1:5432/assistant
+      PASSWORDS_FOLDER: /passwords
+    volumes:
+      - owner-password:/passwords/assistant_owner
+      - gateway-password:/passwords/assistant_gateway
+      - planner-password:/passwords/assistant_planner
+      - scheduler-password:/passwords/assistant_scheduler
+    depends_on:
+      db: { condition: service_healthy }
+
   migrate:
     build: { context: ., dockerfile: services/gateway/Dockerfile }
     command: ["python", "-m", "gateway.migrate"]
-    environment: *app-env
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql+asyncpg://assistant_owner@db:5432/assistant
+    volumes:
+      - owner-password:/run/database:ro
     depends_on:
-      db: { condition: service_healthy }
+      database-users: { condition: service_completed_successfully }
 
   gateway:
     build: { context: ., dockerfile: services/gateway/Dockerfile }
     environment:
       <<: *app-env
+      DATABASE_URL: postgresql+asyncpg://assistant_gateway@db:5432/assistant
       APP_ADDRESS: ${APP_ADDRESS:-http://localhost:8000}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
     volumes:
+      - gateway-password:/run/database:ro
       - images:/data/images
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -45,7 +77,10 @@ services:
     build: { context: ., dockerfile: services/scheduler/Dockerfile }
     environment:
       <<: *app-env
+      DATABASE_URL: postgresql+asyncpg://assistant_scheduler@db:5432/assistant
       POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
+    volumes:
+      - scheduler-password:/run/database:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -53,10 +88,36 @@ services:
     build: { context: ., dockerfile: services/planner/Dockerfile }
     environment:
       <<: *app-env
+      DATABASE_URL: postgresql+asyncpg://assistant_planner@db:5432/assistant
       POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
+    volumes:
+      - planner-password:/run/database:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
+
+  # Only for the tests: empty at every start, and apart from everything above. `just db`.
+  test-db:
+    image: postgres:18
+    profiles: [test]
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust   # there is nothing in it to protect
+      POSTGRES_DB: assistant_test
+    ports: ["127.0.0.1:5433:5432"]
+    networks: [tests]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d assistant_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  tests:
 
 volumes:
   images:
   pgdata:
+  owner-password:
+  gateway-password:
+  planner-password:
+  scheduler-password:

@@ -37,7 +37,7 @@ class Clock:
 
 @pytest.fixture(scope="session")
 async def engine() -> AsyncIterator[AsyncEngine]:
-    async with migrated_engine(LIBRARIES) as engine:
+    async with migrated_engine(LIBRARIES, "assistant_gateway") as engine:
         yield engine
 
 

@@ -42,9 +42,9 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 
 ## Commands
 
-- `just install` installs everything; `just db` starts Postgres for tests (or run `docker compose up -d db`).
+- `just install` installs everything; `just db` starts Postgres for tests (or run `docker compose up -d --wait test-db`).
 - `just check` runs lint, format check, strict mypy and tests with coverage, then the web app's (`just check-web`); `just scan` runs gitleaks and osv-scanner. Together with the image builds, that is everything CI checks. CI splits it over jobs that run side by side; main requires "Lint, types, tests", which passes only if all the jobs it needs do.
-- Tests use real Postgres from `TEST_DATABASE_URL` (default `localhost:5432/assistant_test`) and apply migrations from zero.
+- Tests use real Postgres from `TEST_DATABASE_URL` (default `localhost:5433/assistant_test`) and apply migrations from zero. The name must end in `_test`, and the user must be a superuser.
 - `tests/test_week.py` (planning) and `tests/test_journal_week.py` (the journal) each run a whole week across every service, with `tests/simulated_week.py` as their owner. Put a test in `tests/` only if it needs more than one service.
 - `just up` runs the whole stack; the gateway serves the web app at http://localhost:8000/app/ and the API's docs at /docs. The app and the requests sent from /docs need a sign-in (README.md). `just web` serves the app while you change it, to a browser signed in at :8000.
 - `web/README.md` says how to run only some of the browser tests.
@@ -53,6 +53,7 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 
 - Each deployable is a folder in `services/`; shared code is a library in `libs/`. Services never import from each other (docs/adr/0001).
 - Each domain library owns one Postgres schema and is the only code that touches it (docs/adr/0002).
+- Each service has its own database user, with the rights that `assistant_database.users` lists (docs/adr/0016). A new schema has to be added there.
 - `services/scheduler` only fires due reminders; when tasks happen comes from the day plans the planner keeps (docs/adr/0005). Nothing in the backend makes those plans: they are submitted and checked, and no model or agent is chosen yet, so assume none (docs/adr/0007). The same goes for readings of journal entries (docs/adr/0012).
 - `web/` is the app; the gateway serves it under `/app` (docs/adr/0015). It holds no rules of its own. A view stays in its folder in `web/src/views/` and uses the shared parts in `web/src/shared/`, listed in `web/README.md`.
 - Every reminder state change goes through `assistant_reminders.lifecycle`; the rules are model-checked in `docs/models/reminder-lifecycle/`.

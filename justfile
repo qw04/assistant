@@ -9,11 +9,11 @@ up:
 
 # Stop everything (add -v to also delete the database and images)
 down *args:
-    docker compose down {{args}}
+    docker compose --profile test down {{args}}
 
-# Start only Postgres, for running tests on your machine
+# Start a Postgres of their own for the tests you run on your machine
 db:
-    docker compose up -d --wait db
+    docker compose up -d --wait test-db
 
 # Install everything: Python packages, the web app's packages and the browser its tests use
 install:
@@ -48,7 +48,7 @@ fix:
     uv run ruff format .
     npm --prefix web run fix
 
-# Apply migrations to DATABASE_URL
+# Apply migrations to DATABASE_URL, as the owner of its schemas (`just up` does it by itself)
 migrate:
     uv run python -m gateway.migrate
 

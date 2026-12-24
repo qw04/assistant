@@ -29,7 +29,7 @@ def create_app(
     settings = settings or Settings.model_validate({})  # fields come from the environment
     configure_logging(settings.log_level)
     owns_engine = engine is None
-    db = engine or make_engine(settings.database_url)
+    db = engine or make_engine(settings.database_url, settings.database_password_file)
     scheduler = Scheduler(
         ReminderStore(make_sessions(db)),
         publish=log_event,

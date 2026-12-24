@@ -11,3 +11,4 @@ htmlcov/
 .env
 .hypothesis/
 /data/
+*.dump

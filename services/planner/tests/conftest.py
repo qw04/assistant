@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from assistant_accounts.models import Base as Accounts
 from assistant_accounts.store import AccountStore
 from assistant_database.engine import make_sessions
-from assistant_database.testing import migrated_engine, truncate
+from assistant_database.testing import engine_for_tests, migrated_engine, truncate
 from assistant_planner.models import Base as Planner
 from assistant_planner.repeating_store import RepeatingTaskStore
 from assistant_planner.store import PlannerStore
@@ -23,7 +23,7 @@ LIBRARIES = {
 
 @pytest.fixture(scope="session")
 async def engine() -> AsyncIterator[AsyncEngine]:
-    async with migrated_engine(LIBRARIES) as engine:
+    async with migrated_engine(LIBRARIES, "assistant_planner") as engine:
         yield engine
 
 
@@ -34,8 +34,11 @@ async def sessions(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
 
 
 @pytest.fixture
-def accounts(sessions: async_sessionmaker[AsyncSession]) -> AccountStore:
-    return AccountStore(sessions, first_id="me")
+async def accounts(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterator[AccountStore]:
+    """Lets people in as the gateway does. The planner may only read who was let in."""
+    gateway = engine_for_tests("assistant_gateway")
+    yield AccountStore(make_sessions(gateway), first_id="me")
+    await gateway.dispose()
 
 
 @pytest.fixture

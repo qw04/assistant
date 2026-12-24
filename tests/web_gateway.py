@@ -61,7 +61,7 @@ from tests.libraries import LIBRARIES
 async def use_own_database() -> None:
     """Beside the one pytest uses, so that both can run at the same time."""
     pytests = make_url(database_url_for_tests())
-    own = f"{pytests.database}_web"
+    own = f"{(pytests.database or '').removesuffix('_test')}_web_test"
     engine = make_engine(database_url_for_tests())
     async with engine.connect() as conn:
         await conn.execution_options(isolation_level="AUTOCOMMIT")

@@ -102,7 +102,7 @@ def create_app(
     # Every request is logged below without them.
     logging.getLogger("uvicorn.access").disabled = True
     owns_engine = engine is None
-    db = engine or make_engine(settings.database_url)
+    db = engine or make_engine(settings.database_url, settings.database_password_file)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

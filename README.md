@@ -13,6 +13,8 @@ cp .env.example .env          # add the two values from Google, as below
 just up                       # Postgres, migrations, gateway on :8000, planner, scheduler
 ```
 
+On Windows, see [below](#on-windows). The app and the database can be opened only from the computer they run on.
+
 You sign in with Google, so the app has to be registered there once, in the [Google Cloud console](https://console.cloud.google.com/auth/overview):
 
 1. Create a project and fill in its consent screen: an app name and a contact address, for external users. Leave it in testing, add no permissions beyond name and email address, and add yourself as a test user.
@@ -26,6 +28,42 @@ docker compose run --rm gateway python -m gateway.let_in ada@example.com
 ```
 
 Then open http://localhost:8000 and sign in. More under [Accounts](#accounts).
+
+### On Windows
+
+You need only [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), running, and [Git](https://git-scm.com/download/win). In PowerShell:
+
+```powershell
+git clone https://github.com/qw04/assistant.git
+cd assistant
+copy .env.example .env        # then add the two values from Google to .env, as above
+docker compose up --build
+```
+
+`docker compose up --build` is what `just up` runs. Leave that window open, and let yourself in from a second one, in the same folder, with the `docker compose run` command above. Ctrl+C in the first window stops the app and keeps your data. Never add `-v` to `docker compose down`: that deletes it.
+
+### The database's users
+
+Each service has its own database user, and `docker compose up --build` makes them and their passwords before the services start. There is nothing to set or write down (ADR 0016).
+
+It also moves a database from before December 2026, when there was one user with a known password. Your data stays, and you can repeat it safely. Make a copy first:
+
+```powershell
+docker compose stop
+docker compose up -d --wait db
+docker compose exec db pg_dump -U assistant -Fc -f /tmp/before.dump assistant
+docker compose cp db:/tmp/before.dump before.dump
+git pull
+docker compose up --build
+```
+
+`before.dump` holds your whole journal, so keep it somewhere private and delete it once all is well. To see that the old password no longer works, run this in a second window. It must say `password authentication failed`:
+
+```powershell
+docker compose exec -e PGPASSWORD=assistant db psql -h db -U assistant -c "select 1"
+```
+
+To look into the database yourself, use `docker compose exec db psql -U assistant`, which needs no password. A program on your computer can reach it at `localhost:5432` as `assistant_gateway`, with the password that `docker compose exec gateway cat /run/database/password` shows.
 
 ## Use the API
 
@@ -164,7 +202,7 @@ In the API: `GET /account` says who is signed in, `GET /sign-ins` where, `DELETE
 
 ```sh
 just install                  # Python packages, the web app's packages and a browser for its tests
-just db                       # Postgres only, for tests
+just db                       # a Postgres of its own for the tests, on :5433
 just check                    # lint, types, tests, for the backend and the web app (CI also runs `just scan` and builds images)
 ```
 
@@ -183,7 +221,7 @@ To change the web app, run `just up` and `just web`, then open http://localhost:
 | `libs/journal` | The journal domain: entries, their images, categories, add-ons and possible actions, and the checks on a reading |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
 | `libs/ical` | Fetches .ics calendars from links and reads them into events |
-| `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers |
+| `libs/database` | Postgres plumbing the domain libraries share: engine, migrations, change numbers, and the database's users and their rights |
 | `libs/events` | Versioned event contracts |
 | `libs/observability` | Logging set-up shared by services |
 | `docs/adr` | Decisions and why |
