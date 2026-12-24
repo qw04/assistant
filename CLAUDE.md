@@ -43,7 +43,7 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 ## Commands
 
 - `just install` installs everything; `just db` starts Postgres for tests (or run `docker compose up -d db`).
-- `just check` runs lint, format check, strict mypy and tests with coverage, then the web app's (`just check-web`); `just scan` runs gitleaks and osv-scanner. Together with the image builds, that is everything CI checks.
+- `just check` runs lint, format check, strict mypy and tests with coverage, then the web app's (`just check-web`); `just scan` runs gitleaks and osv-scanner. Together with the image builds, that is everything CI checks. CI splits it over jobs that run side by side; main requires "Lint, types, tests", which passes only if all the jobs it needs do.
 - Tests use real Postgres from `TEST_DATABASE_URL` (default `localhost:5432/assistant_test`) and apply migrations from zero.
 - `tests/test_week.py` (planning) and `tests/test_journal_week.py` (the journal) each run a whole week across every service, with `tests/simulated_week.py` as their owner. Put a test in `tests/` only if it needs more than one service.
 - `just up` runs the whole stack; the gateway serves the web app at http://localhost:8000/app/ and the API's docs at /docs. The app and the requests sent from /docs need a sign-in (README.md). `just web` serves the app while you change it, to a browser signed in at :8000.
