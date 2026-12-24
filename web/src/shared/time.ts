@@ -20,6 +20,11 @@ export function shownDay(day: string): string {
   return shown(`${day}T00:00:00Z`, "UTC", "day");
 }
 
+/** The day it is at an instant, such as "2027-01-09". */
+export function dayAt(instant: string, timeZone: string): string {
+  return clockAt(instant, timeZone).slice(0, "2027-01-09".length);
+}
+
 /** What the clock says at an instant, as a date and time field holds it: "2027-01-09T14:30". */
 export function clockAt(instant: string, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", {

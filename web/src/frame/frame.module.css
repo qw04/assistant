@@ -11,6 +11,10 @@
     var(--gap-l) max(var(--gap), env(safe-area-inset-left));
 }
 
+.main:has([data-wide]) {
+  max-width: 90rem;
+}
+
 .main:focus {
   outline: none;
 }

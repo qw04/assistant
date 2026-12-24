@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 
 /** Drawn here so that nothing is loaded from elsewhere. Each stands beside its name. */
-function Icon({ children }: { children: ReactNode }) {
+export function Icon({ size = 24, children }: { size?: number; children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="24"
-      height="24"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.75"
