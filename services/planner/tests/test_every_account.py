@@ -26,11 +26,11 @@ from planner.settings import Settings
 LONDON = ZoneInfo("Europe/London")
 EMPTY_CALENDAR = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
 
-type LetIn = Callable[[str], Awaitable[Owner]]
+type LetPersonIn = Callable[[str], Awaitable[Owner]]
 
 
 class Owner:
-    """Someone with an account, and work waiting for the planner service."""
+    """Someone whose data it is, with work waiting for the planner service."""
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession], account_id: str) -> None:
         self.id = account_id
@@ -75,7 +75,9 @@ class Owner:
 
     async def has_repeating_tasks(self) -> bool:
         # The block's task, yesterday's occurrence, and today's with the six after it.
-        return len(await self._plans.list_tasks(self.id)) == 9
+        # One more is right too, if midnight passes during the test. Two for a day never are.
+        days = [task.occurs_on for task in await self._plans.list_tasks(self.id)]
+        return len(days) == len(set(days)) >= 9
 
     async def has_fresh_calendar(self) -> bool:
         [calendar] = await self._calendars.list(self.id)
@@ -90,7 +92,7 @@ class Owner:
 
 
 @pytest.fixture
-def let_in(accounts: AccountStore, sessions: async_sessionmaker[AsyncSession]) -> LetIn:
+def let_in(accounts: AccountStore, sessions: async_sessionmaker[AsyncSession]) -> LetPersonIn:
     async def let_in(name: str) -> Owner:
         email, now = f"{name}@example.com", datetime.now(UTC)
         await accounts.let_in(email, now)
@@ -116,7 +118,9 @@ async def happens(check: Callable[[], Awaitable[bool]]) -> bool:
     return False
 
 
-async def test_each_account_gets_its_own_work_done(engine: AsyncEngine, let_in: LetIn) -> None:
+async def test_each_account_gets_its_own_work_done(
+    engine: AsyncEngine, let_in: LetPersonIn
+) -> None:
     owners = [await let_in("ada"), await let_in("grace")]
     for owner in owners:
         await owner.leave_work()
@@ -134,8 +138,8 @@ async def test_work_goes_on_for_the_owner_of_the_api_token_before_anyone_is_let_
         assert await happens(owner.has_everything)
 
 
-async def test_an_account_added_while_the_service_runs_is_picked_up(
-    engine: AsyncEngine, let_in: LetIn
+async def test_someone_let_in_while_the_service_runs_is_picked_up(
+    engine: AsyncEngine, let_in: LetPersonIn
 ) -> None:
     ada = await let_in("ada")
     await ada.leave_work()
@@ -149,7 +153,7 @@ async def test_an_account_added_while_the_service_runs_is_picked_up(
 @pytest.mark.parametrize("trouble", ["fails", "never ends"])
 async def test_trouble_with_one_account_does_not_hold_up_another(
     engine: AsyncEngine,
-    let_in: LetIn,
+    let_in: LetPersonIn,
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
     trouble: str,
@@ -191,7 +195,7 @@ async def test_trouble_with_one_account_does_not_hold_up_another(
 
 
 async def test_not_being_able_to_read_the_accounts_is_tried_again(
-    engine: AsyncEngine, let_in: LetIn, monkeypatch: pytest.MonkeyPatch
+    engine: AsyncEngine, let_in: LetPersonIn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ada = await let_in("ada")
     await ada.leave_work()
@@ -210,7 +214,7 @@ async def test_not_being_able_to_read_the_accounts_is_tried_again(
 
 
 async def test_copies_of_the_service_running_together_make_no_duplicates(
-    engine: AsyncEngine, let_in: LetIn
+    engine: AsyncEngine, let_in: LetPersonIn
 ) -> None:
     owners = [await let_in("ada"), await let_in("grace")]
     for owner in owners:

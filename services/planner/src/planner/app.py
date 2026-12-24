@@ -25,6 +25,8 @@ from planner.settings import Settings
 
 log = structlog.get_logger()
 
+EVERY_MINUTE = 60.0  # in seconds
+
 
 def create_app(
     settings: Settings | None = None, engine: AsyncEngine | None = None, start_loop: bool = True
@@ -49,8 +51,8 @@ def create_app(
             lambda owner: ReminderSync(plans, reminders, owner),
             settings.poll_interval_seconds,
         ),
-        EveryAccount(everyone, lambda owner: CalendarRefresh(calendars, owner), 60.0),
-        EveryAccount(everyone, lambda owner: RepeatingTasks(repeating, owner), 60.0),
+        EveryAccount(everyone, lambda owner: CalendarRefresh(calendars, owner), EVERY_MINUTE),
+        EveryAccount(everyone, lambda owner: RepeatingTasks(repeating, owner), EVERY_MINUTE),
     )
 
     @asynccontextmanager
