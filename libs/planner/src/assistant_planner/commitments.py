@@ -186,6 +186,11 @@ def overlapping(span: Span, commitments: Iterable[Occurrence]) -> list[Occurrenc
     return [commitment for commitment in commitments if commitment.span.overlaps(span)]
 
 
+def happening(within: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:
+    """Those in `within`. One with no length at its very start counts too."""
+    return [c for c in commitments if c.span.overlaps(within) or c.span.start == within.start]
+
+
 def occurrences(commitment: Commitment, within: Span) -> list[Occurrence]:
     """Each time the commitment happens that overlaps `within`, in order."""
     spans = _spans(commitment, within)
