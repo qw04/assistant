@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router";
+import { NavLink, Outlet, ScrollRestoration } from "react-router";
 
 import type { View } from "../views/view.ts";
 import styles from "./frame.module.css";
@@ -25,6 +25,8 @@ export function Frame({ views }: { views: View[] }) {
       <main id="main" className={styles.main} tabIndex={-1}>
         <Outlet />
       </main>
+      {/* A new page starts at its top; the way back leads to where you were. */}
+      <ScrollRestoration />
     </div>
   );
 }

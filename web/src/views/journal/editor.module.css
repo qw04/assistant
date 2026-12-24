@@ -1,0 +1,14 @@
+.editor {
+  width: 100%;
+  margin-bottom: var(--gap-s);
+}
+
+/* An entry can be long, so its field is larger than those of other forms. */
+.editor form,
+.editor form > * {
+  max-width: 40rem;
+}
+
+.editor textarea {
+  min-height: 40vh;
+}

@@ -1,0 +1,18 @@
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.text {
+  max-width: 40rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+  margin-top: var(--gap);
+}

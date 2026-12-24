@@ -1,0 +1,16 @@
+/* What several pages of the journal share. */
+.linkButton {
+  composes: button main from "../../shared/button.module.css";
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.back {
+  color: var(--accent);
+}
+
+.quiet {
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
