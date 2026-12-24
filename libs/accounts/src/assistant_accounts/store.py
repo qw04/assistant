@@ -41,8 +41,13 @@ class Account:
 
 
 class AccountStore:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], first_id: str) -> None:
-        """`first_id` is the user id that has the data saved before there were accounts."""
+    def __init__(
+        self, sessions: async_sessionmaker[AsyncSession], first_id: str | None = None
+    ) -> None:
+        """`first_id` is the user id that has the data saved before there were accounts.
+
+        Only letting people in needs it.
+        """
         self._sessions = sessions
         self._first_id = first_id
 
@@ -66,8 +71,9 @@ class AccountStore:
             if await _with_email(session, email) is not None:
                 return LetIn.ALREADY
             # Not whether there are no accounts: the first may have been taken back since.
-            first = await session.get(AccountRow, self._first_id) is None
-            account_id = self._first_id if first else str(uuid.uuid4())
+            account_id, first = str(uuid.uuid4()), False
+            if self._first_id and await session.get(AccountRow, self._first_id) is None:
+                account_id, first = self._first_id, True
             session.add(AccountRow(id=account_id, email=email, name=None, let_in_at=now))
             return LetIn.FIRST if first else LetIn.NEW
 

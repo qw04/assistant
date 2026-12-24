@@ -22,4 +22,4 @@ There is no other way in: the API token is gone, and a script that wants to use 
 - An id chosen by the sender can't be used by two accounts, and the second is told that it is taken. That says nothing about whose it is, and the ids are too random to guess.
 - Each request with a cookie reads its sign-in, and writes to it at most once a minute.
 - Attempts to sign in are counted in the gateway's memory by network address, so that nothing about anyone is kept. Several copies of the gateway each count for themselves, and behind a load balancer the gateway has to be told the real address (`docs/deploy/aws.md`).
-- The planner service reads the ids of all accounts before each round of work, so a new account needs no restart. It also works for `OWNER_USER_ID`, who may have no account while `API_TOKEN` works; #51 removes that too.
+- The planner service reads the ids of all accounts before each round of work, so a new account needs no restart.

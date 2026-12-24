@@ -180,6 +180,7 @@ async def test_run_survives_a_failing_tick(
     assert len(await reminders.list(ME)) == 1
 
 
+@pytest.mark.usefixtures("let_me_in")
 async def test_the_service_starts_syncs_and_reports_health(
     engine: AsyncEngine, plans: PlannerStore, reminders: ReminderStore
 ) -> None:
