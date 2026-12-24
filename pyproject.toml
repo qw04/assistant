@@ -50,6 +50,6 @@ omit = ["*/migrations/*"]
 patch = ["subprocess"]  # imported calendars are read in a process of their own
 
 [tool.coverage.report]
-# Measured 99.25% on 2026-12-23. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
+# Measured 99.30% on 2026-12-24. Raise it when coverage rises; never lower it (CONSTRAINTS.md).
 fail_under = 99.3
 show_missing = true

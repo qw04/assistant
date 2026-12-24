@@ -58,7 +58,7 @@ Planner = Annotated[PlannerStore, Depends(_planner)]
 # week after them, which working out weekly commitments needs.
 Day = Annotated[date, Path(gt=date.min, lt=date(9999, 12, 1))]
 RangeDay = Annotated[date, Query(gt=date.min, lt=date(9999, 12, 1))]
-MAX_DAYS: Final = 42  # what a month view shows: six whole weeks
+MAX_DAYS_AT_ONCE: Final = 42  # what a month view shows: six whole weeks
 
 # The slot for whatever plans days later. It gets a day's inputs and returns a plan as
 # data in the shape of DayPlanIn, which is checked here rather than trusted.
@@ -284,11 +284,13 @@ async def _day_plans_out(
     others = await planner.blocks_of_other_days(owner, first_day, last_day)
     now = _now(request)
     broken = await planner.broken_rules(owner, plans.values(), now)
-    return [
-        DayPlanOut.of(
+
+    def out(day: date, span: Span) -> DayPlanOut:
+        plan = plans.get(day)
+        return DayPlanOut.of(
             day,
             settings.timezone,
-            plan := plans.get(day),
+            plan,
             happening(span, fixed),
             [event for event in all_day if event.first_day <= day <= event.last_day],
             plan.clashes(fixed, now) if plan else [],
@@ -296,8 +298,8 @@ async def _day_plans_out(
             [reminder for reminder in quick if span.start <= reminder.due_at < span.end],
             others[day],
         )
-        for day, span in days.items()
-    ]
+
+    return [out(day, span) for day, span in days.items()]
 
 
 @router.get("/day-plans")
@@ -317,9 +319,10 @@ async def list_day_plans(
     """
     if last_day < first_day:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "last_day is before first_day")
-    if (last_day - first_day).days >= MAX_DAYS:
+    if (last_day - first_day).days >= MAX_DAYS_AT_ONCE:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, f"at most {MAX_DAYS} days can be read at once"
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"at most {MAX_DAYS_AT_ONCE} days can be read at once",
         )
     plans = await planner.day_plans(owner, first_day, last_day)
     return await _day_plans_out(
