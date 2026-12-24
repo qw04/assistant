@@ -132,7 +132,8 @@ jobs:
           # Coverage isn't measured in Safari's engine, so a part with only its tests has none.
           if-no-files-found: ignore
           overwrite: true
-          retention-days: 1
+          # Running only the failed jobs again needs what the others measured.
+          retention-days: 7
 
   scan:
     name: Secrets and dependency scan
