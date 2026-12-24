@@ -1,0 +1,44 @@
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+  margin-bottom: var(--gap-l);
+}
+
+.group h2 {
+  font-size: 1rem;
+  color: var(--ink-quiet);
+}
+
+.group ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  gap: var(--gap-s);
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  color: inherit;
+  background: var(--surface);
+  text-decoration: none;
+}
+
+.card:hover {
+  border-color: var(--accent);
+}
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
