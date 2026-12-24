@@ -2,8 +2,10 @@
 
 python -m tests.web_gateway   # Playwright starts it; see web/playwright.config.ts
 
-It serves the app built for tests, and adds one address the real gateway doesn't have:
+It serves the app built for tests, and adds two addresses the real gateway doesn't have:
 POST /test/empty takes everything out of the database, so each test starts with nothing.
+POST /test/work has the planner and the scheduler do once what they otherwise do every few
+seconds: give blocks their reminders, and fire the reminders that are due.
 """
 
 import asyncio
@@ -15,10 +17,16 @@ import uvicorn
 from pydantic import SecretStr
 from sqlalchemy import make_url, text
 
-from assistant_database.engine import make_engine
+from assistant_database.engine import make_engine, make_sessions
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
+from assistant_events import ReminderDue
+from assistant_planner.store import PlannerStore
+from assistant_reminders.store import ReminderStore
 from gateway.app import create_app
+from gateway.auth import Owner
 from gateway.settings import Settings
+from planner.loop import ReminderSync
+from scheduler.loop import Scheduler
 from tests.libraries import LIBRARIES
 
 
@@ -38,6 +46,10 @@ async def use_own_database() -> None:
     )
 
 
+async def _tell_nobody(event: ReminderDue) -> None:
+    """Nothing in the tests listens for what fires."""
+
+
 async def main() -> None:
     await use_own_database()
     with TemporaryDirectory() as images:
@@ -53,6 +65,14 @@ async def main() -> None:
             @app.post("/test/empty", status_code=204)
             async def empty() -> None:
                 await truncate(engine, *LIBRARIES.values())
+
+            sessions = make_sessions(engine)
+            reminders = ReminderStore(sessions)
+
+            @app.post("/test/work", status_code=204)
+            async def work(owner: Owner) -> None:
+                await ReminderSync(PlannerStore(sessions), reminders, owner).tick()
+                await Scheduler(reminders, _tell_nobody).tick()
 
             port = int(os.environ["PORT"])
             await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
