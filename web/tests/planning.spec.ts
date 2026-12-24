@@ -232,7 +232,6 @@ test("a block is moved and taken out without dragging", async ({ page, request }
   await expect(timed(page)).toHaveText(["Essay11:00 to 12:00Block", "Scales14:30 to 15:30Block"]);
   await button(page, "Close").click(); // the message, which covers the end of a phone's screen
 
-  await button(page, "Close").click(); // on a phone the message is in front of the button
   await page.getByRole("link", { name: "Essay" }).click();
   await button(page, "Take it out of the day").click();
   await expect(page).toHaveURL(DAY_PAGE);
