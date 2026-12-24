@@ -324,12 +324,9 @@ async def test_a_sign_in_lasts_until_unused_for_30_days(
     browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore, clock: Any
 ) -> None:
     await sign_in(browser, google)
-    for _ in range(3):
+    for _ in range(2):
         clock.now += timedelta(days=29, hours=23)
-        response = await browser.get("/account")
-        assert response.status_code == 200
-        assert "Max-Age=2592000" in response.headers["Set-Cookie"]
-    assert "Set-Cookie" not in (await browser.get("/account")).headers
+        assert (await browser.get("/account")).status_code == 200
     clock.now += timedelta(days=30)
     assert (await browser.get("/account")).status_code == 401
 
@@ -434,20 +431,19 @@ async def test_all_other_sign_ins_are_ended_at_once(
     assert (await bobs.get("/account")).status_code == 200
 
 
-@pytest.mark.parametrize("since_last_use", [timedelta(0), timedelta(minutes=5)])
 async def test_ending_the_others_gives_this_browser_a_new_secret(
     new_browser: NewBrowser,
     google: StandInGoogle,
     accounts: AccountStore,
     clock: Any,
-    since_last_use: timedelta,
 ) -> None:
     laptop, copy = new_browser(), new_browser()
     await sign_in(laptop, google)
     copy.cookies = httpx.Cookies(laptop.cookies)
-    clock.now += since_last_use  # after a while, any answer also makes the cookie last longer
     [before] = (await laptop.get("/sign-ins")).json()
-    clock.now += since_last_use
+    clock.now += timedelta(minutes=5)
+    # Only the answer that changes the cookie gives one, so another can't put the old one back.
+    assert "Set-Cookie" not in (await laptop.get("/account")).headers
     assert (await laptop.post("/sign-ins/end-others")).status_code == 204
     assert (await copy.get("/account")).status_code == 401
     [after] = (await laptop.get("/sign-ins")).json()
@@ -476,6 +472,16 @@ async def test_a_browser_signed_out_meanwhile_cannot_end_the_others(
         patched.setattr(sign_ins, "use", use_and_sign_out)
         assert (await laptop.post("/sign-ins/end-others")).status_code == 401
     assert (await phone.get("/account")).status_code == 200
+
+
+async def test_two_who_end_the_others_at_once_do_not_both_stay(
+    app: FastAPI, accounts: AccountStore, clock: Any
+) -> None:
+    """Such as the owner and someone with a copy of the cookie."""
+    sign_ins: SignInStore = app.state.sign_ins
+    secret = await signed_in(accounts, sign_ins, ADA, clock())
+    renewed = await asyncio.gather(sign_ins.end_others(secret), sign_ins.end_others(secret))
+    assert renewed.count(None) == 1
 
 
 async def test_nobody_sees_or_ends_the_sign_ins_of_another(
@@ -517,6 +523,7 @@ async def test_the_cookie_is_hidden_from_scripts_and_only_its_hash_is_kept(
     cookie = next(c for c in response.headers.get_list("Set-Cookie") if c.startswith("sign_in="))
     assert "HttpOnly" in cookie
     assert "SameSite=lax" in cookie
+    assert "Max-Age=7776000" in cookie  # 90 days
     assert browser.cookies["sign_in"] not in await everything_kept(engine)
 
 

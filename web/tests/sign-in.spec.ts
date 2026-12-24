@@ -182,7 +182,7 @@ test("losing the connection too doesn't look like being signed in", async ({
   const tab = await context.newPage();
   await tab.goto("/app/");
   await tab.evaluate(() => {
-    new BroadcastChannel("signed-in").postMessage(null);
+    new BroadcastChannel("sign-ins").postMessage("signed in");
   });
   await expect.poll(() => tries).toBeGreaterThan(1);
   await expect(noLongerSignedIn(page)).toBeVisible();
@@ -235,6 +235,55 @@ test("signing out leads to the sign-in page and leaves nothing behind", async ({
   await page.goBack();
   await expect(heading(page)).toHaveText("Sign in");
   await expect(page.getByText("ada@example.com")).toBeHidden();
+});
+
+test("the API's docs can't be used for whoever signs in after", async ({ page, context }) => {
+  await page.goto("/docs");
+  await page.getByRole("button", { name: "GET /account Read Account" }).click();
+  await page.getByRole("button", { name: "Try it out" }).click();
+  await signIn(context.request, "Bob"); // and no page says so
+  await page.getByRole("button", { name: "Execute" }).click();
+  await expect(page.getByText("this page was opened by another account").first()).toBeVisible();
+
+  const tab = await context.newPage();
+  await tab.goto("/app/signed-in");
+  await expect(page.getByRole("button", { name: "Execute" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "GET /account Read Account" })).toBeVisible();
+});
+
+test("signing out also clears a tab that waits on the sign-in page", async ({
+  page,
+  context,
+  request,
+}) => {
+  const waiting = await context.newPage();
+  await waiting.goto("/app/journal/write");
+  await waiting.getByLabel("Text").fill("Dear diary");
+  await request.post("/sign-ins/end-others");
+  await waiting.reload();
+  await expect(heading(waiting)).toHaveText("Sign in");
+
+  await signIn(context.request);
+  await page.goto("/app/settings/account");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(heading(page)).toHaveText("Sign in");
+  await expect
+    .poll(() => waiting.evaluate(() => JSON.stringify(sessionStorage)))
+    .not.toContain("Dear diary");
+});
+
+test("a message goes with the page it was about", async ({ page, context }) => {
+  await page.goto("/app/tasks");
+  await page.getByLabel("New task").fill("Buy a ring");
+  await page.getByRole("button", { name: "Add task" }).click();
+  await page.getByRole("button", { name: "Complete Buy a ring" }).click();
+  const message = page.getByRole("status", { name: "Messages" });
+  await expect(message).toContainText("Buy a ring");
+  await signIn(context.request, "Bob");
+  const tab = await context.newPage();
+  await tab.goto("/app/signed-in");
+  await expect(heading(page)).toHaveText("Someone else is signed in");
+  await expect(page.getByText("Buy a ring")).toHaveCount(0);
 });
 
 test("signing out reaches every tab", async ({ page, context }) => {

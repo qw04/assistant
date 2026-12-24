@@ -31,7 +31,7 @@ def from_the_app(request: Request) -> None:
 
 
 def _from_a_page_of(account_id: str, request: Request) -> None:
-    """412 if the page was opened by another account: the app says by whom with each request.
+    """412 if the page was opened by another account. The app's pages say by whom.
 
     A tab can stay open while someone else signs in to the same browser. The cookie is then theirs,
     and what is typed in that tab would be saved as theirs.
@@ -43,15 +43,13 @@ def _from_a_page_of(account_id: str, request: Request) -> None:
 
 
 async def current_caller(request: Request) -> Caller:
-    """The signed-in account. Else 401."""
+    """The signed-in account. Else 401, or 412 if the page was opened by another one."""
     if secret := cookies.SIGN_IN.read(request):
         from_the_app(request)
         sign_ins: SignInStore = request.app.state.sign_ins
         clock: Callable[[], datetime] = request.app.state.planner_clock
         used = await sign_ins.use(secret, clock())
         if used is not None:
-            if used.noted:
-                request.state.keep_signed_in = secret
             _from_a_page_of(used.account_id, request)
             return Caller(used.account_id, used.id)
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")

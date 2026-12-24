@@ -31,8 +31,6 @@ class SignIn:
 class UsedSignIn:
     id: UUID
     account_id: str
-    noted: bool
-    """Whether this use was written down, so the browser should keep its cookie for longer."""
 
 
 class SignInStore:
@@ -75,8 +73,7 @@ class SignInStore:
             )
             if row is None:
                 return None
-            noted = now - row.last_used_at >= _NOTE_USE_EVERY
-            if noted:
+            if now - row.last_used_at >= _NOTE_USE_EVERY:
                 # Not through the row, which fails if the sign-in is ended meanwhile.
                 await session.execute(
                     update(SignInRow)
@@ -84,7 +81,7 @@ class SignInStore:
                     .values(last_used_at=now)
                     .execution_options(synchronize_session=False)
                 )
-            return UsedSignIn(row.id, row.account_id, noted)
+            return UsedSignIn(row.id, row.account_id)
 
     async def list(self, account_id: str, now: datetime) -> Sequence[SignIn]:
         """Where this account is signed in, the last used first."""
@@ -113,26 +110,29 @@ class SignInStore:
                 )
             )
 
-    async def end_others(self, account_id: str, current: UUID) -> str | None:
-        """End all the account's sign-ins but the current one, which gets the secret returned.
+    async def end_others(self, secret: str) -> str | None:
+        """End all the account's sign-ins but this one, which gets the new secret returned.
 
-        So whoever has a copy of its old secret is signed out too. None if it ended meanwhile, and
-        then the others stay.
+        So whoever has a copy of the old secret is signed out too. None if the old one had stopped
+        working already, and then nothing changes.
         """
-        secret = new_secret()
+        renewed = new_secret()
         async with self._sessions.begin() as session:
-            renewed = await session.scalar(
+            found = await session.execute(
                 update(SignInRow)
-                .where(SignInRow.account_id == account_id, SignInRow.id == current)
-                .values(secret_hash=hash_of(secret))
-                .returning(SignInRow.id)
+                .where(SignInRow.secret_hash == hash_of(secret))
+                .values(secret_hash=hash_of(renewed))
+                .returning(SignInRow.id, SignInRow.account_id)
             )
-            if renewed is None:
+            current = found.one_or_none()
+            if current is None:
                 return None
             await session.execute(
-                delete(SignInRow).where(SignInRow.account_id == account_id, SignInRow.id != current)
+                delete(SignInRow).where(
+                    SignInRow.account_id == current.account_id, SignInRow.id != current.id
+                )
             )
-        return secret
+        return renewed
 
     async def end_with_secret(self, secret: str) -> None:
         """Sign out the browser that holds this secret."""

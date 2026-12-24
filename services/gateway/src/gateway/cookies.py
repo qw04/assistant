@@ -1,16 +1,16 @@
 """The two cookies there are, both only for signing in. Scripts can't read either."""
 
+from collections.abc import Callable
 from datetime import timedelta
 
 from fastapi import HTTPException, Request, Response, status
 
 from assistant_accounts.attempts import ATTEMPT_LASTS
-from assistant_accounts.sign_ins import ENDS_AFTER_UNUSED
 from gateway.settings import Settings
 
 
 class SecretCookie:
-    def __init__(self, name: str, lasts: timedelta) -> None:
+    def __init__(self, name: str, lasts: Callable[[Settings], timedelta]) -> None:
         self._name = name
         self._lasts = lasts
 
@@ -36,7 +36,7 @@ class SecretCookie:
         response.set_cookie(
             self._full_name(request),
             secret,
-            max_age=int(self._lasts.total_seconds()),
+            max_age=int(self._lasts(request.app.state.settings).total_seconds()),
             secure=_is_https(request),
             httponly=True,
             samesite="lax",  # not strict: the way back from Google comes from another site
@@ -58,5 +58,7 @@ def _is_https(request: Request) -> bool:
     return settings.app_address.startswith("https://")
 
 
-SIGN_IN = SecretCookie("sign_in", ENDS_AFTER_UNUSED)
-GOOGLE_ATTEMPT = SecretCookie("google_attempt", ATTEMPT_LASTS)
+SIGN_IN = SecretCookie("sign_in", lambda settings: settings.longest_sign_in)
+"""Given once, for the longest a sign-in can last; one that ends sooner is refused by its row. An
+answer that gave it again could cross with one that changed it, and put the old secret back."""
+GOOGLE_ATTEMPT = SecretCookie("google_attempt", lambda _: ATTEMPT_LASTS)

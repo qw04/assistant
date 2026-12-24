@@ -16,7 +16,7 @@ from assistant_accounts.google import Google, GoogleRefusedError, GoogleUnreacha
 from assistant_accounts.sign_ins import SignInStore
 from assistant_accounts.store import AccountStore, NotLetInError
 from gateway import cookies
-from gateway.auth import CurrentCaller, Owner, from_the_app
+from gateway.auth import CurrentCaller, Owner, current_caller, from_the_app
 from gateway.schemas import AccountOut, SignInOut
 from gateway.slowing import is_too_often
 
@@ -179,10 +179,15 @@ async def end_sign_in(sign_in_id: UUID, owner: Owner, sign_ins: SignIns) -> None
     await sign_ins.end(owner, sign_in_id)
 
 
-@router.post("/sign-ins/end-others", status_code=status.HTTP_204_NO_CONTENT)
-async def end_other_sign_ins(request: Request, caller: CurrentCaller, sign_ins: SignIns) -> None:
+@router.post(
+    "/sign-ins/end-others",
+    dependencies=[Depends(current_caller)],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def end_other_sign_ins(request: Request, response: Response, sign_ins: SignIns) -> None:
     """Sign out everywhere but in this browser, whose cookie changes: a copy stops working."""
-    secret = await sign_ins.end_others(caller.user_id, caller.sign_in_id)
-    if secret is None:
+    secret = cookies.SIGN_IN.read(request)
+    renewed = await sign_ins.end_others(secret) if secret else None
+    if renewed is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
-    request.state.keep_signed_in = secret
+    cookies.SIGN_IN.set(request, response, renewed)

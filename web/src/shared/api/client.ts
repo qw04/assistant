@@ -11,7 +11,7 @@ export type Schemas = components["schemas"];
 /** The API, with every address and field checked against its own description. */
 export const api = createClient<paths>();
 
-// The API then refuses to show or save anything if someone else has signed in since.
+// The API then refuses the request if someone else has signed in since.
 api.use({
   onRequest({ request, schemaPath }) {
     const openedBy = pageOpenedBy();

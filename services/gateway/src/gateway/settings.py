@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal, Self
 
@@ -28,6 +29,10 @@ class Settings(BaseSettings):
     # The built web app. Unset, the gateway serves only the API.
     web_folder: Path | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @property
+    def longest_sign_in(self) -> timedelta:
+        return timedelta(days=self.longest_sign_in_days)
 
     @field_validator("app_address")
     @classmethod

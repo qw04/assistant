@@ -5,9 +5,10 @@ import { Navigate, Outlet, useHref, useLocation } from "react-router";
 import type { Schemas } from "../shared/api/client.ts";
 import { Button, ButtonLink } from "../shared/button.tsx";
 import { Loaded } from "../shared/loaded.tsx";
+import { MessagesProvider } from "../shared/messages.tsx";
 import { Page } from "../shared/page.tsx";
 import { accountQuery, googleAddress, isSignedOut } from "../shared/account.ts";
-import { leaveThisTab, listenToTabs, tellTabsOfSignIn } from "../shared/tabs.ts";
+import { tellTabs, whenTabsTell } from "../shared/tabs.ts";
 import styles from "./account.module.css";
 
 /**
@@ -52,11 +53,8 @@ function WhileOpen({ account, hasEnded }: Props) {
   const queries = useQueryClient();
 
   useEffect(() => {
-    tellTabsOfSignIn();
-    return listenToTabs({
-      onSignedIn: () => void queries.refetchQueries(accountQuery),
-      onSignedOut: leaveThisTab,
-    });
+    tellTabs("signed in");
+    return whenTabsTell("signed in", () => void queries.refetchQueries(accountQuery));
   }, [queries]);
 
   const hadEnded = useRef(false);
@@ -81,7 +79,10 @@ function WhileOpen({ account, hasEnded }: Props) {
           </>
         )}
       </div>
-      <Outlet />
+      {/* In here, so that a message about the page goes when the page does. */}
+      <MessagesProvider>
+        <Outlet />
+      </MessagesProvider>
     </>
   );
 }
@@ -93,7 +94,8 @@ function OpenedByAnother({ opener, now }: Record<"opener" | "now", Schemas["Acco
       <Page title="Someone else is signed in">
         <p>
           You are now signed in as {now.email}, but this page was opened by {opener.email}. Load it
-          again to go on. What {opener.email} typed here and didn't save is then gone.
+          again to go on. A journal entry that {opener.email} was writing here is kept until then,
+          in case they sign in again.
         </p>
         <Button
           onClick={() => {

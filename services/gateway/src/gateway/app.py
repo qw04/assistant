@@ -4,7 +4,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -47,7 +47,6 @@ from gateway import (
     categories,
     check_ins,
     commitments,
-    cookies,
     images,
     journal,
     owner_settings,
@@ -122,9 +121,7 @@ def create_app(
     app.state.engine = db
     sessions = make_sessions(db)
     app.state.accounts = AccountStore(sessions, first_id=settings.owner_user_id)
-    app.state.sign_ins = SignInStore(
-        sessions, lasts_at_most=timedelta(days=settings.longest_sign_in_days)
-    )
+    app.state.sign_ins = SignInStore(sessions, lasts_at_most=settings.longest_sign_in)
     app.state.attempts = AttemptStore(sessions)
     app.state.google = _google(settings, google_transport)
     app.state.sign_in_limit = SignInLimit()
@@ -174,8 +171,6 @@ def create_app(
         structlog.contextvars.bind_contextvars(request_id=request_id)
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
-        if secret := getattr(request.state, "keep_signed_in", None):
-            cookies.SIGN_IN.set(request, response, secret)
         log.info(
             "http.request",
             method=request.method,

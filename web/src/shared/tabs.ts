@@ -5,8 +5,9 @@
 
 /** Keeps, beside what the views keep in `sessionStorage`, whose that is. */
 const KEPT_FOR = "kept for account";
-const CHANNEL = "signed-in";
-const SIGNED_OUT = "signed out";
+const CHANNEL = "sign-ins";
+/** That a tab has found a sign-in, which may be a new one, or that someone signed out. */
+type News = "signed in" | "signed out";
 
 let openedBy: string | null = null;
 
@@ -24,31 +25,26 @@ export function openPageFor(accountId: string): void {
   sessionStorage.setItem(KEPT_FOR, accountId);
 }
 
-interface Listeners {
-  /** A tab has found a sign-in, which may be a new one. */
-  onSignedIn?: () => void;
-  onSignedOut: () => void;
-}
-
-/** Hears what other tabs of this browser tell. Gives a way to stop. */
-export function listenToTabs({ onSignedIn, onSignedOut }: Listeners): () => void {
+/** Calls `then` whenever another tab of this browser tells this. Gives a way to stop. */
+export function whenTabsTell(news: News, then: () => void): () => void {
   const channel = new BroadcastChannel(CHANNEL);
   channel.onmessage = ({ data }) => {
-    if (data === SIGNED_OUT) onSignedOut();
-    else onSignedIn?.();
+    if (data === news) then();
   };
   return () => {
     channel.close();
   };
 }
 
-export function tellTabsOfSignIn(): void {
-  tell(null);
+export function tellTabs(news: News): void {
+  const channel = new BroadcastChannel(CHANNEL);
+  channel.postMessage(news);
+  channel.close();
 }
 
 /** Once this browser is signed out: empties every tab of the app, this one included. */
 export function leaveEveryTab(): void {
-  tell(SIGNED_OUT);
+  tellTabs("signed out");
   leaveThisTab();
 }
 
@@ -56,10 +52,4 @@ export function leaveEveryTab(): void {
 export function leaveThisTab(): void {
   sessionStorage.clear();
   window.location.replace("/app/sign-in");
-}
-
-function tell(news: string | null): void {
-  const channel = new BroadcastChannel(CHANNEL);
-  channel.postMessage(news);
-  channel.close();
 }
