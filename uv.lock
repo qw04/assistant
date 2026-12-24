@@ -1088,6 +1088,7 @@ name = "planner"
 version = "0.1.0"
 source = { editable = "services/planner" }
 dependencies = [
+    { name = "assistant-accounts" },
     { name = "assistant-database" },
     { name = "assistant-observability" },
     { name = "assistant-planner" },
@@ -1100,6 +1101,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "assistant-accounts", editable = "libs/accounts" },
     { name = "assistant-database", editable = "libs/database" },
     { name = "assistant-observability", editable = "libs/observability" },
     { name = "assistant-planner", editable = "libs/planner" },
