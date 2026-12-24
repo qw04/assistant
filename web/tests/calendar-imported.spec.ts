@@ -5,6 +5,7 @@ import {
   FRIDAY_MORNING,
   heading,
   link,
+  openBeside,
   send,
   setClock,
   setZone,
@@ -104,11 +105,10 @@ test("a calendar is imported from a link, which is never shown again", async ({
   await expect(from(page, "link").getByLabel("Link")).toHaveValue("");
   await expect(calendars(page)).toContainText("From a link · Last read Fri 8 Jan 2027, 08:00");
   await expect(calendars(page).getByText("Replace with a newer file")).toBeHidden();
-  expect(await page.content()).not.toContain("s3cret");
-  await page.reload();
-  await expect(calendars(page)).toHaveCount(1);
-  expect(await page.content()).not.toContain("s3cret");
   await expectFits(page);
+  const beside = await openBeside(page, "/app/calendar/imported");
+  await expect(calendars(beside)).toHaveCount(1);
+  for (const shown of [page, beside]) expect(await shown.content()).not.toContain("s3cret");
 });
 
 test("a link that has stopped working says why, and since when", async ({ page, request }) => {
@@ -125,8 +125,60 @@ test("a link that has stopped working says why, and since when", async ({ page, 
   );
   await expect(work).toContainText("Last tried Fri 8 Jan 2027, 09:30");
   await expectFits(page);
-  await page.goto("/app/calendar/day/2027-01-09");
-  await expect(timed(page)).toHaveText("Recital15:00 to 16:00Imported event");
+  const day = await openBeside(page, "/app/calendar/day/2027-01-09");
+  await expect(timed(day)).toHaveText("Recital15:00 to 16:00Imported event");
+
+  await linkLeadsTo(request, RECITAL);
+  await setClock(request, "2027-01-08T10:30:00Z");
+  await send(request, "POST", "/test/work");
+  const later = calendars(await openBeside(page, "/app/calendar/imported"));
+  await expect(later).toContainText("Last read Fri 8 Jan 2027, 10:30");
+  await expect(later).not.toContainText("stopped working");
+});
+
+test("a saved link goes away even if its name was changed meanwhile", async ({ page, request }) => {
+  await linkLeadsTo(request, RECITAL);
+  await page.goto("/app/calendar/imported");
+  const { promise: asked, resolve: answerNow } = Promise.withResolvers<undefined>();
+  await page.route("**/calendars/link", async (route) => {
+    await asked;
+    await route.continue();
+  });
+  await importLink(page, "Work");
+  await from(page, "link").getByLabel("Name").fill("Club");
+  answerNow(undefined);
+  await said(page, "“Work” imported");
+  await expect(from(page, "link").getByLabel("Link")).toHaveValue("");
+  await expect(from(page, "link").getByLabel("Name")).toHaveValue("Club");
+});
+
+test("importing again after a lost answer adds no second calendar", async ({ page }) => {
+  await page.goto("/app/calendar/imported");
+  await page.route("**/calendars/file?*", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await importFile(page, "Family", RECITAL);
+  await expect(from(page, "file").getByText("The assistant can't be reached.")).toBeVisible();
+  await page.unroute("**/calendars/file?*");
+  await button(page, "Import file").click();
+  await said(page, "“Family” imported");
+  await expect(calendars(page)).toHaveCount(1);
+});
+
+test("a calendar that was removed elsewhere goes when it is replaced", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/app/calendar/imported");
+  await importFile(page, "Family", RECITAL);
+  await said(page, "“Family” imported");
+  const [{ id }] = (await (await request.get("/calendars")).json()) as [{ id: string }];
+  await send(request, "DELETE", `/calendars/${id}`);
+  await calendars(page).getByText("Replace with a newer file").click();
+  await calendars(page).getByLabel("Newer file").setInputFiles(file(ics()));
+  await button(calendars(page), "Replace").click();
+  await expect(page.getByText("None yet.")).toBeVisible();
 });
 
 test("events that couldn't be read are listed, with why", async ({ page }) => {
@@ -187,20 +239,20 @@ test("a calendar is removed with its events", async ({ page, request }) => {
   await question.getByRole("button", { name: "Remove" }).click();
   await said(page, "“Work” removed");
   await expect(page.getByText("None yet.")).toBeVisible();
-  await page.goto("/app/calendar/day/2027-01-09");
-  await expect(page.getByText("Nothing is on this day.")).toBeVisible();
+  const day = await openBeside(page, "/app/calendar/day/2027-01-09");
+  await expect(day.getByText("Nothing is on this day.")).toBeVisible();
 });
 
 test("an imported event can't be changed, and leads to its calendar", async ({ page }) => {
   await page.goto("/app/calendar/imported");
   await importFile(page, "Family", RECITAL);
   await said(page, "“Family” imported");
-  await page.goto("/app/calendar/day/2027-01-09");
-  await page.getByRole("link", { name: "Recital" }).click();
+  const event = await openBeside(page, "/app/calendar/day/2027-01-09");
+  await event.getByRole("link", { name: "Recital" }).click();
   await expect(
-    page.getByText("Imported event from the calendar “Family”. It can only be changed there."),
+    event.getByText("Imported event from the calendar “Family”. It can only be changed there."),
   ).toBeVisible();
-  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
-  await link(page, "Imported calendars").click();
-  await expect(calendars(page)).toContainText("Family");
+  await expect(event.getByRole("main").getByRole("button")).toHaveCount(0);
+  await link(event, "Imported calendars").click();
+  await expect(calendars(event)).toContainText("Family");
 });

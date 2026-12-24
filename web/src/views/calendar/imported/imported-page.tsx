@@ -1,9 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
 import { answer, api } from "../../../shared/api/client.ts";
 import { AskFirst } from "../../../shared/ask-first.tsx";
+import { FileField } from "../../../shared/fields.tsx";
 import { Form } from "../../../shared/form.tsx";
 import { Loaded } from "../../../shared/loaded.tsx";
 import { useSay } from "../../../shared/messages.tsx";
@@ -11,11 +12,14 @@ import { When } from "../../../shared/owner-time.tsx";
 import { Page } from "../../../shared/page.tsx";
 import { shownDay } from "../../../shared/time.ts";
 import { useFocusKept } from "../../../shared/use-focus-kept.ts";
-import { useSave } from "../../../shared/use-save.ts";
 import styles from "../calendar.module.css";
-import { CALENDAR_KEY } from "../data.ts";
-import { asFile, type ImportedCalendar, importedCalendarsQuery } from "./calendars.ts";
-import { CalendarFileField } from "./file-field.tsx";
+import { useSaveInCalendar } from "../data.ts";
+import {
+  asFile,
+  CALENDAR_FILES,
+  type ImportedCalendar,
+  importedCalendarsQuery,
+} from "./calendars.ts";
 import { ImportFile, ImportLink } from "./import-forms.tsx";
 
 export function ImportedPage() {
@@ -109,9 +113,8 @@ function Unreadable({ events }: { events: ImportedCalendar["unreadable_events"] 
 
 function ReplaceFile({ calendar }: { calendar: ImportedCalendar }) {
   const [file, setFile] = useState<File>();
-  const queries = useQueryClient();
   const say = useSay();
-  const replacing = useSave(
+  const replacing = useSaveInCalendar(
     async (sent: File) => {
       const path = { calendar_id: calendar.id };
       await answer(api.PUT("/calendars/{calendar_id}/file", { params: { path }, ...asFile(sent) }));
@@ -120,7 +123,6 @@ function ReplaceFile({ calendar }: { calendar: ImportedCalendar }) {
     (sent) => {
       say(`“${calendar.name}” replaced`);
       setFile((now) => (now === sent ? undefined : now));
-      void queries.invalidateQueries({ queryKey: CALENDAR_KEY });
     },
   );
   return (
@@ -133,7 +135,9 @@ function ReplaceFile({ calendar }: { calendar: ImportedCalendar }) {
           if (file !== undefined) replacing.save(file);
         }}
       >
-        <CalendarFileField
+        <FileField
+          accept={CALENDAR_FILES}
+          required
           label="Newer file"
           hint="Its events are added, changed and removed to match."
           value={file}
@@ -145,16 +149,14 @@ function ReplaceFile({ calendar }: { calendar: ImportedCalendar }) {
 }
 
 function Remove({ calendar }: { calendar: ImportedCalendar }) {
-  const queries = useQueryClient();
   const say = useSay();
-  const removing = useSave(
+  const removing = useSaveInCalendar(
     () =>
       answer(
         api.DELETE("/calendars/{calendar_id}", { params: { path: { calendar_id: calendar.id } } }),
       ),
     () => {
       say(`“${calendar.name}” removed`);
-      void queries.invalidateQueries({ queryKey: CALENDAR_KEY });
     },
   );
   return (

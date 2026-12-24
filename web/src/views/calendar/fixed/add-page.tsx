@@ -11,7 +11,7 @@ import { settingsQuery, useInstantOf } from "../../../shared/owner-time.tsx";
 import { Page } from "../../../shared/page.tsx";
 import { dayAt, shownDay } from "../../../shared/time.ts";
 import { addressOf, dayNamed } from "../periods.ts";
-import { useLeave } from "../use-leave.ts";
+import { useLeave } from "../../../shared/use-leave.ts";
 import { EventFields, type Fields } from "./event-fields.tsx";
 import { useSaveEvent } from "./events.ts";
 

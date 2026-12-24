@@ -39,13 +39,14 @@ export function PeriodPage({ kind }: { kind: PeriodKind }) {
 
   const day = asked ?? today;
   const period = day === undefined ? undefined : periodOf(kind, day);
+  const nearest = period && nearestDay(period, today);
   return (
     <Page title={asked === undefined || !period ? NOW[kind].title : period.name} wide>
-      {period ? (
+      {period && nearest !== undefined ? (
         <>
           {asked === undefined && <p className={styles.now}>{period.name}</p>}
-          <Moves kind={kind} period={period} near={near(period, today)} />
-          <WaysOn day={near(period, today)} />
+          <Moves kind={kind} period={period} near={nearest} />
+          <WaysOn day={nearest} />
           <Days kind={kind} period={period} today={today} />
         </>
       ) : (
@@ -62,7 +63,7 @@ interface Props {
 }
 
 /** Today, if it is in the period, and otherwise its first day. */
-function near({ first, last }: Period, today: string | undefined): string {
+function nearestDay({ first, last }: Period, today: string | undefined): string {
   return today !== undefined && today >= first && today <= last ? today : first;
 }
 

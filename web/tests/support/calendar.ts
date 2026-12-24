@@ -42,3 +42,13 @@ export const link = (page: Page | Locator, name: string) =>
   page.getByRole("link", { name, exact: true });
 export const timed = (place: Page | Locator) =>
   place.getByRole("list", { name: "With a time" }).getByRole("listitem");
+
+/**
+ * Opens an address beside `page`. Loading it in `page` instead would lose what was measured of the
+ * test's coverage until then.
+ */
+export async function openBeside(page: Page, address: string): Promise<Page> {
+  const beside = await page.context().newPage();
+  await beside.goto(address);
+  return beside;
+}

@@ -30,6 +30,7 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | Dates and times               | `When` to show one, `shownDay` for a whole day, `DateTimeField` and `useInstantOf` to take one. Always on the owner's clock, never the device's |
 | Buttons                       | `Button`, or `ButtonLink` for a link out of the app                                                                                             |
 | Who is signed in              | `useQuery(accountQuery)` from `shared/account.ts`                                                                                               |
+| Opening the next page         | `useLeave`, once something is saved: it leaves the owner alone if they have gone elsewhere since                                                |
 | Saying that something worked  | `useSay`                                                                                                                                        |
 | Saying that something failed  | `Failure`, which `Form` and `Loaded` already hold                                                                                               |
 | Colours and spacing           | The variables in `src/base.css`, which cover light and dark                                                                                     |

@@ -97,7 +97,7 @@ The kind of thing a **Task** is, such as "piano practice". The real times of tas
 _Avoid_: Type, category
 
 **Commitment**:
-A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar. A weekly one can have a last day.
+A fixed event the **Planner** must work around and never moves, added by the **Owner** or imported from another calendar. A weekly one can have a last day. The app calls it a fixed event when the owner added it, and an imported event otherwise.
 _Avoid_: Event, meeting, appointment
 
 **Occurrence**:

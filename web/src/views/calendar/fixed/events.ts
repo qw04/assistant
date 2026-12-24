@@ -3,10 +3,9 @@
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 
 import { answer, api, type Schemas } from "../../../shared/api/client.ts";
-import { ApiFailure } from "../../../shared/api/failure.ts";
-import { clockAt, instantAt } from "../../../shared/time.ts";
-import { type Saving, useSave } from "../../../shared/use-save.ts";
-import { CALENDAR_KEY, commitmentQuery } from "../data.ts";
+import { clockAt, dayAt, instantAt } from "../../../shared/time.ts";
+import type { Saving } from "../../../shared/use-save.ts";
+import { CALENDAR_KEY, commitmentQuery, useSaveInCalendar } from "../data.ts";
 
 export type FixedEvent = Schemas["CommitmentOut"];
 
@@ -25,27 +24,23 @@ export function startOn(event: FixedEvent, day: string): string {
   return instantAt(day + time, event.timezone);
 }
 
+/** The days on which a week that was skipped would start, but for those before or after it all. */
+export function skippedWeeks({ timezone, starts_at, last_day, skipped_days }: FixedEvent) {
+  const firstDay = dayAt(starts_at, timezone);
+  return skipped_days.filter((day) => day >= firstDay && (last_day === null || day <= last_day));
+}
+
 /** Like `useSave`, for a new event or a change to one. Every page then shows it as it is now. */
 export function useSaveEvent<Input>(
   send: (input: Input, id: string) => Promise<FixedEvent>,
   onSaved: (sent: Input, event: FixedEvent) => void,
 ): Saving<Input> {
   const queries = useQueryClient();
-  const calendarChanged = () => queries.invalidateQueries({ queryKey: CALENDAR_KEY });
-  return useSave(
-    async (sent: Input, id) => {
-      try {
-        return { sent, event: await send(sent, id) };
-      } catch (error) {
-        // It was changed or deleted elsewhere, so what is on the screen may be out of date.
-        if (error instanceof ApiFailure && error.isRefusal) void calendarChanged();
-        throw error;
-      }
-    },
+  return useSaveInCalendar(
+    async (sent: Input, id) => ({ sent, event: await send(sent, id) }),
     ({ sent, event }) => {
       queries.setQueryData(commitmentQuery(event.id).queryKey, event);
       onSaved(sent, event);
-      void calendarChanged();
     },
   );
 }

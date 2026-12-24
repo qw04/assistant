@@ -2,11 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { Loaded } from "../../../shared/loaded.tsx";
+import { When } from "../../../shared/owner-time.tsx";
 import { Page } from "../../../shared/page.tsx";
-import { shownDay } from "../../../shared/time.ts";
 import styles from "../calendar.module.css";
 import { Span } from "../span.tsx";
-import { eventAddress, type FixedEvent, fixedEventsQuery } from "./events.ts";
+import {
+  eventAddress,
+  type FixedEvent,
+  fixedEventsQuery,
+  skippedWeeks,
+  startOn,
+} from "./events.ts";
 
 /** Every weekly event, also one with no week left in the calendar to open it from. */
 export function WeeklyEventsPage() {
@@ -27,8 +33,12 @@ export function WeeklyEventsPage() {
                     <Link to={eventAddress(event.id)}>{event.title}</Link>
                     <p className={styles.quiet}>
                       First <Span startsAt={event.starts_at} endsAt={event.ends_at} />
-                      {event.last_day !== null && `, until ${shownDay(event.last_day)}`}
-                      {skippedWeeks(event)}
+                      {event.last_day !== null && (
+                        <>
+                          , until <When at={startOn(event, event.last_day)} show="day" />
+                        </>
+                      )}
+                      {howManySkipped(event)}
                     </p>
                   </div>
                 </li>
@@ -41,7 +51,8 @@ export function WeeklyEventsPage() {
   );
 }
 
-function skippedWeeks({ skipped_days: { length } }: FixedEvent): string {
+function howManySkipped(event: FixedEvent): string {
+  const { length } = skippedWeeks(event);
   if (length === 0) return "";
   return length === 1 ? " · 1 week skipped" : ` · ${length.toString()} weeks skipped`;
 }

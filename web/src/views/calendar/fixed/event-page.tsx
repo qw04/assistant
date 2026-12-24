@@ -14,10 +14,16 @@ import { useFocusKept } from "../../../shared/use-focus-kept.ts";
 import styles from "../calendar.module.css";
 import { commitmentQuery } from "../data.ts";
 import { addressOf } from "../periods.ts";
-import { useLeave } from "../use-leave.ts";
+import { useLeave } from "../../../shared/use-leave.ts";
 import { BringBack } from "./bring-back.tsx";
 import { EventFields, type Fields } from "./event-fields.tsx";
-import { type FixedEvent, startOn, useSaveEvent, WEEKLY_EVENTS_ADDRESS } from "./events.ts";
+import {
+  type FixedEvent,
+  skippedWeeks,
+  startOn,
+  useSaveEvent,
+  WEEKLY_EVENTS_ADDRESS,
+} from "./events.ts";
 
 /** A fixed event as a whole: for a weekly one, every week of it. */
 export function EventPage() {
@@ -47,8 +53,9 @@ function WholeEvent({ event, zone }: Props) {
   const day = dayAt(event.starts_at, zone);
   const isWeekly = event.repeats !== null;
   const back = isWeekly ? WEEKLY_EVENTS_ADDRESS : addressOf("day", day);
+  const page = useFocusKept(event.deleted_at === null ? 1 : 0);
   return (
-    <div className={styles.sections}>
+    <div ref={page} tabIndex={-1} className={styles.sections}>
       <Link to={back}>{isWeekly ? "All weekly events" : `Back to ${shownDay(day)}`}</Link>
       {event.deleted_at !== null ? (
         <p>This event was deleted.</p>
@@ -81,6 +88,7 @@ function EditEvent({ event, zone }: Props) {
     lastDay: event.last_day ?? "",
     ...changes,
   };
+  const movesDay = fields.starts.slice(0, 10) !== dayAt(event.starts_at, zone);
   const say = useSay();
   const instantOf = useInstantOf();
   const saving = useSaveEvent(
@@ -116,6 +124,13 @@ function EditEvent({ event, zone }: Props) {
             : undefined
         }
       />
+      {isWeekly &&
+        fields.weekly &&
+        movesDay &&
+        fields.lastDay !== "" &&
+        !("lastDay" in changes) && (
+          <p>{`Its last day stays ${shownDay(fields.lastDay)}, whichever weekday you move it to.`}</p>
+        )}
       {isWeekly && !fields.weekly && (
         <p>It will happen only once, when it first starts. Every other week goes.</p>
       )}
@@ -146,15 +161,16 @@ async function editToSend(
 }
 
 function SkippedWeeks({ event, zone }: Props) {
-  const list = useFocusKept(event.skipped_days.length);
+  const weeks = skippedWeeks(event);
+  const list = useFocusKept(weeks.length);
   return (
     <section ref={list} tabIndex={-1} aria-label="Skipped weeks" className={styles.section}>
       <h2>Skipped weeks</h2>
-      {event.skipped_days.length === 0 ? (
+      {weeks.length === 0 ? (
         <p>None. Open a week in the calendar to skip it.</p>
       ) : (
         <ul className={styles.rows}>
-          {event.skipped_days.map((day) => {
+          {weeks.map((day) => {
             const start = startOn(event, day);
             return (
               <li key={day} className={styles.row}>

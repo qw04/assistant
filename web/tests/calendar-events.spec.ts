@@ -6,6 +6,7 @@ import {
   FRIDAY_MORNING,
   heading,
   link,
+  openBeside,
   send,
   setClock,
   setZone,
@@ -50,8 +51,8 @@ test("a weekly event is added with a last day", async ({ page }) => {
   await expect(timed(page)).toHaveText("Choir19:00 to 20:00Fixed event");
   await page.getByRole("link", { name: "Choir" }).click();
   await expect(page.getByText("Every week, until Wed 20 Jan 2027.")).toBeVisible();
-  await page.goto("/app/calendar/day/2027-01-27");
-  await expect(nothingHere(page)).toBeVisible();
+  const week3 = await openBeside(page, "/app/calendar/day/2027-01-27");
+  await expect(nothingHere(week3)).toBeVisible();
 });
 
 test("the end keeps its distance while a start is typed", async ({ page }) => {
@@ -130,8 +131,8 @@ test("a weekly event says that a change is for every week, and changes them all"
   await said(page, "Event saved");
   await expect(heading(page)).toHaveText("Swim");
   for (const day of ["2027-01-10", "2027-01-24"]) {
-    await page.goto(`/app/calendar/day/${day}`);
-    await expect(timed(page)).toHaveText("Swim11:00 to 12:00Fixed event");
+    const beside = await openBeside(page, `/app/calendar/day/${day}`);
+    await expect(timed(beside)).toHaveText("Swim11:00 to 12:00Fixed event");
   }
 });
 
@@ -198,11 +199,13 @@ test("a skipped week can be found and brought back without knowing its day", asy
   await link(page, "All weekly events").click();
   await expect(weekly).toContainText("1 week skipped");
   // The week that is still skipped is found by its day on the owner's clock too.
-  await page.goto(`/app/calendar/day/2027-01-22/commitments/${id}`);
-  await button(page, "Bring it back").click();
-  await expect(page.getByText("Fri 22 Jan 2027, 20:00 to 21:00")).toBeVisible();
-  await button(page, "Skip this week").click();
-  await expect(page.getByText("It would have started Fri 22 Jan 2027, 20:00.")).toBeVisible();
+  const week = await openBeside(page, `/app/calendar/day/2027-01-22/commitments/${id}`);
+  await button(week, "Bring it back").click();
+  await expect(week.getByText("Fri 22 Jan 2027, 20:00 to 21:00")).toBeVisible();
+  await button(week, "End after this week").click();
+  await expect(week.getByText("Every week, until Fri 22 Jan 2027.")).toBeVisible();
+  await button(week, "Skip this week").click();
+  await expect(week.getByText("It would have started Fri 22 Jan 2027, 20:00.")).toBeVisible();
 });
 
 test("a weekly event is ended after a week, and goes on again without a last day", async ({
@@ -225,8 +228,8 @@ test("a weekly event is ended after a week, and goes on again without a last day
   await page.getByLabel("Last day").fill("");
   await button(page, "Save every week").click();
   await said(page, "Event saved");
-  await page.goto("/app/calendar/day/2027-01-23");
-  await expect(timed(page)).toHaveText("Gym09:00 to 10:00Fixed event");
+  const nextWeek = await openBeside(page, "/app/calendar/day/2027-01-23");
+  await expect(timed(nextWeek)).toHaveText("Gym09:00 to 10:00Fixed event");
 });
 
 test("an event becomes weekly, and happens once again", async ({ page, request }) => {
@@ -250,7 +253,7 @@ test("an event becomes weekly, and happens once again", async ({ page, request }
   await button(page, "Save every week").click();
   await link(page, "Back to Sat 9 Jan 2027").click();
   await expect(timed(page)).toHaveText("Gym09:00 to 10:00Fixed event");
-  await page.goto("/app/calendar/events");
+  await link(page, "Weekly events").click();
   await expect(page.getByText("None yet.")).toBeVisible();
   await expectAccessible(page);
 });
@@ -280,9 +283,9 @@ test("an event is deleted once the owner is sure", async ({ page, request }) => 
   await expect(weekly).toContainText("Every week of it leaves your calendar");
   await weekly.getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL("/app/calendar/events");
-  await page.goto(`/app/calendar/events/${id}`);
-  await expect(page.getByText("This event was deleted.")).toBeVisible();
-  await expect(button(page, "Delete")).toBeHidden();
+  const deleted = await openBeside(page, `/app/calendar/events/${id}`);
+  await expect(deleted.getByText("This event was deleted.")).toBeVisible();
+  await expect(button(deleted, "Delete")).toBeHidden();
 });
 
 test("a change to an event that was deleted elsewhere says so", async ({ page, request }) => {
@@ -294,6 +297,46 @@ test("a change to an event that was deleted elsewhere says so", async ({ page, r
   await send(request, "DELETE", `/commitments/${id}`);
   await button(page, "Save every week").click();
   await expect(page.getByText("This event was deleted.")).toBeVisible();
+  await expect(page.getByRole("main").locator(":focus")).toContainText("This event was deleted.");
+});
+
+test("a week skipped after what became the last day can't be brought back", async ({
+  page,
+  request,
+}) => {
+  const { id } = await addEvent(request, "Gym", "2027-01-09T09:00:00Z", "2027-01-09T10:00:00Z", {
+    repeats: "weekly",
+  });
+  await send(request, "PUT", `/commitments/${id}/skipped-days/2027-01-23`);
+  await send(request, "PATCH", `/commitments/${id}`, { last_day: "2027-01-16" });
+  await page.goto(`/app/calendar/day/2027-01-23/commitments/${id}`);
+  await expect(page.getByText("This is no longer in Sat 23 Jan 2027.")).toBeVisible();
+  await link(page, "Back to Sat 23 Jan 2027").click();
+  await link(page, "Weekly events").click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Gym" })).toHaveText(
+    "GymFirst Sat 9 Jan 2027, 09:00 to 10:00, until Sat 16 Jan 2027",
+  );
+  await link(page, "Gym").click();
+  await expect(page.getByText("None. Open a week in the calendar to skip it.")).toBeVisible();
+
+  // Its last week would be on the 17th now, which is after the last day.
+  await page.getByLabel("First starts").fill("2027-01-10T09:00");
+  await expect(page.getByText("Its last day stays Sat 16 Jan 2027")).toBeVisible();
+  await page.getByLabel("Last day").fill("2027-01-17");
+  await expect(page.getByText("Its last day stays")).toBeHidden();
+});
+
+test("a failed change to a week says so until another works", async ({ page, request }) => {
+  const { id } = await addEvent(request, "Gym", "2027-01-09T09:00:00Z", "2027-01-09T10:00:00Z", {
+    repeats: "weekly",
+  });
+  await page.goto(`/app/calendar/day/2027-01-09/commitments/${id}`);
+  await page.route("**/skipped-days/*", (route) => route.abort());
+  await button(page, "Skip this week").click();
+  await expect(page.getByText("The assistant can't be reached.")).toBeVisible();
+  await button(page, "End after this week").click();
+  await expect(page.getByText("Every week, until Sat 9 Jan 2027.")).toBeVisible();
+  await expect(page.getByText("The assistant can't be reached.")).toBeHidden();
 });
 
 test("there is no page to add an event on a day that isn't one", async ({ page }) => {

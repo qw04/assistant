@@ -1,23 +1,31 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { answer, api } from "../../shared/api/client.ts";
+import { ApiFailure } from "../../shared/api/failure.ts";
 import { settingsQuery } from "../../shared/owner-time.tsx";
 import { dayAt } from "../../shared/time.ts";
+import { type Saving, useSave } from "../../shared/use-save.ts";
 
 const MINUTE_MS = 60 * 1000;
 
 /** Everything in the calendar has a key that starts like this. Invalidate it after a change. */
 export const CALENDAR_KEY = ["calendar"] as const;
 
-/** Every day from the first to the last. An open page asks again, as calendars are read again. */
+/**
+ * How often an open page asks again, as calendars are read again. After a first load that failed,
+ * asking again by itself would make its message come and go.
+ */
+export const everyMinute = ({ state }: { state: { data?: unknown } }) =>
+  state.data !== undefined && MINUTE_MS;
+
+/** Every day from the first to the last. */
 export const daysQuery = (first: string, last: string) =>
   queryOptions({
     queryKey: [...CALENDAR_KEY, "days", first, last],
     queryFn: () =>
       answer(api.GET("/day-plans", { params: { query: { first_day: first, last_day: last } } })),
-    // After a first load that failed, asking again by itself would make its message come and go.
-    refetchInterval: ({ state }) => state.data !== undefined && MINUTE_MS,
+    refetchInterval: everyMinute,
   });
 
 export const commitmentQuery = (id: string) =>
@@ -33,6 +41,32 @@ export const importedCalendarQuery = (id: string) =>
     queryFn: () =>
       answer(api.GET("/calendars/{calendar_id}", { params: { path: { calendar_id: id } } })),
   });
+
+/**
+ * Like `useSave`, for a change to what is in the calendar. The calendar then loads again, also when
+ * the API refused: it was changed or deleted elsewhere, so what is on the screen is out of date.
+ */
+export function useSaveInCalendar<Input, Output>(
+  send: (input: Input, id: string) => Promise<Output>,
+  onSaved: (output: Output) => void,
+): Saving<Input> {
+  const queries = useQueryClient();
+  const loadAgain = () => void queries.invalidateQueries({ queryKey: CALENDAR_KEY });
+  return useSave(
+    async (input: Input, id) => {
+      try {
+        return await send(input, id);
+      } catch (error) {
+        if (error instanceof ApiFailure && error.isRefusal) loadAgain();
+        throw error;
+      }
+    },
+    (output) => {
+      onSaved(output);
+      loadAgain();
+    },
+  );
+}
 
 /** The day it is on the owner's clock, also once midnight passes; undefined until that is known. */
 export function useToday(): string | undefined {

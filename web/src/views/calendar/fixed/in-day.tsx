@@ -1,6 +1,6 @@
 /** One time that a fixed event happens, or would have: what its page in the calendar shows. */
 
-import { useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -11,15 +11,15 @@ import { Failure } from "../../../shared/failure.tsx";
 import { Loaded } from "../../../shared/loaded.tsx";
 import { useSay } from "../../../shared/messages.tsx";
 import { When } from "../../../shared/owner-time.tsx";
-import { dayAt, shownDay } from "../../../shared/time.ts";
+import { dayAt } from "../../../shared/time.ts";
 import { useFocusKept } from "../../../shared/use-focus-kept.ts";
 import styles from "../calendar.module.css";
-import { commitmentQuery } from "../data.ts";
+import { commitmentQuery, daysQuery } from "../data.ts";
 import type { DayPlan } from "../happenings.ts";
 import { KIND_NAMES } from "../kinds.tsx";
 import { addDays } from "../periods.ts";
 import { BringBack } from "./bring-back.tsx";
-import { eventAddress, type FixedEvent, startOn, useSaveEvent } from "./events.ts";
+import { eventAddress, type FixedEvent, skippedWeeks, startOn, useSaveEvent } from "./events.ts";
 
 export function FixedEventInDay({ occurrence }: { occurrence: Schemas["OccurrenceOut"] }) {
   const found = useQuery(commitmentQuery(occurrence.commitment_id));
@@ -31,7 +31,15 @@ export function FixedEventInDay({ occurrence }: { occurrence: Schemas["Occurrenc
           <div className={styles.section}>
             {event.repeats !== null && (
               <>
-                <p>{everyWeek(event)}</p>
+                <p>
+                  Every week
+                  {event.last_day !== null && (
+                    <>
+                      , until <When at={startOn(event, event.last_day)} show="day" />
+                    </>
+                  )}
+                  .
+                </p>
                 <ThisWeek event={event} day={dayAt(occurrence.starts_at, event.timezone)} />
               </>
             )}
@@ -45,55 +53,45 @@ export function FixedEventInDay({ occurrence }: { occurrence: Schemas["Occurrenc
   );
 }
 
-const everyWeek = ({ last_day }: FixedEvent) =>
-  `Every week${last_day === null ? "" : `, until ${shownDay(last_day)}`}.`;
-
 /** What can be done with the week of an event that starts on `day`, on the event's own clock. */
 function ThisWeek({ event, day }: { event: FixedEvent; day: string }) {
   const say = useSay();
   const commitment_id = event.id;
-  const skipping = useSaveEvent(
-    () =>
+  const changing = useSaveEvent(
+    (change: "skip" | "end") =>
       answer(
-        api.PUT("/commitments/{commitment_id}/skipped-days/{day}", {
-          params: { path: { commitment_id, day } },
-        }),
+        change === "skip"
+          ? api.PUT("/commitments/{commitment_id}/skipped-days/{day}", {
+              params: { path: { commitment_id, day } },
+            })
+          : api.PATCH("/commitments/{commitment_id}", {
+              params: { path: { commitment_id } },
+              body: { last_day: day },
+            }),
       ),
-    () => {
-      say(`“${event.title}” skipped this week`);
-    },
-  );
-  const ending = useSaveEvent(
-    () =>
-      answer(
-        api.PATCH("/commitments/{commitment_id}", {
-          params: { path: { commitment_id } },
-          body: { last_day: day },
-        }),
-      ),
-    () => {
-      say(`“${event.title}” ends after this week`);
+    (change) => {
+      say(`“${event.title}” ${change === "skip" ? "skipped this week" : "ends after this week"}`);
     },
   );
   const isLast = event.last_day !== null && event.last_day < addDays(day, 7);
   const place = useFocusKept(isLast ? 1 : 2);
   return (
     <div ref={place} tabIndex={-1} className={styles.section}>
-      <Failure of={skipping.failure ?? ending.failure} />
+      <Failure of={changing.failure} />
       <div className={styles.actions}>
         <Button
-          busy={skipping.busy}
+          busy={changing.busy}
           onClick={() => {
-            skipping.save(undefined);
+            changing.save("skip");
           }}
         >
           Skip this week
         </Button>
         {!isLast && (
           <Button
-            busy={ending.busy}
+            busy={changing.busy}
             onClick={() => {
-              ending.save(undefined);
+              changing.save("end");
             }}
           >
             End after this week
@@ -114,15 +112,19 @@ interface SkippedProps {
 /** In place of an event that isn't in its day: the week that was skipped, to bring it back. */
 export function SkippedWeek({ id, plan, gone }: SkippedProps) {
   const found = useQuery(commitmentQuery(id));
+  const dayIsLoading = useIsFetching(daysQuery(plan.day, plan.day)) > 0;
   // An imported event has no commitment of its own to find.
   if (found.error instanceof ApiFailure && found.error.isRefusal) return gone;
   return (
     <Loaded from={found}>
       {(event) => {
-        const skipped = event.skipped_days.find(
+        const skipped = skippedWeeks(event).find(
           (day) => dayAt(startOn(event, day), plan.timezone) === plan.day,
         );
-        if (skipped === undefined || event.deleted_at !== null) return gone;
+        if (skipped === undefined || event.deleted_at !== null) {
+          // Once it is back, the event is known to be before its day has loaded again.
+          return dayIsLoading ? <p role="status">Loading…</p> : gone;
+        }
         return (
           <div className={styles.section}>
             <h2>{event.title}</h2>
