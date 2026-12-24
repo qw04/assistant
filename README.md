@@ -1,6 +1,6 @@
 # Assistant
 
-A personal assistant that organises your schedule and reminds you of things, controlled by chat and voice. This repository is the backend: Python services on FastAPI, Postgres, deployed to AWS.
+A personal assistant that organises your schedule and reminds you of things, controlled by chat and voice. This repository holds the backend (Python services on FastAPI, Postgres, deployed to AWS) and the web app (React and TypeScript).
 
 Right now it has three working paths. Create a reminder over HTTP, and the scheduler fires it at its due time. Add tasks, submit a plan for the day, and each block in it gets a reminder at its start. Import a calendar, and plans have to work around its events. Nothing chooses the times yet: a plan has to be submitted (ADR 0007). Everything that happens to a reminder is kept and can be read at `GET /reminders/{id}/history`.
 
@@ -13,7 +13,7 @@ cp .env.example .env          # set API_TOKEN to a long random string
 just up                       # Postgres, migrations, gateway on :8000, planner, scheduler
 ```
 
-Then open http://localhost:8000/docs, or:
+Then open http://localhost:8000/app/ for the web app, whose pages are still empty, or http://localhost:8000/docs for the API. Or use the API directly:
 
 ```sh
 export API_TOKEN=dev-token    # or the value in your .env
@@ -151,15 +151,18 @@ The API token still works beside this, as the first account, until the app has a
 ## Develop
 
 ```sh
-uv sync                       # create .venv with every package
+just install                  # Python packages, the web app's packages and a browser for its tests
 just db                       # Postgres only, for tests
-just check                    # lint, types, tests (CI also runs `just scan` and builds images)
+just check                    # lint, types, tests, for the backend and the web app (CI also runs `just scan` and builds images)
 ```
+
+To change the web app, run `just up` and `just web`, then open http://localhost:5173/app/. More in [web/README.md](web/README.md).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
+| `web` | The web app, served by the gateway under `/app` |
 | `services/gateway` | HTTP API: signing in, reminders, journal entries, their readings, categories, add-ons and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |

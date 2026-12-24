@@ -1,0 +1,135 @@
+/* On a phone the navigation is a bar at the bottom, in reach of a thumb. */
+.frame {
+  --bar: calc(4rem + env(safe-area-inset-bottom));
+  min-height: 100dvh;
+  padding-bottom: var(--bar);
+}
+
+.main {
+  max-width: 48rem;
+  padding: max(var(--gap-l), env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right))
+    var(--gap-l) max(var(--gap), env(safe-area-inset-left));
+}
+
+.main:focus {
+  outline: none;
+}
+
+.skip {
+  position: fixed;
+  z-index: 2;
+  top: var(--gap-s);
+  left: var(--gap-s);
+  padding: var(--gap-s) var(--gap);
+  border-radius: var(--round);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.skip:not(:focus) {
+  transform: translateY(-200%);
+}
+
+.nav {
+  position: fixed;
+  z-index: 1;
+  inset: auto 0 0;
+  height: var(--bar);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.name {
+  display: none;
+}
+
+.nav ul {
+  display: flex;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav li {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  height: 100%;
+  font-size: 0.75rem;
+  color: var(--ink-quiet);
+  text-decoration: none;
+}
+
+.nav a:focus-visible {
+  outline-offset: -3px;
+}
+
+.nav a[aria-current="page"] {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+@media (min-width: 50rem) {
+  .frame {
+    display: grid;
+    grid-template-columns: 14rem 1fr;
+    padding-bottom: 0;
+  }
+
+  .main {
+    padding: 2.5rem 3rem;
+  }
+
+  .nav {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    padding: 2.5rem var(--gap);
+    border-top: 0;
+    border-right: 1px solid var(--line);
+  }
+
+  .name {
+    display: block;
+    margin: 0 0 var(--gap) 0.75rem;
+    font-weight: 700;
+  }
+
+  .nav ul {
+    flex-direction: column;
+    gap: 0.25rem;
+    height: auto;
+  }
+
+  .nav li {
+    flex: none;
+  }
+
+  .nav a {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    height: var(--control);
+    padding: 0 0.75rem;
+    border-radius: var(--round);
+    font-size: 1rem;
+  }
+
+  .nav a:hover {
+    color: var(--ink);
+  }
+
+  .nav a[aria-current="page"] {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+}

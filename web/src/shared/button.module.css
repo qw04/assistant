@@ -1,0 +1,29 @@
+.button {
+  min-height: var(--control);
+  padding: 0 var(--gap);
+  border: 1px solid var(--control-line);
+  border-radius: var(--round);
+  font-weight: 600;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--ink);
+}
+
+.main {
+  border-color: var(--accent);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.button[aria-disabled="true"] {
+  cursor: progress;
+  border-style: dashed;
+}

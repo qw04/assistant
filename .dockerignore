@@ -3,6 +3,11 @@
 **/.pytest_cache
 **/.mypy_cache
 **/.ruff_cache
+**/node_modules
+web/dist
+web/dist-test
+web/coverage
+web/test-results
 .git
 .env
 .claude

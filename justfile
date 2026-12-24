@@ -15,8 +15,18 @@ down *args:
 db:
     docker compose up -d --wait db
 
+# Install everything: Python packages, the web app's packages and the browser its tests use
+install:
+    uv sync
+    npm --prefix web ci
+    npm --prefix web exec -- playwright install chromium
+
+# Serve the web app while you change it, on http://localhost:5173/app/ (needs `just up`)
+web:
+    npm --prefix web run dev
+
 # Lint, format check, type check and tests: the same checks CI runs
-check: lint typecheck test
+check: lint typecheck test check-web
 
 lint:
     uv run ruff check .
@@ -28,10 +38,15 @@ typecheck:
 test *args:
     uv run pytest --cov --cov-report=term-missing {{args}}
 
-# Fix what ruff can fix automatically
+# The web app's own types, lint, format check and browser tests
+check-web:
+    npm --prefix web run check
+
+# Fix what ruff, eslint and prettier can fix automatically
 fix:
     uv run ruff check --fix .
     uv run ruff format .
+    npm --prefix web run fix
 
 # Apply migrations to DATABASE_URL
 migrate:
