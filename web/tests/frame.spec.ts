@@ -13,7 +13,10 @@ for (const { name, address } of VIEWS) {
     await page.goto(address);
     await expect(page.getByRole("heading", { level: 1, name })).toBeInViewport();
     await expect(page).toHaveTitle(`${name} · Assistant`);
-    await expect(page.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expectNoSidewaysScroll(page);
     await expectAccessible(page);
   });

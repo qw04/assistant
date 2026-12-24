@@ -1,0 +1,82 @@
+.lists,
+.task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  width: 100%;
+}
+
+.lists:focus {
+  outline: none;
+}
+
+.task {
+  justify-items: start;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 0.75rem var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--surface);
+}
+
+.row > button {
+  flex: none;
+}
+
+.about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.about > a,
+.about > p:first-child {
+  justify-self: start;
+  max-width: 100%;
+}
+
+.about > :first-child {
+  font-weight: 600;
+}
+
+.reasons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--bad);
+}
+
+.facts {
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
+
+.summary {
+  min-height: var(--control);
+  padding: 0.5rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}

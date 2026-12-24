@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { answer, api, type Schemas } from "../shared/api/client.ts";
+import { AskFirst } from "../shared/ask-first.tsx";
 import { Button, ButtonLink } from "../shared/button.tsx";
 import {
   Checkbox,
@@ -102,6 +103,12 @@ function Others() {
   const [importance, setImportance] = useState<"low" | "high">("low");
   const [asks, setAsks] = useState(false);
   const [presses, setPresses] = useState(0);
+  const forgetting = useSave(
+    () => Promise.resolve(),
+    () => {
+      setPresses(0);
+    },
+  );
   return (
     <>
       <LongTextField label="Notes" value={notes} onChange={setNotes} maxLength={20} />
@@ -135,6 +142,17 @@ function Others() {
       >
         Delete
       </Button>
+      <AskFirst
+        action="Forget presses"
+        question="Forget how often you pressed?"
+        keep="Keep them"
+        saving={forgetting}
+        onConfirm={() => {
+          forgetting.save(undefined);
+        }}
+      >
+        This can't be undone.
+      </AskFirst>
       <ButtonLink href="/docs">Open the API</ButtonLink>
       <p>
         {`${notes}, ${importance}, ${asks ? "asks" : "adds"}, pressed ${presses.toString()} times`}
