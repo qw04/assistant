@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import structlog
@@ -20,6 +20,19 @@ from gateway.slowing import slow_down
 
 log = structlog.get_logger()
 router = APIRouter(tags=["account"])
+
+_NOT_NOW: dict[int | str, dict[str, Any]] = {
+    429: {"description": "Too many attempts to sign in; `Retry-After` says how long to wait"},
+    503: {"description": "Signing in with Google isn't set up"},
+}
+_TURNED_AWAY: dict[int | str, dict[str, Any]] = {
+    400: {"description": "Not started in this browser, over, cancelled, or a bad answer"},
+    403: {"description": "This person hasn't been let in"},
+    502: {"description": "Google didn't answer"},
+}
+_NO_ACCOUNT: dict[int | str, dict[str, Any]] = {
+    404: {"description": "The API token was used and nobody has been let in yet"}
+}
 
 
 def _google(request: Request) -> Google:
@@ -62,6 +75,7 @@ SignIns = Annotated[SignInStore, Depends(_sign_ins)]
     dependencies=[Depends(slow_down)],
     status_code=status.HTTP_303_SEE_OTHER,
     response_class=RedirectResponse,
+    responses=_NOT_NOW,
 )
 async def sign_in_with_google(
     request: Request, google: SignInWithGoogle, attempts: Attempts
@@ -78,6 +92,7 @@ async def sign_in_with_google(
     dependencies=[Depends(slow_down)],
     status_code=status.HTTP_303_SEE_OTHER,
     response_class=RedirectResponse,
+    responses=_NOT_NOW | _TURNED_AWAY,
 )
 async def back_from_google(
     request: Request,
@@ -137,7 +152,7 @@ async def sign_out(request: Request, response: Response, sign_ins: SignIns) -> N
     cookies.SIGN_IN.clear(request, response)
 
 
-@router.get("/account")
+@router.get("/account", responses=_NO_ACCOUNT)
 async def read_account(owner: Owner, accounts: Accounts) -> AccountOut:
     """The account you are signed in to."""
     account = await accounts.get(owner)

@@ -51,6 +51,16 @@ async def test_a_mistyped_address_is_taken_back(
             await let_in(settings, email, undo=True)
 
 
+async def test_the_saved_data_waits_for_the_right_address_even_if_others_were_let_in(
+    anon: httpx.AsyncClient, settings: Settings, engine: AsyncEngine, clock: Any
+) -> None:
+    await let_in(settings, "dada@example.com", undo=False)
+    await let_in(settings, "bob@example.com", undo=False)
+    await let_in(settings, "dada@example.com", undo=True)
+    assert "all the data" in await let_in(settings, "ada@example.com", undo=False)
+    assert await AccountStore(make_sessions(engine), first_id="me").account_of(ADA, clock()) == "me"
+
+
 @pytest.mark.parametrize("email", ["ada", "ada@example", "a b@example.com", f"{'a' * 320}@x.com"])
 async def test_the_address_must_be_one(
     anon: httpx.AsyncClient, settings: Settings, email: str

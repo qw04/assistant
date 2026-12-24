@@ -57,7 +57,7 @@ def upgrade() -> None:
             "account_id", sa.String(64), sa.ForeignKey("accounts.accounts.id"), nullable=False
         ),
         sa.Column("secret_hash", sa.String(64), nullable=False, unique=True),
-        sa.Column("device", sa.String(200), nullable=True),
+        sa.Column("browser", sa.String(200), nullable=True),
         sa.Column("signed_in_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=False),
         schema="accounts",

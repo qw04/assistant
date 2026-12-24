@@ -14,9 +14,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from assistant_accounts.google import EXCHANGE, KEYS
+from assistant_accounts.secrets import new_secret
 
 CLIENT_ID = "assistant.apps.googleusercontent.com"
-CLIENT_PROOF = "stand-in"
+CLIENT_SECRET = new_secret()
 
 
 def _new_key() -> RSAPrivateKey:
@@ -91,7 +92,7 @@ class StandInGoogle:
             allowed is None
             or sent.get("grant_type") != "authorization_code"
             or sent.get("client_id") != allowed.asked["client_id"]
-            or sent.get("client_secret") != CLIENT_PROOF
+            or sent.get("client_secret") != CLIENT_SECRET
             or sent.get("redirect_uri") != allowed.asked["redirect_uri"]
             or base64.urlsafe_b64encode(challenge).decode().rstrip("=")
             != allowed.asked["code_challenge"]

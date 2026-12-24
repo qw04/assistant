@@ -34,11 +34,11 @@ async def new_browser(app: FastAPI) -> AsyncIterator[NewBrowser]:
     """Opens a browser with cookies of its own, showing the app."""
     async with AsyncExitStack() as opened:
 
-        def open_browser(device: str = "Firefox", address: str = "192.0.2.1") -> httpx.AsyncClient:
+        def open_browser(agent: str = "Firefox", address: str = "192.0.2.1") -> httpx.AsyncClient:
             client = httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app, client=(address, 1)),
                 base_url=APP,
-                headers={"Origin": APP, "User-Agent": device},
+                headers={"Origin": APP, "User-Agent": agent},
             )
             opened.push_async_callback(client.aclose)
             return client
@@ -143,6 +143,8 @@ HOUR_AGO = datetime.now(UTC) - timedelta(hours=1)
         {"nonce": None},
         {"sub": None},
         {"email": None},
+        {"email": 5},
+        {"email": f"{'a' * 320}@example.com"},
     ],
     ids=str,
 )
@@ -290,7 +292,7 @@ async def test_sign_ins_unused_for_30_days_are_not_kept(
     clock.now += timedelta(days=30)
     browser = new_browser("Laptop")
     await sign_in(browser, google)
-    assert [s["device"] for s in (await browser.get("/sign-ins")).json()] == ["Laptop"]
+    assert [s["browser"] for s in (await browser.get("/sign-ins")).json()] == ["Laptop"]
     assert "Old phone" not in await everything_kept(engine)
 
 
@@ -302,7 +304,7 @@ async def test_sign_ins_are_listed_and_ended(
         await sign_in(browser, google)
         clock.now += timedelta(hours=1)
     listed = (await laptop.get("/sign-ins")).json()
-    assert [(s["device"], s["current"], s["signed_in_at"], s["last_used_at"]) for s in listed] == [
+    assert [(s["browser"], s["current"], s["signed_in_at"], s["last_used_at"]) for s in listed] == [
         ("Laptop", True, "2027-01-09T07:00:00Z", "2027-01-09T09:00:00Z"),
         ("iPad", False, "2027-01-09T08:00:00Z", "2027-01-09T08:00:00Z"),
         ("iPhone", False, "2027-01-09T06:00:00Z", "2027-01-09T06:00:00Z"),

@@ -26,7 +26,7 @@ TIME_LIMIT_SECONDS = 10.0
 _CLOCKS_DIFFER_BY_SECONDS = 60
 
 for _name in ("httpx", "httpcore"):
-    logging.getLogger(_name).setLevel(logging.WARNING)
+    logging.getLogger(_name).setLevel(logging.WARNING)  # httpx logs each full address
 
 
 class GoogleRefusedError(Exception):
@@ -126,12 +126,19 @@ class Google:
             raise GoogleRefusedError(type(error).__name__) from None
         if not secrets.compare_digest(str(claims["nonce"]).encode(), nonce.encode()):
             raise GoogleRefusedError("for another sign-in")
+        name = claims.get("name")
         return GooglePerson(
-            subject=claims["sub"],
-            email=str(claims["email"]),
+            subject=_short_text(claims["sub"], 255),
+            email=_short_text(claims["email"], 320),
             email_confirmed=claims.get("email_verified") is True,
-            name=str(claims["name"]) if claims.get("name") else None,
+            name=name if isinstance(name, str) else None,
         )
+
+
+def _short_text(value: object, longest: int) -> str:
+    if not isinstance(value, str) or not 0 < len(value) <= longest:
+        raise GoogleRefusedError("a value isn't what Google documents")
+    return value
 
 
 async def _json(client: httpx.AsyncClient, request: httpx.Request) -> dict[str, object]:

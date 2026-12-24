@@ -48,7 +48,7 @@ class AccountStore:
     async def get(self, account_id: str) -> Account | None:
         async with self._sessions() as session:
             row = await session.get(AccountRow, account_id)
-            return None if row is None else Account(row.id, row.email, row.name)
+            return None if row is None else Account(id=row.id, email=row.email, name=row.name)
 
     async def let_in(self, email: str, now: datetime) -> LetIn:
         """Make an account for this address, which its first sign-in links to Google."""
@@ -59,7 +59,8 @@ class AccountStore:
             await _lock_accounts(session)
             if await _with_email(session, email) is not None:
                 return LetIn.ALREADY
-            first = await session.scalar(select(func.count()).select_from(AccountRow)) == 0
+            # Not whether there are no accounts: the first may have been taken back since.
+            first = await session.get(AccountRow, self._first_id) is None
             account_id = self._first_id if first else str(uuid.uuid4())
             session.add(AccountRow(id=account_id, email=email, name=None, let_in_at=now))
             return LetIn.FIRST if first else LetIn.NEW
@@ -106,7 +107,11 @@ class AccountStore:
 
 
 async def _lock_accounts(session: AsyncSession) -> None:
-    """One change to who has an account at a time, so two can't both be the first."""
+    """One change to who has an account at a time.
+
+    So two people can't both be let in first or link the same account, and nobody is
+    let in or taken back halfway through a sign-in. All of these are rare.
+    """
     await session.execute(text("LOCK TABLE accounts.accounts IN SHARE ROW EXCLUSIVE MODE"))
 
 

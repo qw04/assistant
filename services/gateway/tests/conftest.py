@@ -9,7 +9,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_accounts.models import Base as Accounts
-from assistant_accounts.testing import CLIENT_ID, CLIENT_PROOF, StandInGoogle
+from assistant_accounts.testing import CLIENT_ID, CLIENT_SECRET, StandInGoogle
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
 from assistant_journal.models import Base as Journal
 from assistant_planner.models import Base as Planner
@@ -47,7 +47,7 @@ def settings(tmp_path: Path) -> Settings:
         database_url=database_url_for_tests(),
         api_token=SecretStr(TOKEN),
         google_client_id=CLIENT_ID,
-        google_client_secret=SecretStr(CLIENT_PROOF),
+        google_client_secret=SecretStr(CLIENT_SECRET),
         images_folder=tmp_path / "images",
     )
 

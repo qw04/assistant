@@ -40,7 +40,11 @@ class AttemptStore:
         self._sessions = sessions
 
     async def start(self, now: datetime) -> Attempt:
-        attempt = Attempt(new_secret(), new_secret(), Checks(new_secret(), new_secret()))
+        attempt = Attempt(
+            secret=new_secret(),
+            state=new_secret(),
+            checks=Checks(nonce=new_secret(), verifier=new_secret()),
+        )
         async with self._sessions.begin() as session:
             old = GoogleAttemptRow.started_at <= now - ATTEMPT_LASTS
             await session.execute(delete(GoogleAttemptRow).where(old))
@@ -68,4 +72,4 @@ class AttemptStore:
                 .returning(GoogleAttemptRow.nonce, GoogleAttemptRow.verifier)
             )
             row = found.one_or_none()
-            return None if row is None else Checks(row.nonce, row.verifier)
+            return None if row is None else Checks(nonce=row.nonce, verifier=row.verifier)

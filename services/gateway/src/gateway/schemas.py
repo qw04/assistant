@@ -1317,7 +1317,7 @@ class AccountOut(BaseModel):
 
 class SignInOut(BaseModel):
     id: UUID
-    device: str | None = Field(description="What the browser says it is, in its own words")
+    browser: str | None = Field(description="What it says it is, in its own words")
     signed_in_at: datetime
     last_used_at: datetime = Field(description="To within a minute")
     current: bool = Field(description="True for the browser that is asking")
@@ -1326,7 +1326,7 @@ class SignInOut(BaseModel):
     def of(cls, sign_in: SignIn, *, current: bool) -> SignInOut:
         return cls(
             id=sign_in.id,
-            device=sign_in.device,
+            browser=sign_in.browser,
             signed_in_at=sign_in.signed_in_at,
             last_used_at=sign_in.last_used_at,
             current=current,

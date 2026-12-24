@@ -15,14 +15,14 @@ from assistant_accounts.secrets import hash_of, new_secret
 ENDS_AFTER_UNUSED = timedelta(days=30)
 _NOTE_USE_EVERY = timedelta(minutes=1)
 """How often use is written down, so that a busy page doesn't write on every request."""
-_LONGEST_DEVICE = 200
+_LONGEST_BROWSER = 200
 
 
 @dataclass(frozen=True)
 class SignIn:
     id: UUID
-    device: str | None
-    """What the browser says it is, in its own words."""
+    browser: str | None
+    """What it says it is, in its own words."""
     signed_in_at: datetime
     last_used_at: datetime
 
@@ -39,7 +39,7 @@ class SignInStore:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
-    async def start(self, account_id: str, device: str | None, now: datetime) -> str:
+    async def start(self, account_id: str, browser: str | None, now: datetime) -> str:
         """Sign a browser in. The secret returned is for its cookie and is kept nowhere else."""
         secret = new_secret()
         async with self._sessions.begin() as session:
@@ -50,7 +50,7 @@ class SignInStore:
                     id=uuid.uuid4(),
                     account_id=account_id,
                     secret_hash=hash_of(secret),
-                    device=device[:_LONGEST_DEVICE] if device else None,
+                    browser=browser[:_LONGEST_BROWSER] if browser else None,
                     signed_in_at=now,
                     last_used_at=now,
                 )
@@ -90,7 +90,15 @@ class SignInStore:
                 )
                 .order_by(SignInRow.last_used_at.desc(), SignInRow.id)
             )
-            return [SignIn(r.id, r.device, r.signed_in_at, r.last_used_at) for r in rows]
+            return [
+                SignIn(
+                    id=r.id,
+                    browser=r.browser,
+                    signed_in_at=r.signed_in_at,
+                    last_used_at=r.last_used_at,
+                )
+                for r in rows
+            ]
 
     async def end(self, account_id: str, sign_in_id: UUID) -> None:
         """End one of the account's sign-ins, if it is still there."""

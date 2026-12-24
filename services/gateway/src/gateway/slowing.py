@@ -20,9 +20,9 @@ class SignInLimit:
     def __init__(self) -> None:
         self._counts: dict[str, tuple[int, datetime]] = {}
 
-    def wait(self, address: str, now: datetime) -> timedelta | None:
+    def count(self, address: str, now: datetime) -> timedelta | None:
         """Count a request. How long to wait if it is one too many."""
-        self._counts = {a: count for a, count in self._counts.items() if count[1] > now}
+        self._counts = {a: used for a, used in self._counts.items() if used[1] > now}
         sender = _sender(address)
         used, until = self._counts.get(sender, (0, now + WINDOW))
         if used >= REQUESTS_ALLOWED:
@@ -44,7 +44,7 @@ def slow_down(request: Request) -> None:
     """429 for someone who has tried to sign in too often."""
     limit: SignInLimit = request.app.state.sign_in_limit
     clock: Callable[[], datetime] = request.app.state.planner_clock
-    wait = limit.wait(request.client.host if request.client else "", clock())
+    wait = limit.count(request.client.host if request.client else "", clock())
     if wait is not None:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,

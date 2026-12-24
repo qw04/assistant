@@ -56,6 +56,6 @@ class SignInRow(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     account_id: Mapped[str] = mapped_column(ForeignKey(AccountRow.id))
     secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    device: Mapped[str | None] = mapped_column(String(200))
+    browser: Mapped[str | None] = mapped_column(String(200))
     signed_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
