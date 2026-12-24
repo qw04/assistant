@@ -17,7 +17,7 @@ interface TextProps extends Common<string> {
 export function TextField({
   type = "text",
   ...props
-}: TextProps & { type?: "text" | "url" | "date" | "time" }) {
+}: TextProps & { type?: "text" | "number" | "url" | "date" | "time" }) {
   return (
     <Field {...props}>{(control) => <input type={type} autoComplete="off" {...control} />}</Field>
   );

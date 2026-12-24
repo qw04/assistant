@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { answer, api, type Schemas } from "../shared/api/client.ts";
+import { AskFirst } from "../shared/ask-first.tsx";
 import { Button } from "../shared/button.tsx";
 import {
   Checkbox,
@@ -128,6 +129,17 @@ function Others() {
       >
         Delete
       </Button>
+      <AskFirst
+        action="Throw away"
+        question="Throw it away?"
+        keep="Keep it"
+        saving={{ busy: false, failure: null }}
+        onConfirm={() => {
+          setPresses(0);
+        }}
+      >
+        This can't be undone.
+      </AskFirst>
       <p>
         {`${notes}, ${importance}, ${asks ? "asks" : "adds"}, pressed ${presses.toString()} times`}
       </p>
