@@ -43,6 +43,33 @@ export function inPlainWords(error: unknown): string {
     : "Something went wrong in the assistant. Try again.";
 }
 
+/**
+ * Splits a refusal into the reasons that belong next to a field, and the `rest`, for `Form`.
+ * A field is named by where it is in what was sent, such as "planning_hours.monday".
+ */
+export function reasonsByField<Field extends string>(
+  error: Error | null,
+  fields: readonly Field[],
+): { reasons: Partial<Record<Field, string>>; rest: Error | null } {
+  if (!(error instanceof ApiFailure) || !Array.isArray(error.detail)) {
+    return { reasons: {}, rest: error };
+  }
+  const reasons: Partial<Record<Field, string>> = {};
+  const others = error.detail.filter((problem: unknown) => {
+    if (!isRecord(problem) || typeof problem.msg !== "string") return true;
+    const place = Array.isArray(problem.loc) ? `${problem.loc.slice(1).join(".")}.` : "";
+    const field = fields.find((each) => place.startsWith(`${each}.`));
+    if (field === undefined) return true;
+    reasons[field] ??= asSentence(withoutPrefix(problem.msg));
+    return false;
+  });
+  if (others.length === error.detail.length) return { reasons, rest: error };
+  return {
+    reasons,
+    rest: others.length === 0 ? null : new ApiFailure(error.status, { detail: others }),
+  };
+}
+
 /** The API gives its reason as a text, or as a list of problems that each say where they are. */
 function reasonsIn(detail: unknown): string[] {
   if (typeof detail === "string") return [detail];
@@ -51,7 +78,7 @@ function reasonsIn(detail: unknown): string[] {
     const { type, msg, loc, ctx } = problem;
     if (typeof msg !== "string") return [];
     const field = Array.isArray(loc) ? (loc.at(-1) as unknown) : undefined;
-    const reason = msg.replace(/^Value error, /, "");
+    const reason = withoutPrefix(msg);
     if (typeof field !== "string" || field === "body") return [reason];
     const name = field.replaceAll("_", " ");
     const limits = isRecord(ctx) ? ctx : {};
@@ -63,6 +90,10 @@ function reasonsIn(detail: unknown): string[] {
     }
     return [`${name}: ${reason}`];
   });
+}
+
+function withoutPrefix(message: string): string {
+  return message.replace(/^Value error, /, "");
 }
 
 function asSentence(text: string): string {
