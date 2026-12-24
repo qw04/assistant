@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
-    # The same owner as the gateway (ADR 0004).
+    # Who the gateway's API token acts as. They need no account until the token goes (ADR 0014).
     owner_user_id: str = "me"
     poll_interval_seconds: float = Field(default=5.0, gt=0)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, auto
@@ -49,6 +50,11 @@ class AccountStore:
         async with self._sessions() as session:
             row = await session.get(AccountRow, account_id)
             return None if row is None else Account(id=row.id, email=row.email, name=row.name)
+
+    async def ids(self) -> Sequence[str]:
+        """Every account's id, for work that is done for all of them."""
+        async with self._sessions() as session:
+            return (await session.scalars(select(AccountRow.id))).all()
 
     async def let_in(self, email: str, now: datetime) -> LetIn:
         """Make an account for this address, which its first sign-in links to Google."""
