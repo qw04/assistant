@@ -129,6 +129,9 @@ async def list_entries(
     category_id: Annotated[
         UUID | None, Query(description="Only entries in this category, quick ones included")
     ] = None,
+    without_category: Annotated[
+        bool, Query(description="Only entries that are in none of your categories")
+    ] = False,
     progress: Annotated[
         Progress | None,
         Query(
@@ -173,6 +176,7 @@ async def list_entries(
             until=whole_day(last_day, zone).end if last_day else None,
             include_quick=include_quick,
             category_id=category_id,
+            without_category=without_category,
             sort_by=await add_ons.turned_on(owner, sort) if sort is not None else None,
             picked=picked,
         )

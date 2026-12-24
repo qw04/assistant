@@ -8,9 +8,12 @@ import { When } from "../../shared/owner-time.tsx";
 import { useSave } from "../../shared/use-save.ts";
 import { draftOfChange, forgetDraft } from "./drafts.ts";
 import styles from "./entry.module.css";
+import { Filing } from "./filing.tsx";
 import { FoundInEntry } from "./found/in-entry.tsx";
 import look from "./look.module.css";
 import { OneEntry } from "./one-entry.tsx";
+import { Photos } from "./photos.tsx";
+import { Priority } from "./priority.tsx";
 import { entriesKey, type Entry } from "./queries.ts";
 
 export function EntryPage() {
@@ -23,6 +26,13 @@ export function EntryPage() {
             {entry.kind === "quick" && " · Quick task"}
           </p>
           <p className={look.text}>{entry.text}</p>
+          {entry.deleted_at === null && (
+            <>
+              <Photos entry={entry} />
+              <Filing entry={entry} />
+              <Priority entry={entry} />
+            </>
+          )}
           <Buttons entry={entry} />
           {entry.deleted_at === null && <FoundInEntry entryId={entry.id} />}
         </article>

@@ -131,6 +131,49 @@ async def test_a_quick_tasks_entry_shows_in_the_category_it_is_filed_in(
     assert (await client.get("/entries")).json() == []
 
 
+async def test_categories_are_listed_with_how_many_entries_they_show(
+    client: httpx.AsyncClient,
+) -> None:
+    async def counts() -> dict[str, int]:
+        listed = (await client.get("/categories")).json()
+        return {category["name"]: category["entry_count"] for category in listed}
+
+    piano, work = await add(client, "Piano"), await add(client, "Work")
+    assert await counts() == {"Piano": 0, "Work": 0}
+    scales, concert = await write(client, "Scales"), await write(client, "Concert for work")
+    task = (await client.post("/tasks", json={"title": "Buy strings"})).json()
+    await file(client, scales, piano)
+    await file(client, concert, piano, work)
+    await file(client, {"id": task["entry_id"]}, piano)
+    assert await counts() == {"Piano": 3, "Work": 1}
+    assert len(await texts_in(client, piano)) == 3
+
+    await client.delete(f"/entries/{concert['id']}")
+    assert await counts() == {"Piano": 2, "Work": 0}
+    await client.delete(f"/categories/{piano['id']}")
+    assert await counts() == {"Work": 0}
+
+
+async def test_entries_in_no_category_can_be_listed(client: httpx.AsyncClient, clock: Any) -> None:
+    async def texts(**params: Any) -> list[str]:
+        response = await client.get("/entries", params={"without_category": True} | params)
+        return [entry["text"] for entry in response.json()]
+
+    piano, work = await add(client, "Piano"), await add(client, "Work")
+    await write(client, "A quiet day")
+    clock.now = clock.now.replace(day=10)
+    await file(client, await write(client, "Scales"), piano)
+    await file(client, await write(client, "Concert for work"), piano, work)
+    clock.now = clock.now.replace(day=11)
+    await client.post("/tasks", json={"title": "Buy strings"})
+    assert await texts() == ["A quiet day"]
+    assert await texts(include_quick=True) == ["Buy strings", "A quiet day"]
+
+    # A category that is deleted no longer holds anything.
+    await client.delete(f"/categories/{piano['id']}")
+    assert await texts() == ["Scales", "A quiet day"]
+
+
 async def test_renaming_a_category_shows_on_its_entries(client: httpx.AsyncClient) -> None:
     piano = await add(client, "Piano")
     entry = await write(client, "Scales")

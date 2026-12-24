@@ -1,0 +1,97 @@
+.photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--gap-s);
+  max-width: 40rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photos li:has(.unshown) {
+  grid-column: 1 / -1;
+}
+
+.unshown {
+  display: grid;
+  gap: var(--gap-s);
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--surface);
+}
+
+.opened {
+  composes: dialog from "../../shared/ask-first.module.css";
+  width: fit-content;
+  max-width: calc(100vw - 2 * var(--gap));
+  padding: var(--gap);
+}
+
+.opened img {
+  max-width: 100%;
+  max-height: calc(100dvh - 10rem);
+  object-fit: contain;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
+.uploads {
+  display: grid;
+  gap: var(--gap);
+  max-width: 40rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uploads li {
+  display: grid;
+  gap: var(--gap-s);
+  overflow-wrap: anywhere;
+}
+
+/* Looks like a button, but it is the browser's own way to choose files. */
+.add {
+  composes: button from "../../shared/button.module.css";
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  overflow: hidden;
+}
+
+.add:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.add input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}

@@ -1,0 +1,80 @@
+.picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control);
+}
+
+.top p {
+  font-weight: 600;
+}
+
+.top a {
+  padding: 0.625rem 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  margin-left: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker .row {
+  position: relative;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  /* Room for the outline of the one that has the focus. */
+  margin: -0.375rem;
+  padding: 0.375rem;
+}
+
+.row > label {
+  flex: none;
+  max-width: 16rem;
+}
+
+@media (min-width: 64rem) {
+  .picker {
+    position: sticky;
+    top: var(--gap);
+    align-self: start;
+    /* All of it is on the screen, even before the page's title is scrolled away. */
+    max-height: calc(100dvh - 11rem);
+    overflow-y: auto;
+  }
+
+  .picker .row {
+    flex-direction: column;
+    gap: 0.125rem;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .row > label {
+    justify-content: space-between;
+    max-width: none;
+    border-color: transparent;
+    border-radius: var(--round);
+    background: none;
+  }
+
+  .row > label:has(:focus-visible) {
+    outline-offset: -3px;
+  }
+
+  .row > label:hover {
+    border-color: var(--control-line);
+  }
+}

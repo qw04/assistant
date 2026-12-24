@@ -15,7 +15,7 @@ from assistant_journal.categories import (
     NewCategory,
 )
 from gateway.auth import Owner
-from gateway.schemas import CategoryIn, CategoryOut, CategoryRenameIn
+from gateway.schemas import CategoryIn, CategoryOut, CategoryRenameIn, ListedCategoryOut
 
 router = APIRouter(prefix="/categories", tags=["journal"])
 
@@ -34,7 +34,10 @@ _TAKEN: dict[int | str, dict[str, Any]] = {
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"description": "Repeat of an earlier create with the same id"}, **_TAKEN},
+    responses={
+        200: {"model": CategoryOut, "description": "Repeat of an earlier create with the same id"},
+        **_TAKEN,
+    },
 )
 async def create_category(
     body: CategoryIn, owner: Owner, categories: Categories, request: Request, response: Response
@@ -49,9 +52,15 @@ async def create_category(
 
 
 @router.get("")
-async def list_categories(owner: Owner, categories: Categories) -> list[CategoryOut]:
+async def list_categories(owner: Owner, categories: Categories) -> list[ListedCategoryOut]:
     """Your categories, by name."""
-    return [CategoryOut.of(category) for category in await categories.list(owner)]
+    counts = await categories.count_entries(owner)
+    return [
+        ListedCategoryOut(
+            **CategoryOut.of(category).model_dump(), entry_count=counts.get(category.id, 0)
+        )
+        for category in await categories.list(owner)
+    ]
 
 
 @router.get("/{category_id}")
