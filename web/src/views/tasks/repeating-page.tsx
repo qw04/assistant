@@ -16,7 +16,7 @@ import { type RepeatingTask, repeatingTasksQuery, useTasksChanged } from "./data
 import { DetailFields, type Details, detailsToSend, NO_DETAILS } from "./detail-fields.tsx";
 import { EntryLink, Facts } from "./parts.tsx";
 import styles from "./tasks.module.css";
-import { useFocusKept } from "./use-focus-kept.ts";
+import { useFocusKept } from "../../shared/use-focus-kept.ts";
 import { IMPORTANCE, lasting, repeatsInWords } from "./words.ts";
 
 export function RepeatingPage() {

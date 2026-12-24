@@ -7,7 +7,8 @@ POST /test/empty takes everything out of the database, so each test starts with 
 POST /test/sign-in lets Ada in, or Bob, and signs in the browser that sends it.
 GET /test/google is where signing in leads, instead of to Google's own page.
 POST /test/work has the planner and the scheduler do once what they otherwise do every few
-seconds: give blocks their reminders, and fire the reminders that are due.
+seconds: give blocks their reminders, read calendars again and fire the reminders that are due.
+POST /test/calendar-link sets what every calendar link leads to, or with null that it is gone.
 POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
 Nobody is signed out by it, however far it moves.
 """
@@ -20,6 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 
+import httpx
 import uvicorn
 from fastapi import Body, Request, Response
 from fastapi.responses import HTMLResponse
@@ -39,6 +41,7 @@ from assistant_accounts.testing import (
 from assistant_database.engine import make_engine, make_sessions
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
 from assistant_events import ReminderDue
+from assistant_ical.fetching import fetch_calendar
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
 from gateway import cookies
@@ -46,7 +49,7 @@ from gateway.app import create_app
 from gateway.auth import Owner
 from gateway.settings import Settings
 from gateway.slowing import SignInLimit
-from planner.loop import ReminderSync
+from planner.loop import CalendarRefresh, ReminderSync
 from scheduler.loop import Scheduler
 from tests.libraries import LIBRARIES
 
@@ -75,11 +78,31 @@ async def _tell_nobody(event: ReminderDue) -> None:
     """Nothing in the tests listens for what fires."""
 
 
+class StandInCalendars:
+    """Answers every calendar link in place of the internet, which tests don't reach."""
+
+    def __init__(self) -> None:
+        self.content: str | None = None
+
+    async def fetch(self, link: str) -> bytes:
+        """As the real one does it, but for the lookup and the connection."""
+        return await fetch_calendar(link, self._look_up, httpx.MockTransport(self._answer))
+
+    async def _look_up(self, _host: str, _port: int) -> list[str]:
+        return ["93.184.215.14"]
+
+    def _answer(self, _request: httpx.Request) -> httpx.Response:
+        if self.content is None:
+            return httpx.Response(404)
+        return httpx.Response(200, stream=httpx.ByteStream(self.content.encode()))
+
+
 async def main() -> None:
     await use_own_database()
     port = int(os.environ["PORT"])
     address = f"http://localhost:{port}"
     google = StandInGoogle()
+    calendars = StandInCalendars()
     real_google.SIGN_IN_PAGE = f"{address}/test/google"
     with TemporaryDirectory() as images:
         settings = Settings(
@@ -97,13 +120,17 @@ async def main() -> None:
                 return set_to or datetime.now(UTC)
 
             app = create_app(
-                settings, engine=engine, planner_clock=clock, google_transport=google.transport
+                settings,
+                engine=engine,
+                planner_clock=clock,
+                fetch_calendar=calendars.fetch,
+                google_transport=google.transport,
             )
 
             @app.post("/test/empty", status_code=204)
             async def empty() -> None:
                 nonlocal set_to
-                set_to = None
+                set_to = calendars.content = None
                 await truncate(engine, *LIBRARIES.values())
                 app.state.sign_in_limit = SignInLimit()
 
@@ -128,7 +155,14 @@ async def main() -> None:
             @app.post("/test/work", status_code=204)
             async def work(owner: Owner) -> None:
                 await ReminderSync(PlannerStore(sessions), reminders, owner, clock).tick()
+                await CalendarRefresh(app.state.calendars, owner, clock).tick()
                 await Scheduler(reminders, _tell_nobody, clock).tick()
+
+            @app.post("/test/calendar-link", status_code=204)
+            async def set_calendar_link(
+                content: Annotated[str | None, Body(embed=True)],
+            ) -> None:
+                calendars.content = content
 
             @app.post("/test/clock", status_code=204)
             async def set_clock(now: Annotated[AwareDatetime, Body(embed=True)]) -> None:

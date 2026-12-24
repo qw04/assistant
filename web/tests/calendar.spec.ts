@@ -1,8 +1,18 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
-import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
+import {
+  addEvent,
+  expectFits,
+  FRIDAY_MORNING,
+  heading,
+  link,
+  send,
+  setClock,
+  setZone,
+  timed,
+} from "./support/calendar.ts";
+import { expect, test } from "./support/test.ts";
 
-const FRIDAY_MORNING = "2027-01-08T08:00:00Z";
 const ICS = `BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VEVENT
@@ -25,32 +35,6 @@ SUMMARY:Recital
 END:VEVENT
 END:VCALENDAR
 `.replaceAll("\n", "\r\n");
-
-/** Sends something to the API as the owner's other devices would, and gives its answer. */
-async function send<Answer = unknown>(
-  request: APIRequestContext,
-  method: "POST" | "PUT" | "PATCH" | "DELETE",
-  path: string,
-  data: object = {},
-): Promise<Answer> {
-  const response = await request.fetch(path, { method, data });
-  expect(response.ok(), await response.text()).toBe(true);
-  return (await (response.status() === 204 ? undefined : response.json())) as Answer;
-}
-
-const setClock = (request: APIRequestContext, now: string) =>
-  send(request, "POST", "/test/clock", { now });
-
-const setZone = (request: APIRequestContext, timezone: string) =>
-  send(request, "PATCH", "/settings", { timezone });
-
-const addEvent = (
-  request: APIRequestContext,
-  title: string,
-  starts_at: string,
-  ends_at: string,
-  more: { repeats?: "weekly"; last_day?: string } = {},
-) => send<{ id: string }>(request, "POST", "/commitments", { title, starts_at, ends_at, ...more });
 
 const remind = (request: APIRequestContext, title: string, due_at: string) =>
   send(request, "POST", "/reminders", { title, due_at });
@@ -97,15 +81,6 @@ async function fillSaturday(request: APIRequestContext): Promise<{ scales: strin
   return { scales };
 }
 
-async function expectFits(page: Page) {
-  await expectNoSidewaysScroll(page);
-  await expectAccessible(page);
-}
-
-const heading = (page: Page) => page.getByRole("heading", { level: 1 });
-const link = (page: Page | Locator, name: string) => page.getByRole("link", { name, exact: true });
-const timed = (place: Page | Locator) =>
-  place.getByRole("list", { name: "With a time" }).getByRole("listitem");
 const allDay = (place: Page | Locator) =>
   place.getByRole("list", { name: "All day" }).getByRole("listitem");
 const weekday = (page: Page, name: string) => page.getByRole("region", { name });

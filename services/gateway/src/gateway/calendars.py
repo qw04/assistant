@@ -36,7 +36,10 @@ async def _uploaded(request: Request) -> bytes:
 Calendars = Annotated[CalendarStore, Depends(_calendars)]
 _FILE_BODY = file_body("text/calendar")
 _REPEAT: dict[int | str, dict[str, Any]] = {
-    200: {"description": "This calendar was imported before; nothing is added"}
+    200: {
+        "model": CalendarOut,
+        "description": "This calendar was imported before; nothing is added",
+    }
 }
 _UNREADABLE: dict[int | str, dict[str, Any]] = {
     422: {"description": "The calendar can't be read, and why. Nothing is saved"}

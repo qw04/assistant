@@ -80,13 +80,13 @@ async def test_the_last_day_is_read_on_the_clock_it_was_added_in(
     [
         (
             {"last_day": "2027-01-08"},
-            "last_day must not be before the first day, 2027-01-09 in Europe/London",
+            "its last day must not be before its first, 2027-01-09 in Europe/London",
         ),
         (
             {"last_day": "2027-01-23", "repeats": None},
             "only a commitment that repeats can have a last_day",
         ),
-        ({"ends_at": LECTURE["starts_at"]}, "ends_at must be after starts_at"),
+        ({"ends_at": LECTURE["starts_at"]}, "it must end after it starts"),
         (
             {"ends_at": "2027-01-16T09:01:00Z"},
             "a weekly commitment must last at most a week",
@@ -212,19 +212,19 @@ async def test_an_edit_onto_a_block_marks_the_day_and_one_off_it_clears_that(
 @pytest.mark.parametrize(
     ("bad", "why"),
     [
-        ({"ends_at": "2027-01-09T08:00:00Z"}, "ends_at must be after starts_at"),
-        ({"starts_at": "2027-01-09T10:00:00Z"}, "ends_at must be after starts_at"),
+        ({"ends_at": "2027-01-09T08:00:00Z"}, "it must end after it starts"),
+        ({"starts_at": "2027-01-09T10:00:00Z"}, "it must end after it starts"),
         (
             {"ends_at": "2027-01-16T09:01:00Z"},
             "a weekly commitment must last at most a week",
         ),
         (
             {"last_day": "2027-01-08"},
-            "last_day must not be before the first day, 2027-01-09 in Europe/London",
+            "its last day must not be before its first, 2027-01-09 in Europe/London",
         ),
         (
             {"starts_at": "2027-02-06T09:00:00Z", "ends_at": "2027-02-06T10:00:00Z"},
-            "last_day must not be before the first day, 2027-02-06 in Europe/London",
+            "its last day must not be before its first, 2027-02-06 in Europe/London",
         ),
         (
             {"repeats": None, "last_day": "2027-01-23"},

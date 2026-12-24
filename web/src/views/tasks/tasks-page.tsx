@@ -22,7 +22,7 @@ import {
 } from "./data.ts";
 import { Facts, Reasons } from "./parts.tsx";
 import styles from "./tasks.module.css";
-import { useFocusKept } from "./use-focus-kept.ts";
+import { useFocusKept } from "../../shared/use-focus-kept.ts";
 import { useTaskAction } from "./use-task-action.ts";
 import { IMPORTANCE, lasting, STATUS } from "./words.ts";
 

@@ -45,7 +45,12 @@ _REFUSALS: dict[int | str, dict[str, Any]] = {
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"description": "Repeat of an earlier create with the same id"}},
+    responses={
+        200: {
+            "model": CommitmentOut,
+            "description": "Repeat of an earlier create with the same id",
+        }
+    },
 )
 async def create_commitment(
     body: CommitmentIn,

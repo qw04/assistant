@@ -1,23 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 
 import { UnknownPage } from "../../frame/problem-pages.tsx";
 import type { Schemas } from "../../shared/api/client.ts";
 import { Loaded } from "../../shared/loaded.tsx";
-import { settingsQuery, When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { dayAt, shownDay } from "../../shared/time.ts";
 import styles from "./calendar.module.css";
-import { daysQuery, commitmentQuery, importedCalendarQuery } from "./data.ts";
+import { daysQuery, importedCalendarQuery } from "./data.ts";
+import { FixedEventInDay, SkippedWeek } from "./fixed/in-day.tsx";
 import type { DayPlan } from "./happenings.ts";
 import { KIND_NAMES } from "./kinds.tsx";
+import { IMPORTED_ADDRESS } from "./imported/calendars.ts";
 import { addressOf, dayNamed } from "./periods.ts";
+import { Span } from "./span.tsx";
 
 interface DetailsProps<Thing> {
   title: string;
   /** Finds it in its day. It may have been moved or deleted since. */
   find: (plan: DayPlan, id: string | undefined) => Thing | undefined;
+  /** What to show if it isn't in its day, in place of `gone`. */
+  missing?: (plan: DayPlan, gone: ReactNode) => ReactNode;
   children: (thing: Thing, plan: DayPlan) => ReactNode;
 }
 
@@ -28,7 +32,13 @@ function DetailsPage<Thing>(props: DetailsProps<Thing>) {
   return day === undefined ? <UnknownPage /> : <Details {...props} day={day} />;
 }
 
-function Details<Thing>({ title, find, children, day }: DetailsProps<Thing> & { day: string }) {
+function Details<Thing>({
+  title,
+  find,
+  missing = (_, gone) => gone,
+  children,
+  day,
+}: DetailsProps<Thing> & { day: string }) {
   const { id } = useParams();
   const plans = useQuery(daysQuery(day, day));
   return (
@@ -39,18 +49,33 @@ function Details<Thing>({ title, find, children, day }: DetailsProps<Thing> & { 
           loaded.map((plan) => {
             const thing = find(plan, id);
             return (
-              <div key={plan.day} className={styles.section}>
-                {thing === undefined ? (
-                  <p>{`This is no longer in ${shownDay(day)}.`}</p>
-                ) : (
-                  children(thing, plan)
-                )}
-              </div>
+              <About key={plan.day} isThere={thing !== undefined}>
+                {thing === undefined
+                  ? missing(plan, <p>{`This is no longer in ${shownDay(day)}.`}</p>)
+                  : children(thing, plan)}
+              </About>
             );
           })
         }
       </Loaded>
     </Page>
+  );
+}
+
+/** Keeps the focus when the thing leaves its day or comes back, and the button pressed goes. */
+function About({ isThere, children }: { isThere: boolean; children: ReactNode }) {
+  const place = useRef<HTMLDivElement>(null);
+  const before = useRef(isThere);
+  useEffect(() => {
+    if (isThere !== before.current && document.activeElement === document.body) {
+      place.current?.focus({ preventScroll: true });
+    }
+    before.current = isThere;
+  }, [isThere]);
+  return (
+    <div ref={place} tabIndex={-1} className={styles.section}>
+      {children}
+    </div>
   );
 }
 
@@ -101,8 +126,9 @@ function HowItWent({ block }: { block: Schemas["BlockOut"] }) {
 
 const minutes = (count: number) => (count === 1 ? "1 minute" : `${count.toString()} minutes`);
 
-/** A fixed or imported event. Changing fixed ones (#61) adds what can be done with it here. */
+/** A fixed or imported event, on the day that this week of it starts. */
 export function CommitmentPage() {
+  const { id = "" } = useParams();
   return (
     <DetailsPage
       title="Event"
@@ -112,6 +138,7 @@ export function CommitmentPage() {
             commitment_id === id && dayAt(starts_at, plan.timezone) === plan.day,
         )
       }
+      missing={(plan, gone) => <SkippedWeek id={id} plan={plan} gone={gone} />}
     >
       {(commitment) => (
         <>
@@ -120,7 +147,7 @@ export function CommitmentPage() {
             <Span startsAt={commitment.starts_at} endsAt={commitment.ends_at} />
           </p>
           {commitment.calendar_id === null ? (
-            <AddedByOwner id={commitment.commitment_id} />
+            <FixedEventInDay occurrence={commitment} />
           ) : (
             <ImportedFrom kind="imported" calendarId={commitment.calendar_id} />
           )}
@@ -151,42 +178,16 @@ export function AllDayEventPage() {
   );
 }
 
-function AddedByOwner({ id }: { id: string }) {
-  const commitment = useQuery(commitmentQuery(id));
-  return (
-    <>
-      <p>{KIND_NAMES.fixed}, added by you. Plans work around it.</p>
-      <Loaded from={commitment}>
-        {({ repeats, last_day }) =>
-          repeats !== null && (
-            <p>{`Every week${last_day === null ? "" : `, until ${shownDay(last_day)}`}.`}</p>
-          )
-        }
-      </Loaded>
-    </>
-  );
-}
-
 function ImportedFrom({ kind, calendarId }: { kind: "imported" | "all-day"; calendarId: string }) {
   const calendar = useQuery(importedCalendarQuery(calendarId));
   return (
     <Loaded from={calendar}>
       {({ name }) => (
-        <p>{`${KIND_NAMES[kind]} from the calendar “${name}”. It can only be changed there.`}</p>
+        <>
+          <p>{`${KIND_NAMES[kind]} from the calendar “${name}”. It can only be changed there.`}</p>
+          <Link to={IMPORTED_ADDRESS}>Imported calendars</Link>
+        </>
       )}
     </Loaded>
-  );
-}
-
-/** From when to when, with the day again only if it ends on another one. */
-function Span({ startsAt, endsAt }: { startsAt: string; endsAt: string }) {
-  const settings = useQuery(settingsQuery);
-  if (startsAt === endsAt) return <When at={startsAt} />;
-  const zone = settings.data?.timezone;
-  const sameDay = zone !== undefined && dayAt(startsAt, zone) === dayAt(endsAt, zone);
-  return (
-    <>
-      <When at={startsAt} /> to <When at={endsAt} show={sameDay ? "time" : "day and time"} />
-    </>
   );
 }
