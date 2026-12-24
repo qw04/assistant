@@ -22,3 +22,16 @@ export function coverageReport(): CoverageReport {
 export async function addCoverage(entries: object[]): Promise<void> {
   await coverageReport().add(entries);
 }
+
+/** Reports on everything measured so far, and fails if that is less than the least. */
+export async function expectEnoughCoverage(): Promise<void> {
+  const summary = (await coverageReport().generate())?.summary;
+  for (const kind of ["lines", "branches"] as const) {
+    const covered = Number(summary?.[kind].pct);
+    if (!(covered >= LEAST[kind])) {
+      throw new Error(
+        `the tests cover ${covered.toString()}% of the ${kind}; ${LEAST[kind].toString()}% is the least`,
+      );
+    }
+  }
+}
