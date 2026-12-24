@@ -12,6 +12,7 @@
     "lint": "eslint --max-warnings 0 . && prettier --check .",
     "typecheck": "npm run api-types && tsc --noEmit",
     "test": "npm run build:test && COVERAGE=1 playwright test",
+    "coverage": "node tests/support/coverage-of-parts.ts",
     "build:test": "vite build --mode test",
     "check": "npm run typecheck && npm run lint && npm audit && npm test",
     "fix": "eslint --fix . && prettier --write ."

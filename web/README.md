@@ -7,6 +7,8 @@ npm run dev         # http://localhost:5173/app/, with the gateway on :8000 (`ju
 npm run api-types   # after a change to the API
 npm run check       # types, lint, format and every test; needs Postgres (`just db`)
 npm run build:test && npx playwright test -g "a message"   # some tests
+npm test -- --shard=1/6   # one part of all tests, as GitHub runs them side by side
+npm run coverage          # the coverage of all parts, once every part's coverage/.cache is in one
 ```
 
 The development server needs a sign-in too. Sign in at http://localhost:8000 first: the browser is then signed in on both. Signing in at :5173 works too, but Google sends you back to :8000.

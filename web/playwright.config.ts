@@ -9,6 +9,8 @@ export default defineConfig({
   testDir: "tests",
   // All tests share one database, which each one empties first.
   workers: 1,
+  // With one worker, this only lets --shard split a file, so that the parts take about as long.
+  fullyParallel: true,
   forbidOnly: true,
   timeout: 15_000,
   reporter: "list",
