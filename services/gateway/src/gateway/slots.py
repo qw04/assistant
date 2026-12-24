@@ -1,11 +1,12 @@
 """Running the code plugged into a slot, such as the one for planning days (ADR 0007, 0012)."""
 
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 import structlog
 from fastapi import HTTPException, status
 from pydantic import BaseModel, ValidationError
+
+from gateway.refusals import refused, without_values
 
 log = structlog.get_logger()
 
@@ -27,10 +28,5 @@ async def ask[Inputs, Answer: BaseModel](
         return shape.model_validate(answer)
     except ValidationError as exc:
         raise refused(
-            [{"type": e["type"], "loc": ["body", *e["loc"]], "msg": e["msg"]} for e in exc.errors()]
+            without_values([error | {"loc": ("body", *error["loc"])} for error in exc.errors()])
         ) from None
-
-
-def refused(problems: list[dict[str, Any]]) -> HTTPException:
-    """Every problem at once, in the form of a request body that doesn't fit its schema."""
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problems)

@@ -10,7 +10,9 @@ from typing import Any
 import httpx
 import structlog
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -31,7 +33,7 @@ from assistant_journal.readings import ReadingStore
 from assistant_journal.settings import JournalSettingsStore
 from assistant_journal.store import JournalStore
 from assistant_journal.suggestions import CategorySuggestionStore
-from assistant_observability import configure_logging
+from assistant_observability import configure_logging, kinds_of_error
 from assistant_planner.calendars import CalendarStore, FetchCalendar
 from assistant_planner.check_in_store import CheckInStore
 from assistant_planner.commitment_store import CommitmentStore
@@ -57,8 +59,10 @@ from gateway import (
     repeating,
     suggestions,
 )
+from gateway.refusals import refused, without_values
 from gateway.settings import Settings
 from gateway.slowing import SignInLimit
+from gateway.uploads import SizeLimit
 from gateway.web_app import serve_web_app
 
 log = structlog.get_logger()
@@ -163,6 +167,13 @@ def create_app(
     ):
         app.include_router(module.router)
 
+    app.add_middleware(SizeLimit)
+
+    @app.exception_handler(RequestValidationError)
+    async def answer_invalid_request(request: Request, error: RequestValidationError) -> Response:
+        """In place of FastAPI's own answer, which repeats what was sent."""
+        return await http_exception_handler(request, refused(without_values(error.errors())))
+
     @app.middleware("http")
     async def request_context(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -170,7 +181,11 @@ def create_app(
         request_id = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as error:  # caught here, because uvicorn would log its message
+            log.error("http.failed", **kinds_of_error(error))
+            response = PlainTextResponse("Internal Server Error", 500)
         response.headers["X-Request-ID"] = request_id
         if secret := getattr(request.state, "keep_signed_in", None):
             cookies.SIGN_IN.set(request, response, secret)

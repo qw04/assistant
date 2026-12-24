@@ -70,6 +70,10 @@ def _in_future(value: datetime) -> datetime:
 def _storable(value: str) -> str:
     if "\x00" in value:
         raise ValueError("must not contain a NUL character")  # Postgres can't store one
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise ValueError("must not contain half a character, such as half an emoji") from None
     return value
 
 
@@ -84,16 +88,20 @@ def _in_utc(value: datetime) -> datetime:
     return instant
 
 
+Version = Annotated[int, Field(le=2**31 - 1)]  # the largest that Postgres keeps in an integer
 UtcInstant = Annotated[AwareDatetime, AfterValidator(_in_utc)]
 Storable = Annotated[str, AfterValidator(_storable)]
+# The length comes first, so that a refusal counts characters and not "items".
+Title = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_storable)]
+Notes = Annotated[str, Field(max_length=4000), AfterValidator(_storable)]
 
 
 class ReminderIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    title: str = Field(min_length=1, max_length=200)
-    notes: str | None = Field(default=None, max_length=4000)
-    due_at: AwareDatetime
+    title: Title
+    notes: Notes | None = None
+    due_at: UtcInstant
     entry_id: UUID | None = Field(
         default=None, description="The journal entry it comes from; left out, it has none"
     )
@@ -102,7 +110,7 @@ class ReminderIn(BaseModel):
 class SnoozeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    until: Annotated[AwareDatetime, AfterValidator(_in_future)]
+    until: Annotated[UtcInstant, AfterValidator(_in_future)]
 
 
 class ReminderOut(BaseModel):
@@ -158,6 +166,7 @@ CategoryName = Annotated[
     Storable,
     Field(min_length=1, max_length=50),
     AfterValidator(_composed),
+    Field(max_length=50),  # composing can also make it longer
     BeforeValidator(_single_spaced),
 ]
 EntryText = Annotated[Storable, Field(min_length=1, max_length=20_000)]
@@ -297,9 +306,6 @@ class AddOnOut(BaseModel):
         return cls(name=switch.name, on=switch.on)
 
 
-Title = Annotated[Storable, Field(min_length=1, max_length=200)]
-
-
 ActivityName = Annotated[
     Storable, Field(min_length=1, max_length=100), BeforeValidator(_single_spaced)
 ]
@@ -351,7 +357,7 @@ class ReminderDetails(BaseModel):
 
     kind: Literal["reminder"]
     title: Title
-    notes: Annotated[Storable, Field(max_length=4000)] | None = None
+    notes: Notes | None = None
     due_at: UtcInstant
 
     def to_details(self) -> journal_actions.ReminderDetails:
@@ -433,7 +439,7 @@ class ReadingIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    text_version: int = Field(ge=1, description="The entry's `text_version` when you read it")
+    text_version: Version = Field(ge=1, description="The entry's `text_version` when you read it")
     category_ids: list[UUID] = Field(
         max_length=100, description="Every category of the owner's that the entry belongs in"
     )
@@ -787,7 +793,7 @@ class DayPlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     day: date
-    base_version: int = Field(
+    base_version: Version = Field(
         ge=0, description="The day plan's version when you read it; 0 if nothing was planned"
     )
     blocks: list[BlockIn] = Field(
@@ -798,8 +804,8 @@ class DayPlanIn(BaseModel):
 class RestoreIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    version: int = Field(ge=1, description="The version whose blocks to bring back")
-    base_version: int = Field(ge=0, description="The day plan's version when you read it")
+    version: Version = Field(ge=1, description="The version whose blocks to bring back")
+    base_version: Version = Field(ge=0, description="The day plan's version when you read it")
 
 
 class DayPlanVersionOut(BaseModel):
@@ -1205,7 +1211,7 @@ class CalendarOut(BaseModel):
 
 def _known_timezone(name: str) -> str:
     if not is_timezone(name):
-        raise ValueError(f"unknown time zone {name!r}; use an IANA name such as Europe/London")
+        raise ValueError("unknown time zone; use an IANA name such as Europe/London")
     return name
 
 

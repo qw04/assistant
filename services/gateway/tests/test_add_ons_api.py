@@ -325,8 +325,7 @@ async def test_a_confirmation_cut_short_can_finish_after_the_priority_changed(
 
     with monkeypatch.context() as patched:
         patched.setattr("assistant_journal.actions.ActionStore.finish", crash)
-        with pytest.raises(ConnectionError):
-            await client.post(f"/actions/{action['id']}/confirm")
+        assert (await client.post(f"/actions/{action['id']}/confirm")).status_code == 500
     await prioritise(client, entry, "low")
     confirmed = await make(client, f"/actions/{action['id']}/confirm")
     assert confirmed["status"] == "confirmed"

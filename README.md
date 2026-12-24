@@ -138,7 +138,7 @@ PUT /entries/<id>/reading
 {"text_version": 1, "category_ids": [], "new_categories": ["Piano"], "actions": [{"sentence": "The tuner opens at nine.", "details": {"kind": "reminder", "title": "Ring the tuner", "due_at": "2027-01-11T09:00:00Z"}, "add_now": false}]}
 ```
 
-A reading that breaks a rule, or is of older text, is refused with every problem listed. Reading again replaces only what you haven't answered. `GET /category-suggestions` lists the new categories to `/accept` or `/dismiss`. `PATCH /settings/journal` with `{"always_ask": true}` makes every action ask first. `POST /entries/{id}/read` is the slot for code that reads the entry; none exists yet, so it answers 503 (ADR 0012).
+A reading that breaks a rule, or is of older text, is refused with its problems listed. Reading again replaces only what you haven't answered. `GET /category-suggestions` lists the new categories to `/accept` or `/dismiss`. `PATCH /settings/journal` with `{"always_ask": true}` makes every action ask first. `POST /entries/{id}/read` is the slot for code that reads the entry; none exists yet, so it answers 503 (ADR 0012).
 
 `GET /settings` shows your time zone, planning hours, breaks and block lengths, and `PATCH /settings` changes the ones you send:
 

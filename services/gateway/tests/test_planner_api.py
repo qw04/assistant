@@ -128,8 +128,9 @@ async def test_a_title_can_be_corrected_after_a_failed_attempt(
     body = {"id": str(uuid4()), "title": "Practise scals", "duration_minutes": 60}
     with monkeypatch.context() as patch:
         patch.setattr(PlannerStore, "add_task", AsyncMock(side_effect=ConnectionError))
-        with pytest.raises(ConnectionError):  # the entry is saved, the task is not
+        assert (
             await client.post("/tasks", json=body)
+        ).status_code == 500  # the entry is saved, the task is not
 
     task = await client.post("/tasks", json=body | {"title": "Practise scales"})
     assert task.status_code == 201

@@ -13,6 +13,7 @@ from gateway.categories import Categories
 from gateway.journal import AddOns, entry_errors, shown
 from gateway.owner_settings import JournalSettings, OwnerSettings
 from gateway.planner import Planner
+from gateway.refusals import refused
 from gateway.reminders import Store as Reminders
 from gateway.schemas import (
     CategoryOut,
@@ -21,7 +22,7 @@ from gateway.schemas import (
     ReadingInputsOut,
     SavedReadingOut,
 )
-from gateway.slots import ask, refused
+from gateway.slots import ask
 
 router = APIRouter(prefix="/entries/{entry_id}", tags=["journal"])
 
@@ -40,7 +41,9 @@ type EntryReader = Callable[[ReadingInputsOut], Awaitable[object]]
 _DELETED: dict[int | str, dict[str, Any]] = {409: {"description": "The entry is deleted"}}
 _REFUSALS: dict[int | str, dict[str, Any]] = {
     409: {"description": "The text was edited since it was read, or the entry is deleted"},
-    422: {"description": "The reading breaks a rule. Every problem is listed; nothing is saved"},
+    422: {
+        "description": "The reading breaks a rule. Up to 20 problems are listed; nothing is saved"
+    },
 }
 
 

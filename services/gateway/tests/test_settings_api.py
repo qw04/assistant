@@ -116,7 +116,7 @@ async def test_block_lengths_that_do_not_fit_together_name_a_field_that_was_sent
 @pytest.mark.parametrize(
     ("bad", "message"),
     [
-        ({"timezone": "Mars/Olympus_Mons"}, "unknown time zone 'Mars/Olympus_Mons'"),
+        ({"timezone": "Mars/Olympus_Mons"}, "unknown time zone"),
         ({"timezone": "../etc/passwd"}, "unknown time zone"),
         ({"timezone": "localtime"}, "unknown time zone"),
         ({"timezone": None}, "timezone can't be null"),
