@@ -20,11 +20,21 @@ export function Switch<Saved>({ label, hint, on, send, onSaved }: Props<Saved>) 
   const [wanted, setWanted] = useState(on);
   const say = useSay();
   const queries = useQueryClient();
-  const changing = useSave(send, (saved) => {
-    onSaved(saved);
-    void queries.invalidateQueries(); // any view can depend on it
-    say(`${label}: ${wanted ? "on" : "off"}`);
-  });
+  const changing = useSave(
+    async (sent: boolean) => {
+      try {
+        return { sent, saved: await send(sent) };
+      } catch (failure) {
+        void queries.invalidateQueries(); // it may be saved, and only the answer lost
+        throw failure;
+      }
+    },
+    ({ sent, saved }) => {
+      onSaved(saved);
+      void queries.invalidateQueries(); // any view can depend on it
+      say(`${label}: ${sent ? "on" : "off"}`);
+    },
+  );
   return (
     <>
       <Checkbox

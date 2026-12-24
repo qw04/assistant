@@ -23,14 +23,15 @@ export function TimeZone({ current }: { current: string }) {
     <>
       <p className={styles.about}>
         Every time is shown in this zone, wherever you are. Changing it moves no block, reminder or
-        event: each stays at the same moment. Planning hours and the deadlines of repeating tasks
-        keep to the new clock.
+        commitment: each stays at the same moment. Only planning hours, the deadlines of repeating
+        tasks, and imported events that name no time zone keep to the new clock.
       </p>
       <Form
         action="Save time zone"
         saving={{ busy: changing.busy, failure: rest }}
         onSubmit={() => {
-          changing.save(timezone);
+          if (picked === undefined) say("Nothing has changed");
+          else changing.save(picked);
         }}
       >
         <ChoiceField
@@ -45,7 +46,19 @@ export function TimeZone({ current }: { current: string }) {
   );
 }
 
-const KNOWN = Intl.supportedValuesOf("timeZone");
+/** What cities are called now, where a browser still lists the old name. */
+const RENAMED: Partial<Record<string, string>> = {
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Godthab": "America/Nuuk",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kiev": "Europe/Kyiv",
+};
+
+const KNOWN = ["UTC", ...Intl.supportedValuesOf("timeZone").map((zone) => RENAMED[zone] ?? zone)];
 
 /** By city, so that typing its first letters finds it. A browser can lack the current one. */
 function choicesWith(current: string) {

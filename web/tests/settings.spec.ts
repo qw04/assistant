@@ -109,6 +109,19 @@ test("a time zone the assistant doesn't know is refused next to its field", asyn
   await page.getByRole("button", { name: "Save time zone" }).click();
   await expect(page.getByLabel("Time zone")).toHaveAccessibleDescription(/^Unknown time zone/);
   await expect(page.getByLabel("Time zone")).toHaveValue("Europe/Paris");
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+});
+
+test("a time zone is found by its city's name of today, and once", async ({ page, request }) => {
+  const zone = page.getByLabel("Time zone");
+  await page.getByRole("button", { name: "Save time zone" }).click();
+  await expect(messages(page)).toContainText("Nothing has changed");
+  await zone.selectOption("Kolkata (Asia)");
+  await page.getByRole("button", { name: "Save time zone" }).click();
+  await expect(messages(page)).toContainText("Time zone saved");
+  expect(await (await request.get("/settings")).json()).toMatchObject({ timezone: "Asia/Kolkata" });
+  await expect(zone.getByRole("option", { name: /Kolkata|Calcutta/ })).toHaveCount(1);
 });
 
 test("after a change of time zone, times on other pages are in the new one", async ({
@@ -136,7 +149,7 @@ test("after a change of time zone, times on other pages are in the new one", asy
 });
 
 test("the page says what a change does not do", async ({ page }) => {
-  await expect(page.getByText("Changing it moves no block, reminder or event")).toBeVisible();
+  await expect(page.getByText("Changing it moves no block, reminder or commitment")).toBeVisible();
   await expect(page.getByText("Changing them moves no block")).toBeVisible();
 });
 
@@ -162,7 +175,10 @@ test("what was changed is kept when saving fails, or while it is saving", async 
   held.resolve(undefined);
   await expect(messages(page)).toContainText("Planning settings saved");
   await expect(page.getByLabel("Longest block")).toHaveValue("75");
+  // Only what is still unsaved is sent.
+  const sent = page.waitForRequest((each) => each.method() === "PATCH");
   await savePlanning(page).click();
+  expect((await sent).postDataJSON()).toEqual({ max_block_minutes: 75 });
   await expect
     .poll(async (): Promise<unknown> => (await request.get("/settings")).json())
     .toMatchObject({ break_minutes: 15, max_block_minutes: 75 });
@@ -179,6 +195,8 @@ for (const { name, address, saved } of [
     await box.click();
     await expect(page.getByText("The assistant can't be reached.")).toBeVisible();
     await expect(box).toBeChecked({ checked: before });
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
 
     await page.unroute(`**${address}{,/*}`);
     await box.click();
@@ -189,3 +207,15 @@ for (const { name, address, saved } of [
     await expect(box).toBeChecked({ checked: !before });
   });
 }
+
+test("a switch shows what was saved when only the answer is lost", async ({ page }) => {
+  await page.route("**/settings/journal", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  const box = page.getByRole("checkbox", { name: "Always ask first" });
+  await box.click();
+  await expect(page.getByText("The assistant can't be reached.")).toBeVisible();
+  await expect(box).toBeChecked();
+});

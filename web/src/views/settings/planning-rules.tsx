@@ -12,6 +12,8 @@ import { useChangeSettings } from "./use-change-settings.ts";
 type Settings = Schemas["SettingsOut"];
 type Hours = Schemas["HoursIn"];
 
+type Weekday = Schemas["Weekday"];
+
 const WEEKDAYS = [
   "monday",
   "tuesday",
@@ -20,8 +22,7 @@ const WEEKDAYS = [
   "friday",
   "saturday",
   "sunday",
-] as const;
-type Weekday = (typeof WEEKDAYS)[number];
+] as const satisfies Weekday[];
 
 const LENGTHS = [
   {
@@ -43,20 +44,16 @@ const FIELDS = [
   ...WEEKDAYS.map((weekday) => `planning_hours.${weekday}` as const),
 ];
 
-/** What the owner changed and hasn't saved. Only this is sent, so nothing else is overwritten. */
-interface Edits {
-  hours: Partial<Record<Weekday, Hours | null>>;
-  lengths: Partial<Record<(typeof LENGTHS)[number]["field"], string>>;
-}
+type Length = (typeof LENGTHS)[number]["field"];
 
-const NONE: Edits = { hours: {}, lengths: {} };
+/** What the owner changed and hasn't saved. Only this is sent, so nothing else is overwritten. */
+type Edits = Partial<Record<Weekday, Hours | null> & Record<Length, string>>;
 
 export function PlanningRules({ current }: { current: Settings }) {
-  const [edits, setEdits] = useState(NONE);
+  const [edits, setEdits] = useState<Edits>({});
   const say = useSay();
   const changing = useChangeSettings(changeFrom, (sent) => {
-    // What was changed while it was saving is still to be saved.
-    setEdits((now) => (now === sent ? NONE : now));
+    setEdits((now) => changedSince(sent, now));
     say("Planning settings saved");
   });
   const { reasons, rest } = reasonsByField(changing.failure, FIELDS);
@@ -71,7 +68,7 @@ export function PlanningRules({ current }: { current: Settings }) {
         action="Save planning"
         saving={{ busy: changing.busy, failure: rest }}
         onSubmit={() => {
-          if (edits === NONE) say("Nothing has changed");
+          if (Object.keys(edits).length === 0) say("Nothing has changed");
           else changing.save(edits);
         }}
       >
@@ -83,7 +80,7 @@ export function PlanningRules({ current }: { current: Settings }) {
               hours={hoursOn(weekday)}
               whenTurnedOn={current.planning_hours[weekday] ?? usualHours()}
               onChange={(hours) => {
-                setEdits({ ...edits, hours: { ...edits.hours, [weekday]: hours } });
+                setEdits({ ...edits, [weekday]: hours });
               }}
               problem={reasons[`planning_hours.${weekday}`]}
             />
@@ -94,9 +91,9 @@ export function PlanningRules({ current }: { current: Settings }) {
             key={field}
             type="number"
             label={label}
-            value={edits.lengths[field] ?? current[field].toString()}
+            value={edits[field] ?? current[field].toString()}
             onChange={(text) => {
-              setEdits({ ...edits, lengths: { ...edits.lengths, [field]: text } });
+              setEdits({ ...edits, [field]: text });
             }}
             problem={reasons[field]}
             required
@@ -107,7 +104,7 @@ export function PlanningRules({ current }: { current: Settings }) {
   );
 
   function hoursOn(weekday: Weekday): Hours | null {
-    const edited = edits.hours[weekday];
+    const edited = edits[weekday];
     return edited === undefined ? (current.planning_hours[weekday] ?? null) : edited;
   }
 
@@ -164,11 +161,22 @@ function PlanningHours({ name, hours, whenTurnedOn, onChange, problem }: Plannin
   );
 }
 
-function changeFrom({ hours, lengths }: Edits): Schemas["SettingsEditIn"] {
+function changeFrom(edits: Edits): Schemas["SettingsEditIn"] {
+  const { break_minutes, min_block_minutes, max_block_minutes, ...planning_hours } = edits;
   return {
-    ...(Object.keys(hours).length > 0 && { planning_hours: hours }),
-    ...Object.fromEntries(Object.entries(lengths).map(([field, text]) => [field, Number(text)])),
+    ...(Object.keys(planning_hours).length > 0 && { planning_hours }),
+    ...(break_minutes !== undefined && { break_minutes: Number(break_minutes) }),
+    ...(min_block_minutes !== undefined && { min_block_minutes: Number(min_block_minutes) }),
+    ...(max_block_minutes !== undefined && { max_block_minutes: Number(max_block_minutes) }),
   };
+}
+
+/** What was changed again while `sent` was being saved. */
+function changedSince(sent: Edits, now: Edits): Edits {
+  const before = new Map(Object.entries(sent));
+  return Object.fromEntries(
+    Object.entries(now).filter(([field, value]) => before.get(field) !== value),
+  );
 }
 
 /** The API gives "09:00:00"; a time field takes "09:00". */
