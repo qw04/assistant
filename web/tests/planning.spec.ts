@@ -67,6 +67,9 @@ const button = (page: Page | Locator, name: string) =>
 const timed = (page: Page) => page.getByRole("list", { name: "With a time" }).getByRole("listitem");
 const waiting = (page: Page) =>
   page.getByRole("list", { name: "Waiting for a time" }).getByRole("listitem");
+/** Follows the link: loading the page again would lose what the test ran, for the coverage. */
+const backToDay = (page: Page) =>
+  page.getByRole("link", { name: "Back to Sat 9 Jan 2027" }).click();
 const said = (page: Page) => page.getByRole("status", { name: "Messages" });
 const alert = (page: Page) => page.getByRole("alert").filter({ hasText: /./ });
 
@@ -76,14 +79,16 @@ async function open(page: Page, title: string) {
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(title);
 }
 
-/** Starts to drag by the grip: with a finger on an iPhone, and with the mouse on a laptop. */
+/** Starts to drag by the grip: with a finger on an iPhone, except in Safari's engine, or the mouse. */
 async function pickUp(page: Page, what: Locator, isMobile: boolean) {
   const grip = what.locator("[data-grip]");
   await grip.scrollIntoViewIfNeeded();
   const box = await grip.boundingBox();
   if (!box) throw new Error("there is nothing to drag it by");
   const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const touch = isMobile ? await page.context().newCDPSession(page) : undefined;
+  // Playwright can only press, not drag, with a finger. Chromium's own tools can.
+  const hasFinger = isMobile && page.context().browser()?.browserType().name() === "chromium";
+  const touch = hasFinger ? await page.context().newCDPSession(page) : undefined;
   const point = (type: "touchStart" | "touchMove" | "touchEnd", points: object[]) =>
     touch?.send("Input.dispatchTouchEvent", { type, touchPoints: points as never });
   const moveTo = async (x: number, y: number) => {
@@ -120,9 +125,13 @@ async function pointAt(page: Page, clock: string) {
 
 test("a waiting task is put into a day without dragging", async ({ page, request }) => {
   await addTask(request, "Essay", 45);
-  await addTask(request, "Thesis", 300);
+  const thesis = await addTask(request, "Thesis", 300);
+  await send(request, "PATCH", `/tasks/${thesis}`, { deadline: at("17:00") });
   await page.goto(DAY_PAGE);
   await expect(waiting(page)).toHaveCount(2);
+  await expect(waiting(page).last()).toContainText(
+    "300 minutes to plan, due Sat 9 Jan 2027, 17:00",
+  );
   await expect(waiting(page).first()).toContainText("45 minutes to plan");
   await expectFits(page);
 
@@ -258,7 +267,7 @@ test("blocks that no longer fit are taken out together", async ({ page, request 
   await expect(alert(page)).toHaveText(
     '“Essay” at 10:30 must not overlap "Trip on 2027-99-99", 09:00 to 12:00.',
   );
-  await page.goto(DAY_PAGE);
+  await backToDay(page);
   await expect(page.getByText("are refused too: “Scales”, “Essay”.")).toBeVisible();
   await expectFits(page);
   await button(page, "Take them out").click();
@@ -287,13 +296,13 @@ test("trying again after a lost answer plans a task once", async ({ page, reques
 test("a block is pinned and unpinned", async ({ page, request }) => {
   await addBlock(request, "Scales", "09:00", "10:00");
   await open(page, "Scales");
-  await button(page, "Pin").click();
+  await button(page, "Pin").press("Enter");
   await expect(page.getByText("Pinned, so a new plan for the day has to keep it")).toBeVisible();
   await expect(button(page, "Move")).toBeHidden(); // until it is unpinned
   await expect(button(page, "Unpin")).toBeFocused();
   await expectFits(page);
 
-  await page.goto(DAY_PAGE);
+  await backToDay(page);
   await expect(timed(page)).toContainText("Pinned");
   await expect(timed(page).locator("[data-grip]")).toHaveCount(0);
   await expectFits(page);
@@ -411,7 +420,8 @@ test("the page scrolls while something is dragged to its edge", async ({
   isMobile,
 }) => {
   await addBlock(request, "Scales", "09:00", "10:00");
-  await page.goto(DAY_PAGE);
+  await page.goto("/app/calendar/month/2027-01");
+  await page.getByRole("link", { name: "Sat 9 Jan 2027" }).click();
   const drag = await pickUp(page, timed(page), isMobile);
   const bar = await page.getByText("Drop here to take it out of the day").boundingBox();
   const scrolled = () => page.evaluate(() => window.scrollY);
@@ -421,7 +431,8 @@ test("the page scrolls while something is dragged to its edge", async ({
   const lower = await scrolled();
   await drag.moveTo(drag.from.x, 10);
   await expect.poll(scrolled).toBeLessThan(lower);
-  await page.goto("/app/tasks"); // leaving the page ends it
+  await page.goBack(); // leaving the page ends it
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("January 2027");
   await drag.letGo();
   expect((await planNow(request)).version).toBe(1);
 });
@@ -540,7 +551,7 @@ test("a started block is checked in, and the answer corrected", async ({ page, r
   await expectFits(page);
 
   // The day has a new version since, which the next change builds on.
-  await page.goto(DAY_PAGE);
+  await backToDay(page);
   await expect(timed(page).locator("[data-grip]")).toHaveCount(1); // only what hasn't started
   await page.getByRole("link", { name: "Essay" }).click();
   await page.getByLabel("Starts at").fill("12:00");
