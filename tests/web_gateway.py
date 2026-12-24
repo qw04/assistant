@@ -2,8 +2,10 @@
 
 python -m tests.web_gateway   # Playwright starts it; see web/playwright.config.ts
 
-It serves the app built for tests, and adds three addresses the real gateway doesn't have:
+It serves the app built for tests, and adds four addresses the real gateway doesn't have:
 POST /test/empty takes everything out of the database, so each test starts with nothing.
+POST /test/work has the planner and the scheduler do once what they otherwise do every few
+seconds: give blocks their reminders, and fire the reminders that are due.
 POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
 POST /test/cut-short/<action id> saves the answer "confirm" or "undo" and stops there, as a
 crash would before the task or reminder is made or removed.
@@ -22,12 +24,17 @@ from fastapi import Body
 from pydantic import AwareDatetime, SecretStr
 from sqlalchemy import make_url, text
 
-from assistant_database.engine import make_engine
+from assistant_database.engine import make_engine, make_sessions
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
+from assistant_events import ReminderDue
 from assistant_journal.actions import ActionStore
+from assistant_planner.store import PlannerStore
+from assistant_reminders.store import ReminderStore
 from gateway.app import create_app
 from gateway.auth import Owner
 from gateway.settings import Settings
+from planner.loop import ReminderSync
+from scheduler.loop import Scheduler
 from tests.libraries import LIBRARIES
 
 
@@ -47,6 +54,10 @@ async def use_own_database() -> None:
     )
 
 
+async def _tell_nobody(event: ReminderDue) -> None:
+    """Nothing in the tests listens for what fires."""
+
+
 async def main() -> None:
     await use_own_database()
     with TemporaryDirectory() as images:
@@ -58,15 +69,25 @@ async def main() -> None:
         )
         async with migrated_engine(LIBRARIES) as engine:
             set_to: datetime | None = None
-            app = create_app(
-                settings, engine=engine, planner_clock=lambda: set_to or datetime.now(UTC)
-            )
+
+            def clock() -> datetime:
+                return set_to or datetime.now(UTC)
+
+            app = create_app(settings, engine=engine, planner_clock=clock)
 
             @app.post("/test/empty", status_code=204)
             async def empty() -> None:
                 nonlocal set_to
                 set_to = None
                 await truncate(engine, *LIBRARIES.values())
+
+            sessions = make_sessions(engine)
+            reminders = ReminderStore(sessions)
+
+            @app.post("/test/work", status_code=204)
+            async def work(owner: Owner) -> None:
+                await ReminderSync(PlannerStore(sessions), reminders, owner, clock).tick()
+                await Scheduler(reminders, _tell_nobody, clock).tick()
 
             @app.post("/test/clock", status_code=204)
             async def set_clock(now: Annotated[AwareDatetime, Body(embed=True)]) -> None:

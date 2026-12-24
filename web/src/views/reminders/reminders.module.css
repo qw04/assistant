@@ -1,0 +1,92 @@
+.add {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  padding: 0 var(--gap);
+  border-radius: var(--round);
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+  text-decoration: none;
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-l);
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+}
+
+.section > [tabindex]:focus {
+  outline: none;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li {
+  padding: 0.75rem var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--surface);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--gap);
+}
+
+.title {
+  font-weight: 600;
+  color: inherit;
+}
+
+.failure {
+  grid-column: 1 / -1;
+}
+
+.quiet {
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}
+
+.notes {
+  white-space: pre-wrap;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}
+
+.summary {
+  min-height: var(--control);
+  padding: 0.5rem 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Only for screen readers, which otherwise hear the same name on every row's button. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
