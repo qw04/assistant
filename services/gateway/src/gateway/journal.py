@@ -91,7 +91,9 @@ async def check_entry(journal: JournalStore, owner: str, entry_id: UUID, is_new:
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"description": "Repeat of an earlier create with the same id"}},
+    responses={
+        200: {"model": EntryOut, "description": "Repeat of an earlier create with the same id"}
+    },
 )
 async def create_entry(
     body: EntryIn,

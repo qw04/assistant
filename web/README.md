@@ -20,7 +20,7 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | For                          | Use                                                                                                                                             |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Calling the API              | `answer(api.GET("/reminders"))` from `shared/api/client.ts`, with its types in `Schemas`                                                        |
-| Loading                      | `useQuery`, shown with `Loaded`: loading, failing, trying again                                                                                 |
+| Loading                      | `useQuery` or `useInfiniteQuery`, shown with `Loaded`: loading, failing, trying again                                                           |
 | Saving                       | `useSave`, which gives an id to send so that trying again makes no second one                                                                   |
 | Forms                        | `Form` with the fields in `shared/fields.tsx`; what was typed stays if saving fails                                                             |
 | Dates and times              | `When` to show one, `shownDay` for a whole day, `DateTimeField` and `useInstantOf` to take one. Always on the owner's clock, never the device's |
