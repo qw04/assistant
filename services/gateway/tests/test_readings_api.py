@@ -304,8 +304,7 @@ async def test_an_undo_cut_short_is_finished_by_undoing_again(
     with monkeypatch.context() as patch:
         patch.setattr(PlannerStore, "delete_task", crash)
         patch.setattr(ReminderStore, "cancel", crash)
-        with pytest.raises(RuntimeError, match="crashed"):
-            await answer(client, action, "undo")
+        assert (await answer(client, action, "undo")).status_code == 500
     await client.delete(f"/entries/{entry_id}")
     [unfinished] = await fetch(client, "/actions")
     assert (unfinished["id"], unfinished["status"]) == (action["id"], "undoing")
@@ -568,8 +567,7 @@ async def test_a_reading_cut_short_is_finished_by_sending_it_again(
     body = reading(found | NOW, new_categories=["Lessons"])
     with monkeypatch.context() as patch:
         patch.setattr("assistant_journal.actions.ActionStore.finish", crash)
-        with pytest.raises(RuntimeError, match="crashed"):
-            await submit(client, entry_id, body)
+        assert (await submit(client, entry_id, body)).status_code == 500
     [unfinished] = await fetch(client, "/actions")
     assert unfinished["status"] == "confirming"
     # The category was added by hand meanwhile, which is no reason to refuse a repeat.
@@ -589,8 +587,7 @@ async def test_one_cut_short_while_it_was_added_can_be_undone(
     with monkeypatch.context() as patch:
         patch.setattr(PlannerStore, "add_task", crash)
         patch.setattr(ReminderStore, "make", crash)
-        with pytest.raises(RuntimeError, match="crashed"):
-            await submit(client, entry_id, reading(found | NOW))
+        assert (await submit(client, entry_id, reading(found | NOW))).status_code == 500
     [unfinished] = await fetch(client, "/actions")
     assert (await answer(client, unfinished, "undo")).json()["status"] == "dismissed"
     assert await made(client) == []

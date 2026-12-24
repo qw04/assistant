@@ -2,10 +2,12 @@
 
 A new address fails the first test until it is added to `requests`, or to `OPEN` if
 someone without a sign-in is meant to use it. The other tests then cover it.
+Fields, parameters and header names need no adding: the odd values go to all that the
+API's own description names.
 """
 
 import json
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Iterator
 from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
@@ -20,6 +22,7 @@ from starlette.routing import BaseRoute, Route
 from assistant_accounts.testing import ADA, BOB, signed_in
 from gateway.app import create_app
 from gateway.settings import Settings
+from gateway.slowing import SignInLimit
 
 type Json = dict[str, Any]
 
@@ -418,3 +421,157 @@ async def test_an_id_that_another_account_used_says_only_that_it_is_taken(
     assert refused.status_code == 409
     assert "was already used for a different" in refused.json()["detail"]
     assert SECRET not in json.dumps(refused.json())
+
+
+ODD_WORDS = "Odd words"
+ODD: list[Any] = [
+    f"{ODD_WORDS} \x00",
+    f"{ODD_WORDS} \ud83d",  # half an emoji
+    f"{ODD_WORDS} " * 3000,
+    "\u0958" * 50,  # each becomes two characters when it is composed
+    "",
+    "9999-12-31",
+    "0001-01-01",
+    "9999-12-31T23:59:59.999999-14:00",
+    "0001-01-01T00:00:00+14:00",
+    2**31,
+    2**63,
+    -(2**63) - 1,
+    float("nan"),
+    float("inf"),
+    None,
+    [[ODD_WORDS]],
+    {ODD_WORDS: ODD_WORDS},
+]
+DEEP = "[" * 2000 + "]" * 2000
+
+
+class Description:
+    """The API's own description, read for what can be sent to an address."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self._all: Json = app.openapi()
+        self.addresses = {
+            f"{method.upper()} {path}": operation
+            for path, operations in self._all["paths"].items()
+            for method, operation in operations.items()
+        }
+
+    def parameters(self, address: str, kind: str) -> list[str]:
+        listed = self.addresses[address].get("parameters", [])
+        return [each["name"] for each in listed if each["in"] == kind]
+
+    def odd_bodies(self, address: str, usual: Any) -> Iterator[Any]:
+        """The usual body, each with one odd value in one place, and odd values alone."""
+        content = self.addresses[address].get("requestBody", {}).get("content", {})
+        if "application/json" in content:
+            yield from ODD
+            yield from self._odd(content["application/json"]["schema"], usual)
+
+    def _odd(self, schema: Json, usual: Any) -> Iterator[Any]:
+        if "$ref" in schema:
+            schema = self._all["components"]["schemas"][schema["$ref"].rpartition("/")[2]]
+        for option in [*schema.get("anyOf", []), *schema.get("oneOf", [])]:
+            yield from self._odd(option, usual)
+        if "items" in schema:
+            first = usual[0] if isinstance(usual, list) and usual else {}
+            yield from ([odd] for odd in [*ODD, *self._odd(schema["items"], first)])
+        fields: Json = schema.get("properties", {})
+        others = schema.get("additionalProperties")
+        if isinstance(others, dict):
+            names = schema.get("propertyNames", {}).get("enum", ["level"])
+            fields = dict.fromkeys(names, others)
+        if not fields:
+            return
+        known = {name: value for name, value in (usual or {}).items() if name in fields}
+        known |= {name: each["const"] for name, each in fields.items() if "const" in each}
+        for name, field in fields.items():
+            for odd in [*ODD, *self._odd(field, known.get(name))]:
+                yield known | {name: odd}
+        yield known | {ODD_WORDS: 1}
+
+
+def odd_requests(description: Description, address: str, ids: Json) -> Iterator[Json]:
+    """Usual requests to one address, each with one odd value in one place."""
+    method, path = address.split(" ")
+    usual = {"method": method, "url": path.format(**ids), **requests(ids).get(address, {})}
+    as_json = {"Content-Type": "application/json"}
+    for body in description.odd_bodies(address, usual.get("json")):
+        content = json.dumps(body)  # not httpx's own, which refuses some of these
+        yield {**usual, "json": None, "content": content, "headers": as_json}
+    if "json" in usual:
+        yield {**usual, "json": None, "content": DEEP, "headers": as_json}
+    for odd in ODD:
+        text = str(odd).encode("utf-8", "surrogatepass")[:8000]
+        for name in description.parameters(address, "path"):
+            yield {**usual, "url": path.format(**ids | {name: quote(text) or "%20"})}
+        for name in description.parameters(address, "query"):
+            params = {**usual.get("params", {}), name: "ODD"}
+            url = httpx.URL(usual["url"], params=params)
+            yield {**usual, "params": None, "url": str(url).replace("ODD", quote(text))}
+        for name in description.parameters(address, "header"):
+            yield {**usual, "headers": {name: text}}
+
+
+async def test_odd_values_are_refused_without_repeating_them(
+    ada: httpx.AsyncClient, shared_app: FastAPI
+) -> None:
+    """And never with a 500."""
+    description = Description(shared_app)
+    assert description.addresses.keys() == addresses(shared_app.routes) - {"GET /openapi.json"}
+    ids = await save_one_of_everything(ada)
+    failed = set()
+    refused = 0
+    for address in [*(OPEN & description.addresses.keys()), *requests(ids)]:
+        for odd in odd_requests(description, address, ids):
+            shared_app.state.sign_in_limit = SignInLimit()
+            response = await ada.request(**odd)
+            if response.status_code >= 500:
+                failed.add(f"{address}: {str(odd)[:300]}")
+            if response.is_client_error:
+                refused += response.status_code == 422
+                assert ODD_WORDS not in response.text, f"{address}: {response.text[:300]}"
+                assert len(response.content) < 10_000, address
+    assert not failed, "\n".join(sorted(failed))
+    assert refused > 1000
+
+
+async def test_a_request_that_is_too_big_is_refused_signed_in_or_not(
+    ada: httpx.AsyncClient, shared_app: FastAPI
+) -> None:
+    megabyte = 1024**2
+    limits = {
+        "POST /entries/{entry_id}/images": 20 * megabyte,
+        "POST /calendars/file": 10_000_000,
+        "PUT /calendars/{calendar_id}/file": 10_000_000,
+    }
+    sent = 0
+
+    async def body_of(size: int) -> AsyncIterator[bytes]:
+        nonlocal sent
+        for _ in range(size // 65_536 + 1):
+            sent += 65_536
+            yield b" " * 65_536
+
+    async with browser_with(shared_app, "nobody") as anon:
+        for address, usual in requests(NOTHING).items():
+            method, path = address.split(" ")
+            path, limit = path.format(**NOTHING), limits.get(address, megabyte)
+            for browser in (ada, anon):
+                too_big = {"Content-Length": str(limit + 1)}
+                refused = await browser.request(method, path, headers=too_big)
+                assert refused.status_code == 413, address
+                assert "too big" in refused.text or " MB" in refused.text
+                assert refused.headers["X-Request-ID"]
+            allowed = await anon.request(method, path, headers={"Content-Length": str(limit)})
+            assert allowed.status_code != 413, address
+            for odd_id in ("images", "file"):  # which end the addresses with larger limits
+                odd = address.partition(" ")[2].format(**dict.fromkeys(NOTHING, odd_id))
+                if address not in limits:
+                    too_big = {"Content-Length": str(megabyte + 1)}
+                    refused = await anon.request(method, odd, headers=too_big)
+                    assert refused.status_code == 413, address
+            if "json" in usual:  # one that doesn't say how big it is
+                sent = 0
+                refused = await anon.request(method, path, content=body_of(5 * megabyte))
+                assert (refused.status_code, sent) == (413, megabyte + 65_536), address

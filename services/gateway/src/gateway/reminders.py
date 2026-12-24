@@ -16,7 +16,7 @@ from assistant_reminders.store import (
 )
 from gateway.auth import Owner
 from gateway.journal import Journal, check_entry
-from gateway.schemas import HistoryRecordOut, ReminderIn, ReminderOut, SnoozeIn
+from gateway.schemas import HistoryRecordOut, ReminderIn, ReminderOut, SnoozeIn, Storable
 
 router = APIRouter(prefix="/reminders", tags=["reminders"])
 
@@ -40,7 +40,7 @@ async def create_reminder(
     store: Store,
     journal: Journal,
     response: Response,
-    idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+    idempotency_key: Annotated[Storable | None, Header(max_length=200)] = None,
 ) -> ReminderOut:
     if body.entry_id is not None:
         # A retry must work even if the entry was deleted after the first try.

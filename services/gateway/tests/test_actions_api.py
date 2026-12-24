@@ -204,8 +204,7 @@ async def test_a_retry_after_a_crash_makes_exactly_one(
             patch.setattr(ReminderStore, "make", crash)
         else:
             patch.setattr("assistant_journal.actions.ActionStore.finish", crash)
-        with pytest.raises(RuntimeError, match="crashed"):
-            await confirm(client, action, changed)
+        assert (await confirm(client, action, changed)).status_code == 500
     assert await made(client) == ([] if before_making else ["As I changed it"])
 
     # It still shows, can't be answered differently, and outlives its entry.
@@ -231,8 +230,7 @@ async def test_a_retry_leaves_what_was_done_to_it_since(
     action = await suggest(client, entry_id, suggested)
     with monkeypatch.context() as patch:
         patch.setattr("assistant_journal.actions.ActionStore.finish", crash)
-        with pytest.raises(RuntimeError, match="crashed"):
-            await confirm(client, action)
+        assert (await confirm(client, action)).status_code == 500
     if suggested is PRACTISE:
         [task] = await listed(client, "/tasks")
         await client.patch(f"/tasks/{task['id']}", json={"title": "Edited"})

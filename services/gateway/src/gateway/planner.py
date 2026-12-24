@@ -29,6 +29,7 @@ from gateway.add_ons import starting_importance
 from gateway.auth import Owner
 from gateway.commitments import Commitments
 from gateway.journal import AddOns, Journal, entry_for
+from gateway.refusals import refused
 from gateway.reminders import Store as Reminders
 from gateway.schemas import (
     BlockOut,
@@ -43,7 +44,7 @@ from gateway.schemas import (
     TaskIn,
     TaskOut,
 )
-from gateway.slots import ask, refused
+from gateway.slots import ask
 
 router = APIRouter(tags=["planner"])
 
@@ -72,7 +73,7 @@ _DROPPED: dict[int | str, dict[str, Any]] = {
 }
 _REFUSALS: dict[int | str, dict[str, Any]] = {
     409: {"description": "The day was planned again since base_version; read it and retry"},
-    422: {"description": "The plan breaks a rule. Every problem is listed; nothing is saved"},
+    422: {"description": "The plan breaks a rule. Up to 20 problems are listed; nothing is saved"},
 }
 
 

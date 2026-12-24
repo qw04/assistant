@@ -233,7 +233,7 @@ async def test_an_edit_onto_a_block_marks_the_day_and_one_off_it_clears_that(
         ({}, "Value error, send at least one field to change"),
         ({"title": None}, "Value error, title can't be null"),
         ({"starts_at": None}, "Value error, starts_at can't be null"),
-        ({"title": ""}, "Value should have at least 1 item after validation, not 0"),
+        ({"title": ""}, "String should have at least 1 character"),
         ({"timezone": "Asia/Kolkata"}, "Extra inputs are not permitted"),
     ],
 )

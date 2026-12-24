@@ -186,7 +186,9 @@ async def main() -> None:
                 actions: ActionStore = app.state.actions
                 await (actions.confirm if step == "confirm" else actions.undo)(owner, action_id)
 
-            await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
+            await uvicorn.Server(
+                uvicorn.Config(app, port=port, http="h11", access_log=False)
+            ).serve()
 
 
 if __name__ == "__main__":

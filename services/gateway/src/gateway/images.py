@@ -14,12 +14,12 @@ from assistant_journal.image_store import (
     TooManyImagesError,
     UnsupportedImageError,
 )
-from assistant_journal.images import MAX_IMAGE_BYTES, MAX_IMAGES_PER_ENTRY
+from assistant_journal.images import MAX_IMAGES_PER_ENTRY
 from assistant_journal.models import ImageFormat
 from gateway.auth import Owner
 from gateway.journal import entry_errors
 from gateway.schemas import ImageOut
-from gateway.uploads import file_body, read_upload
+from gateway.uploads import file_body
 
 log = structlog.get_logger()
 
@@ -34,7 +34,6 @@ def _images(request: Request) -> ImageStore:
 Images = Annotated[ImageStore, Depends(_images)]
 _MEDIA_TYPES = [image_format.media_type for image_format in ImageFormat]
 _UNSUPPORTED = "the file is not a JPEG, PNG, WebP or HEIC image"
-_TOO_BIG = f"the image is over {MAX_IMAGE_BYTES // 1024**2} MB"
 _UPLOAD_ANSWERS: dict[int | str, dict[str, Any]] = {
     200: {
         "model": ImageOut,
@@ -71,7 +70,7 @@ async def add_image(
     Send your own `id` to make retries safe. The format is told from the content,
     whatever the request says it is.
     """
-    content = await read_upload(request, MAX_IMAGE_BYTES, _TOO_BIG)
+    content = await request.body()
     try:
         with entry_errors():
             image, created = await images.add(

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from assistant_ical.fetching import MAX_CALENDAR_BYTES, CalendarLinkError
+from assistant_ical.fetching import CalendarLinkError
 from assistant_ical.reading import UnreadableCalendar
 from assistant_planner.calendars import (
     CalendarFile,
@@ -19,7 +19,7 @@ from assistant_planner.calendars import (
 )
 from gateway.auth import Owner
 from gateway.schemas import CalendarLinkIn, CalendarName, CalendarOut
-from gateway.uploads import file_body, read_upload
+from gateway.uploads import file_body
 
 router = APIRouter(prefix="/calendars", tags=["calendars"])
 
@@ -27,10 +27,6 @@ router = APIRouter(prefix="/calendars", tags=["calendars"])
 def _calendars(request: Request) -> CalendarStore:
     store: CalendarStore = request.app.state.calendars
     return store
-
-
-async def _uploaded(request: Request) -> bytes:
-    return await read_upload(request, MAX_CALENDAR_BYTES, "the calendar is too big to import")
 
 
 Calendars = Annotated[CalendarStore, Depends(_calendars)]
@@ -83,7 +79,7 @@ async def import_file(
     Sending the same file again adds nothing. For a newer export of the same
     calendar, use `PUT /calendars/{calendar_id}/file`.
     """
-    new = NewCalendar(id or uuid4(), name, CalendarFile(await _uploaded(request)))
+    new = NewCalendar(id or uuid4(), name, CalendarFile(await request.body()))
     return await _import(new, owner, calendars, request, response)
 
 
@@ -98,7 +94,7 @@ async def replace_file(
     calendar_id: UUID, owner: Owner, calendars: Calendars, request: Request
 ) -> CalendarOut:
     """Replace an imported file with a newer one. Its events are added, changed and removed."""
-    content = await _uploaded(request)
+    content = await request.body()
     try:
         with _refusing_unreadable("body"):
             return CalendarOut.of(
