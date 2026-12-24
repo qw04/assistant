@@ -114,6 +114,13 @@ function Others() {
           { value: "high", name: "High" },
         ]}
       />
+      <TextField
+        type="number"
+        label="Refused by the API"
+        value="-1"
+        onChange={() => undefined}
+        problem="It must be more than 0."
+      />
       <Checkbox
         label="Always ask first"
         hint="Nothing is added without your answer."

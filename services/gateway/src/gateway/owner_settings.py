@@ -61,10 +61,11 @@ async def change_settings(
             rules=body.rules(),
             now=clock(),
         )
-    except InvalidRulesError as exc:
+    except InvalidRulesError as exc:  # planning hours were checked before, so it's the lengths
+        field = "max_block_minutes" if body.min_block_minutes is None else "min_block_minutes"
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            [{"type": "settings", "loc": ["body"], "msg": str(exc)}],
+            [{"type": "settings", "loc": ["body", field], "msg": str(exc)}],
         ) from None
     return SettingsOut.of(changed)
 
