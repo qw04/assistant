@@ -59,6 +59,15 @@ async function pick(field: Locator, picked: string): Promise<void> {
   }, picked);
 }
 
+/** Where the selection in a field is, counted in characters. */
+function selectionIn(field: Locator) {
+  return field.evaluate((element: HTMLTextAreaElement) => ({
+    from: element.selectionStart,
+    to: element.selectionEnd,
+    focused: element === document.activeElement,
+  }));
+}
+
 test.beforeEach(async ({ request }) => {
   await request.patch("/settings", { data: { timezone: "Asia/Kolkata" } });
 });
@@ -98,13 +107,18 @@ test("words are picked with the keyboard and become a reminder", async ({ page, 
   await expect(button(page, "Add task")).toBeHidden();
   await expectWellMade(page);
 
-  await words(page).focus();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Home");
-  await page.keyboard.press("Shift+End");
-  await expect(page.getByText("Picked: “Pay for the lesson.”")).toBeVisible();
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByText("Picked: “Pay for the lesson.”")).toBeVisible();
+  const field = words(page);
+  await field.focus();
+  await expect.poll(() => selectionIn(field)).toEqual({ from: 0, to: 0, focused: true });
+  await field.press("ArrowDown");
+  await field.press("Home");
+  await expect.poll(() => selectionIn(field)).toEqual({ from: 12, to: 12, focused: true });
+  await field.press("Shift+End");
+  await expect.poll(() => selectionIn(field)).toEqual({ from: 12, to: 31, focused: true });
+  const picked = page.getByRole("status").filter({ hasText: /picked/i });
+  await expect(picked).toHaveText("Picked: “Pay for the lesson.”");
+  await field.press("ArrowLeft");
+  await expect(picked).toHaveText("Picked: “Pay for the lesson.”");
 
   await expect(page.getByLabel("Title")).toHaveValue("Pay for the lesson");
   await page.getByLabel("Title").fill("Pay the teacher");
