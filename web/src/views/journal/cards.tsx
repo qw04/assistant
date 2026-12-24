@@ -22,7 +22,7 @@ export function Days({ entries }: { entries: Entry[] }) {
 }
 
 /** Entries under their priority, highest first. */
-export function Levels({ entries }: { entries: Entry[] }) {
+export function ByPriority({ entries }: { entries: Entry[] }) {
   const byLevel = Map.groupBy(entries, levelOf);
   return [...LEVELS, { value: undefined, name: "No" }].map(({ value, name }) => {
     const ranked = byLevel.get(value);

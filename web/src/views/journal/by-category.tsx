@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { Button } from "../../shared/button.tsx";
 import { Failure } from "../../shared/failure.tsx";
@@ -30,8 +31,20 @@ function Group({ id, name, filters }: { id: string; name: string; filters: Filte
     entriesQuery({ ...filters, category: id }, { pageSize: 10, withoutCategory: id === "" }),
   );
   const { data, error, isPending, refetch, isFetchNextPageError, isFetchingNextPage } = query;
+  const section = useRef<HTMLElement>(null);
+  /** How many entries there were when more were asked for. */
+  const before = useRef<number>(null);
+  const count = data?.pages.flat().length ?? 0;
+
+  // The button goes away with the last of them, so the focus moves on to the first new one.
+  useEffect(() => {
+    if (before.current === null || count <= before.current) return;
+    if (!query.hasNextPage) section.current?.querySelectorAll("a")[before.current]?.focus();
+    before.current = null;
+  }, [count, query.hasNextPage]);
+
   return (
-    <section aria-labelledby={`category-${id}`} className={styles.group}>
+    <section ref={section} aria-labelledby={`category-${id}`} className={styles.group}>
       <h2 id={`category-${id}`}>{name}</h2>
       <Loaded from={{ data, error: isFetchNextPageError ? null : error, isPending, refetch }}>
         {({ pages }) => {
@@ -42,7 +55,13 @@ function Group({ id, name, filters }: { id: string; name: string; filters: Filte
       {query.hasNextPage && (
         <div>
           <Failure of={isFetchNextPageError ? error : null} />
-          <Button busy={isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+          <Button
+            busy={isFetchingNextPage}
+            onClick={() => {
+              before.current = count;
+              void query.fetchNextPage();
+            }}
+          >
             {`More in ${name}`}
           </Button>
         </div>

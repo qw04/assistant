@@ -59,6 +59,7 @@ test("many categories don't widen the page, and the chosen one is in view", asyn
   await expect(chosen).toBeChecked();
   await expect(chosen).toBeInViewport();
   await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
 });
 
 test("entries are grouped by category, newest first in each", async ({ page, request }) => {
@@ -91,11 +92,14 @@ test("entries are grouped by category, newest first in each", async ({ page, req
   await page.route("**/entries?*before=*", (route) => route.abort());
   await group("Piano").getByRole("button", { name: "More in Piano" }).click();
   await expect(group("Piano").getByText(CANT_REACH)).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
   await page.unroute("**/entries?*before=*");
   await group("Piano").getByRole("button", { name: "More in Piano" }).click();
   await expect(group("Piano").getByRole("listitem")).toHaveCount(13);
   await expect(group("Piano").getByRole("listitem").last()).toContainText("Scales 0.");
   await expect(group("Piano").getByRole("button")).toBeHidden();
+  await expect(group("Piano").getByRole("link", { name: "Scales 2." })).toBeFocused();
 
   await picker(page).getByRole("radio", { name: "Travel" }).check();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Travel"]);
@@ -210,6 +214,8 @@ test("an entry is put in several categories, and in a new one", async ({ page, r
   await expectAccessible(page);
 
   await page.getByText("New category").click();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
   await page.getByLabel("Name").fill("Music");
   await page.getByRole("button", { name: "Add category" }).click();
   await expect(choice("Music")).toBeChecked();
@@ -220,4 +226,26 @@ test("an entry is put in several categories, and in a new one", async ({ page, r
   await choice("Travel").click();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
   await expect(choice("Travel")).toBeChecked();
+});
+
+test("a choice that was saved but whose answer was lost isn't undone by the next", async ({
+  page,
+  request,
+}) => {
+  const id = await written(request, "Concert abroad");
+  await category(request, "Piano");
+  await category(request, "Travel");
+  await page.goto(`/app/journal/${id}`);
+  await page.route(`**/entries/${id}/categories`, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await picker(page).getByRole("checkbox", { name: "Piano" }).click();
+  await expect(page.getByText(CANT_REACH)).toBeVisible();
+  await expect(picker(page).getByRole("checkbox", { name: "Piano" })).toBeChecked();
+  await page.unroute(`**/entries/${id}/categories`);
+  await picker(page).getByRole("checkbox", { name: "Travel" }).check();
+  await expect(page.getByText(CANT_REACH)).toBeHidden();
+  await page.getByRole("link", { name: "Back to the journal" }).click();
+  await expect(cards(page)).toHaveText([/Piano, Travel/]);
 });

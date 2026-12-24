@@ -1,14 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { answer, api } from "../../shared/api/client.ts";
 import { Failure } from "../../shared/failure.tsx";
-import { TextField } from "../../shared/fields.tsx";
-import { Form } from "../../shared/form.tsx";
 import { Loaded } from "../../shared/loaded.tsx";
-import { useSay } from "../../shared/messages.tsx";
-import { useSave } from "../../shared/use-save.ts";
-import { addCategory, categoriesQuery } from "./categories.ts";
+import { AddCategory } from "./add-category.tsx";
+import { categoriesQuery } from "./categories.ts";
 import styles from "./entry.module.css";
 import { Pill, Pills } from "./pills.tsx";
 import type { Entry } from "./queries.ts";
@@ -53,38 +49,15 @@ export function Filing({ entry }: { entry: Entry }) {
         }
       </Loaded>
       <Failure of={failure} />
-      <NewCategory
-        onAdded={(id) => {
-          choose([...filed, id]);
-        }}
-      />
+      <details>
+        <summary>New category</summary>
+        <AddCategory
+          label="Name"
+          onAdded={(id) => {
+            choose([...filed, id]);
+          }}
+        />
+      </details>
     </section>
-  );
-}
-
-function NewCategory({ onAdded }: { onAdded: (id: string) => void }) {
-  const [name, setName] = useState("");
-  const say = useSay();
-  const adding = useSave(
-    (wanted: string, id) => addCategory(id, wanted),
-    (added) => {
-      setName("");
-      say(`Added the category ${added.name}`);
-      onAdded(added.id);
-    },
-  );
-  return (
-    <details>
-      <summary>New category</summary>
-      <Form
-        action="Add category"
-        saving={adding}
-        onSubmit={() => {
-          adding.save(name);
-        }}
-      >
-        <TextField label="Name" value={name} onChange={setName} required />
-      </Form>
-    </details>
   );
 }

@@ -10,8 +10,9 @@ import { Loaded } from "../../shared/loaded.tsx";
 import { useSay } from "../../shared/messages.tsx";
 import { Page } from "../../shared/page.tsx";
 import { useSave } from "../../shared/use-save.ts";
+import { AddCategory } from "./add-category.tsx";
 import { BackLink } from "./back-link.tsx";
-import { addCategory, type Category, categoriesQuery } from "./categories.ts";
+import { type Category, categoriesQuery } from "./categories.ts";
 import styles from "./categories-page.module.css";
 import look from "./look.module.css";
 import { entriesKey } from "./queries.ts";
@@ -23,7 +24,7 @@ export function CategoriesPage() {
   return (
     <Page title="Categories">
       <BackLink />
-      <Add />
+      <AddCategory label="New category" />
       <h2 ref={list} tabIndex={-1}>
         Your categories
       </h2>
@@ -56,8 +57,7 @@ function entriesIn({ entry_count: count }: Category): string {
   return count === 1 ? "1 entry" : `${count.toString()} entries`;
 }
 
-/** Says what was done, and shows it wherever categories are. */
-function useDone() {
+function useSayAndRefresh() {
   const queries = useQueryClient();
   const say = useSay();
   return (done: string) => {
@@ -66,33 +66,10 @@ function useDone() {
   };
 }
 
-function Add() {
-  const [name, setName] = useState("");
-  const done = useDone();
-  const adding = useSave(
-    (wanted: string, id) => addCategory(id, wanted),
-    () => {
-      setName("");
-      done("Category added");
-    },
-  );
-  return (
-    <Form
-      action="Add category"
-      saving={adding}
-      onSubmit={() => {
-        adding.save(name);
-      }}
-    >
-      <TextField label="New category" value={name} onChange={setName} required />
-    </Form>
-  );
-}
-
 function Rename({ category: { id, name } }: { category: Category }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [typed, setTyped] = useState(name);
-  const done = useDone();
+  const done = useSayAndRefresh();
   const renaming = useSave(
     (wanted: string) =>
       answer(
@@ -137,7 +114,7 @@ function Rename({ category: { id, name } }: { category: Category }) {
 }
 
 function Delete({ category: { id, name } }: { category: Category }) {
-  const done = useDone();
+  const done = useSayAndRefresh();
   const deleting = useSave(
     () =>
       answer(api.DELETE("/categories/{category_id}", { params: { path: { category_id: id } } })),

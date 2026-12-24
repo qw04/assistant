@@ -16,7 +16,7 @@
   padding: 0 0.625rem;
   border: 1px solid var(--control-line);
   border-radius: calc(var(--control) / 2);
-  font-size: 0.9375rem; /* so that all four fit beside each other on a phone */
+  font-size: 0.9375rem; /* so that the four statuses fit beside each other on a phone */
   background: var(--surface);
   cursor: pointer;
 }

@@ -9,7 +9,7 @@ import { Loaded } from "../../shared/loaded.tsx";
 import { Page } from "../../shared/page.tsx";
 import styles from "./browse.module.css";
 import { ByCategory } from "./by-category.tsx";
-import { Days, Levels } from "./cards.tsx";
+import { ByPriority, Days } from "./cards.tsx";
 import { categoriesQuery } from "./categories.ts";
 import { CategoryPicker } from "./category-picker.tsx";
 import { type Filters, type Order, PROGRESSES, useFilters } from "./filters.ts";
@@ -28,7 +28,7 @@ export function BrowsePage() {
   const filters: Filters = {
     ...asked,
     category: categories?.some(({ id }) => id === asked.category) === false ? "" : asked.category,
-    order: asked.order === "priority" && priorityIsOn === false ? "newest" : asked.order,
+    order: asked.order === "priority" && !priorityIsOn ? "newest" : asked.order,
   };
   const { progress, from, to, category, order } = filters;
   const onShowAll =
@@ -179,7 +179,7 @@ function Entries({
           return (
             <>
               {filters.order === "priority" ? (
-                <Levels entries={entries} />
+                <ByPriority entries={entries} />
               ) : (
                 <Days entries={entries} />
               )}

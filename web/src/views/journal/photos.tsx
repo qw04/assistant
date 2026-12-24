@@ -42,17 +42,21 @@ export function Photos({ entry: { id, images } }: { entry: Entry }) {
       )}
       {uploads.length > 0 && (
         <ul aria-label="Photos being added" className={styles.uploads}>
-          {uploads.map(({ id: uploadId, file, failure }) => (
-            <li key={uploadId}>
-              <p>{failure === null ? `Adding ${file.name}…` : `${file.name} wasn’t added.`}</p>
+          {uploads.map(({ upload, failure }) => (
+            <li key={upload.id}>
+              <p>
+                {failure === null
+                  ? `Adding ${upload.file.name}…`
+                  : `${upload.file.name} wasn’t added.`}
+              </p>
               <Failure of={failure} />
               {failure !== null && (
                 <div className={styles.buttons}>
-                  {!(failure instanceof ApiFailure && failure.isRefusal) && (
+                  {!isAboutTheFile(failure) && (
                     <Button
                       onClick={() => {
                         keepFocus();
-                        tryAgain({ id: uploadId, file });
+                        tryAgain(upload);
                       }}
                     >
                       Try again
@@ -61,7 +65,7 @@ export function Photos({ entry: { id, images } }: { entry: Entry }) {
                   <Button
                     onClick={() => {
                       keepFocus();
-                      forget({ id: uploadId, file });
+                      forget(upload.id);
                     }}
                   >
                     Leave it out
@@ -88,6 +92,11 @@ export function Photos({ entry: { id, images } }: { entry: Entry }) {
   );
 }
 
+/** The file is too big or isn't a photo, so sending it again can't work. */
+function isAboutTheFile(failure: Error): boolean {
+  return failure instanceof ApiFailure && [413, 415].includes(failure.status);
+}
+
 interface PhotoProps {
   entryId: string;
   image: Entry["images"][number];
@@ -97,6 +106,7 @@ interface PhotoProps {
 function Photo({ entryId, image: { id, media_type }, name }: PhotoProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [cantBeShown, setCantBeShown] = useState(false);
+  const [triedAgain, setTriedAgain] = useState(false);
   const address = `/entries/${entryId}/images/${id}`;
   const buttons = (
     <>
@@ -119,6 +129,7 @@ function Photo({ entryId, image: { id, media_type }, name }: PhotoProps) {
             <Button
               onClick={() => {
                 setCantBeShown(false);
+                setTriedAgain(true);
               }}
             >
               Try again
@@ -135,6 +146,7 @@ function Photo({ entryId, image: { id, media_type }, name }: PhotoProps) {
         type="button"
         className={styles.photo}
         aria-label={`Open ${name}`}
+        autoFocus={triedAgain} // its button to try again had the focus
         onClick={() => dialog.current?.showModal()}
       >
         <img

@@ -7,7 +7,8 @@ export const PROGRESSES = [
   { value: "nothing_to_do", name: "Nothing to do" },
 ] as const;
 
-export type Order = "newest" | "priority" | "category";
+const ORDERS = ["newest", "priority", "category"] as const;
+export type Order = (typeof ORDERS)[number];
 
 /** Which entries to show, and in which order. Together, they let through what each of them would. */
 export interface Filters {
@@ -21,8 +22,6 @@ export interface Filters {
   category: string;
   order: Order;
 }
-
-const ORDERS: Order[] = ["newest", "priority", "category"];
 
 /**
  * The filters are kept in the page's address, so that they are still there after opening an entry

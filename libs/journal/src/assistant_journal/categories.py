@@ -94,7 +94,7 @@ class CategoryStore:
             return by_name(await current_categories(session, user_id))
 
     async def count_entries(self, user_id: str) -> Mapping[UUID, int]:
-        """How many entries each category shows, quick ones included. Empty ones are left out."""
+        """How many entries are in each category that has any, quick ones included."""
         stmt = (
             select(EntryCategoryRow.category_id, func.count())
             .join(EntryRow, EntryRow.id == EntryCategoryRow.entry_id)

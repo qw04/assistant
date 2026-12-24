@@ -105,6 +105,8 @@ test("a file that can't be a photo says why, and can be left out", async ({ page
   await expect(photos(page)).toHaveCount(1);
   await expect(page.getByText("The file is not a JPEG, PNG, WebP or HEIC image.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeHidden();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
   await page.getByRole("button", { name: "Leave it out" }).click();
   await expect(page.getByText("notes.jpg")).toBeHidden();
   await expect(heading(page)).toBeFocused();
@@ -145,5 +147,25 @@ test("a photo that didn't load can be tried again", async ({ page, request }) =>
   await expect(page.getByText("Photo 1 can’t be shown here.")).toBeVisible();
   await page.unroute("**/images/*");
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("button", { name: "Open Photo 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Photo 1" })).toBeFocused();
+});
+
+test("a photo is added anew if the one of an earlier try was removed", async ({
+  page,
+  request,
+}) => {
+  const id = await written(request, "The new piano");
+  await page.goto(`/app/journal/${id}`);
+  await page.route("**/images?*", async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await chooser(page).setInputFiles(await picture(page, "piano.jpg"));
+  await expect(page.getByText(CANT_REACH)).toBeVisible();
+  await page.unroute("**/images?*");
+  const [image] = (await saved(request, id)) as [{ id: string }];
+  await request.delete(`/entries/${id}/images/${image.id}`);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(photos(page)).toHaveCount(1);
+  expect(await saved(request, id)).toHaveLength(1);
 });

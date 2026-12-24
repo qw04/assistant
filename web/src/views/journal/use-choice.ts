@@ -19,6 +19,9 @@ export function useChoice<Choice>(
     mutationFn: send,
     onSuccess: (entry) => {
       queries.setQueryData(entryQuery(id).queryKey, entry);
+    },
+    onSettled: () => {
+      // After a failure too: the answer may have been lost, but the choice saved.
       void queries.invalidateQueries({ queryKey: entriesKey });
     },
   });

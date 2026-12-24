@@ -25,13 +25,13 @@ export function usePhotoUploads(entryId: string) {
   const queries = useQueryClient();
   const say = useSay();
   const mutationKey = ["photos", entryId];
-  const ofThis = (upload: Upload) => ({
+  const ofThis = (id: string) => ({
     mutationKey,
     predicate: ({ state }: { state: { variables: unknown } }) =>
-      (state.variables as Upload | undefined)?.id === upload.id,
+      (state.variables as Upload | undefined)?.id === id,
   });
-  const forget = (upload: Upload) => {
-    for (const found of queries.getMutationCache().findAll(ofThis(upload))) {
+  const forget = (id: string) => {
+    for (const found of queries.getMutationCache().findAll(ofThis(id))) {
       queries.getMutationCache().remove(found);
     }
   };
@@ -40,31 +40,31 @@ export function usePhotoUploads(entryId: string) {
     scope: { id: "photos" }, // one after the other, so that a phone's connection isn't shared
     gcTime: Infinity,
     mutationFn: (upload: Upload) => send(entryId, upload),
-    onSuccess: async (_, upload) => {
+    onSuccess: async (_, { id }) => {
       say("Photo added");
       await queries.invalidateQueries({ queryKey: entriesKey });
-      forget(upload);
+      forget(id);
     },
   });
   const uploads = useMutationState({
     filters: { mutationKey },
     select: (sending) => (sending as Sending).state,
-  }).flatMap(({ variables, error }) => (variables ? [{ ...variables, failure: error }] : []));
+  }).flatMap(({ variables, error }) => (variables ? [{ upload: variables, failure: error }] : []));
   return {
     uploads,
     add: (files: File[]) => {
       for (const file of files) mutate({ id: crypto.randomUUID(), file });
     },
-    tryAgain: ({ id, file }: Upload) => {
-      forget({ id, file });
-      mutate({ id, file });
+    tryAgain: (upload: Upload) => {
+      forget(upload.id);
+      mutate(upload);
     },
     forget,
   };
 }
 
-function send(entryId: string, { id, file }: Upload) {
-  return answer(
+async function send(entryId: string, { id, file }: Upload): Promise<void> {
+  const added = await answer(
     api.POST("/entries/{entry_id}/images", {
       params: { path: { entry_id: entryId }, query: { id } },
       headers: { "Content-Type": "application/octet-stream" }, // the API tells the format itself
@@ -72,4 +72,6 @@ function send(entryId: string, { id, file }: Upload) {
       bodySerializer: () => file,
     }),
   );
+  // An earlier try was saved, and the owner has found that photo and removed it since.
+  if (added.deleted_at !== null) await send(entryId, { id: crypto.randomUUID(), file });
 }

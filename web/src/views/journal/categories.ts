@@ -10,8 +10,3 @@ export const categoriesQuery = queryOptions({
   queryKey: [...entriesKey, "categories"],
   queryFn: () => answer(api.GET("/categories")),
 });
-
-/** Adding it again with the same id makes no second one. */
-export function addCategory(id: string, name: string) {
-  return answer(api.POST("/categories", { body: { id, name } }));
-}
