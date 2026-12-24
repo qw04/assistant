@@ -1,11 +1,16 @@
-import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useRef } from "react";
 
 import { Failure } from "./failure.tsx";
 import styles from "./loaded.module.css";
 
 interface Props<Data> {
-  from: UseQueryResult<Data>;
+  /** What `useQuery` or `useInfiniteQuery` gives. */
+  from: {
+    data: Data | undefined;
+    error: Error | null;
+    isPending: boolean;
+    refetch: () => Promise<unknown>;
+  };
   children: (data: Data) => ReactNode;
 }
 

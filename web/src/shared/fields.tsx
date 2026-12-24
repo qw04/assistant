@@ -28,8 +28,16 @@ export function TextField({
   );
 }
 
-export function LongTextField(props: TextProps) {
-  return <Field {...props}>{(control) => <textarea rows={5} {...control} />}</Field>;
+export function LongTextField({
+  readOnly = false,
+  ...props
+}: TextProps & {
+  /** It keeps the focus and its text, but takes no more, such as while that is saving. */
+  readOnly?: boolean;
+}) {
+  return (
+    <Field {...props}>{(control) => <textarea rows={5} readOnly={readOnly} {...control} />}</Field>
+  );
 }
 
 /** A date and time on the owner's clock. `useInstantOf` turns its value into an instant. */
