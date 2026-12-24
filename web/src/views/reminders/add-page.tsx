@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useState } from "react";
 
 import { answer, api } from "../../shared/api/client.ts";
 import { DateTimeField, LongTextField, TextField } from "../../shared/fields.tsx";
@@ -8,6 +7,7 @@ import { Form } from "../../shared/form.tsx";
 import { useSay } from "../../shared/messages.tsx";
 import { useInstantOf } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
+import { useGoOnTo } from "../../shared/use-go-on-to.ts";
 import { useSave } from "../../shared/use-save.ts";
 import { remindersQuery } from "./reminders.ts";
 
@@ -18,14 +18,7 @@ export function AddPage() {
   const instantOf = useInstantOf();
   const queries = useQueryClient();
   const say = useSay();
-  const navigate = useNavigate();
-  const isOpen = useRef(false);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
+  const toList = useGoOnTo("/reminders");
   const adding = useSave(
     async (typed: { title: string; due: string; notes: string }, id) =>
       answer(
@@ -41,8 +34,7 @@ export function AddPage() {
     () => {
       void queries.invalidateQueries({ queryKey: remindersQuery.queryKey });
       say("Reminder added");
-      // A slow answer must not take the owner away from where they have gone since.
-      if (isOpen.current) void navigate("/reminders");
+      toList();
     },
   );
   return (

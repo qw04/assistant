@@ -253,18 +253,31 @@ test("snoozing to a time that has passed is refused", async ({ page, request }) 
 });
 
 test("a slow answer to adding leaves the owner on the page they opened since", async ({ page }) => {
-  await page.goto("/app/reminders/new");
-  const held = Promise.withResolvers<undefined>();
-  await page.route("**/reminders", async (route) => {
-    if (route.request().method() === "POST") await held.promise;
-    await route.continue();
+  // Holds the answer back in the page itself, to let it in before the next page is drawn.
+  await page.addInitScript(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (...request) => {
+      const answer = await send(...request);
+      if (answer.status === 201) {
+        await new Promise((letIn) => {
+          document.addEventListener("let-in", letIn, { once: true });
+          document.body.dataset.held = "yes";
+        });
+      }
+      return answer;
+    };
   });
+  await page.goto("/app/reminders/new");
   await page.getByLabel("Title").fill("Practise scales");
   await page.getByLabel("Due").fill("2099-01-09T09:00");
   await button(page, "Add reminder").click();
-  await page.getByRole("link", { name: "Tasks" }).click();
-  held.resolve(undefined);
+  await expect(page.locator("body[data-held]")).toBeAttached();
+  await page.getByRole("link", { name: "Tasks" }).evaluate((tasks: HTMLElement) => {
+    tasks.click();
+    document.dispatchEvent(new Event("let-in"));
+  });
   await expect(messages(page)).toContainText("Reminder added");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tasks");
   await expect(page).toHaveURL("/app/tasks");
 });
 

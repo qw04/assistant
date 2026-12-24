@@ -7,6 +7,7 @@ import {
   allDayAddress,
   blockAddress,
   type DayPlan,
+  type MinuteSpan,
   hoursIn,
   hoursToDraw,
   isWithin,
@@ -16,6 +17,8 @@ import {
 } from "./happenings.ts";
 import { Key, KIND_NAMES, KindIcon, OutOfDate } from "./kinds.tsx";
 import { addressOf, type Period, shortDay } from "./periods.ts";
+import { type ColumnDrag, PlanByHand } from "./planning/plan-by-hand.tsx";
+import { versionsAddress } from "./planning/versions-page.tsx";
 
 export interface ViewProps {
   plans: DayPlan[];
@@ -23,7 +26,7 @@ export interface ViewProps {
   today: string | undefined;
 }
 
-export function DayView({ plans }: ViewProps) {
+export function DayView({ plans, today }: ViewProps) {
   return plans.map(columnOf).map(({ plan, placed }) => (
     <div key={plan.day} className={styles.dayView}>
       <WhyOutOfDate plan={plan} />
@@ -33,10 +36,18 @@ export function DayView({ plans }: ViewProps) {
       <ElsewhereOnTheClock plan={plan} />
       <AllDay plan={plan} />
       {isEmpty(plan, placed) && <p className={styles.quiet}>Nothing is on this day.</p>}
-      <div className={styles.dayColumns} style={hoursStyle(placed)}>
-        <Hours placed={placed} />
-        <Timed plan={plan} placed={placed} />
-      </div>
+      {plan.version > 1 && <Link to={versionsAddress(plan.day)}>Earlier versions of this day</Link>}
+      <PlanByHand plan={plan} today={today}>
+        {(drag, hours) => {
+          const drawn = hours ? [...placed, hours] : placed;
+          return (
+            <div className={styles.dayColumns} style={hoursStyle(drawn)}>
+              <Hours placed={drawn} />
+              <Timed plan={plan} placed={placed} drag={drag} />
+            </div>
+          );
+        }}
+      </PlanByHand>
       <Key />
     </div>
   ));
@@ -131,13 +142,13 @@ function AllDay({ plan }: { plan: DayPlan }) {
   );
 }
 
-function hoursStyle(placed: Placed[]): CSSProperties {
+function hoursStyle(placed: MinuteSpan[]): CSSProperties {
   const { open, close } = hoursToDraw(placed);
   return { "--open": open, "--close": close } as CSSProperties;
 }
 
 /** The clock beside the columns. Everything in them says its own time. */
-function Hours({ placed }: { placed: Placed[] }) {
+function Hours({ placed }: { placed: MinuteSpan[] }) {
   const { open, close } = hoursToDraw(placed);
   return (
     <div aria-hidden="true" className={styles.hours}>
@@ -148,14 +159,25 @@ function Hours({ placed }: { placed: Placed[] }) {
   );
 }
 
-function Timed({ plan, placed }: { plan: DayPlan; placed: Placed[] }) {
+interface TimedProps {
+  plan: DayPlan;
+  placed: Placed[];
+  /** Given where blocks can be dragged. */
+  drag?: ColumnDrag | undefined;
+}
+
+function Timed({ plan, placed, drag }: TimedProps) {
   return (
-    <ol aria-label="With a time" className={styles.timed}>
+    <ol ref={drag?.setColumn} aria-label="With a time" className={styles.timed}>
       {placed.map((each) => {
         const { from, to, lane, lanes } = each;
         const place = { "--from": from, "--to": to, "--lane": lane, "--lanes": lanes };
         return (
-          <li key={`${each.address} ${each.startsAt}`} style={place as CSSProperties}>
+          <li
+            key={`${each.address} ${each.startsAt}`}
+            style={place as CSSProperties}
+            {...drag?.propsOf(each)}
+          >
             <Link
               to={each.address}
               className={styles.happening}
@@ -167,9 +189,11 @@ function Timed({ plan, placed }: { plan: DayPlan; placed: Placed[] }) {
               <span className={styles.time}>{timeWithin(plan, each)}</span>
               <span className={styles.kind}>{KIND_NAMES[each.kind]}</span>
             </Link>
+            {drag?.signOf(each)}
           </li>
         );
       })}
+      {drag?.landing}
     </ol>
   );
 }

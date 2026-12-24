@@ -24,6 +24,7 @@ Use the shared parts, shown on one page at `/app/gallery.html` in the developmen
 | Calling the API               | `answer(api.GET("/reminders"))` from `shared/api/client.ts`, with its types in `Schemas`                                                        |
 | Loading                       | `useQuery` or `useInfiniteQuery`, shown with `Loaded`: loading, failing, trying again                                                           |
 | Saving                        | `useSave`, which gives an id to send so that trying again makes no second one                                                                   |
+| Opening a page once it saved  | `useGoOnTo`, which doesn't if the owner went elsewhere meanwhile                                                                                |
 | Forms                         | `Form` with the fields in `shared/fields.tsx`; what was typed stays if saving fails. `reasonsByField` puts a refusal next to its field          |
 | Asking before something final | `AskFirst`: a button that opens a question, and shows a failure inside it                                                                       |
 | Dates and times               | `When` to show one, `shownDay` for a whole day, `DateTimeField` and `useInstantOf` to take one. Always on the owner's clock, never the device's |

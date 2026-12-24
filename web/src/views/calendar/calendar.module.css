@@ -199,7 +199,8 @@
   --clock: 3rem;
 }
 
-.dayView {
+.dayView > .notice,
+.dayColumns {
   max-width: 48rem;
 }
 
