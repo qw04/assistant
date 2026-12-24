@@ -20,7 +20,7 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | For                          | Use                                                                                                                                             |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Calling the API              | `answer(api.GET("/reminders"))` from `shared/api/client.ts`, with its types in `Schemas`                                                        |
-| Loading                      | `useQuery`, shown with `Loaded`: loading, failing, trying again                                                                                 |
+| Loading                      | `useQuery` or `useInfiniteQuery`, shown with `Loaded`: loading, failing, trying again                                                           |
 | Saving                       | `useSave`, which gives an id to send so that trying again makes no second one                                                                   |
 | Forms                        | `Form` with the fields in `shared/fields.tsx`; what was typed stays if saving fails                                                             |
 | Dates and times              | `When` to show one, `shownDay` for a whole day, `DateTimeField` and `useInstantOf` to take one. Always on the owner's clock, never the device's |
@@ -30,4 +30,4 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 
 ## Tests
 
-They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test, gives access to the API, and fails a test that loads anything from another address. Nothing fires reminders or gives blocks theirs until a test sends `POST /test/work`. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.
+They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test, gives access to the API, and fails a test that loads anything from another address. `POST /test/clock` with `{"now": "2027-07-09T03:30:00Z"}` sets the time for the API until the test ends. Nothing fires reminders or gives blocks theirs until a test sends `POST /test/work`. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.

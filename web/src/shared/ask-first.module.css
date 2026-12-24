@@ -1,0 +1,23 @@
+.dialog {
+  width: min(28rem, 100vw - 2 * var(--gap));
+  padding: var(--gap-l);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.content {
+  display: grid;
+  gap: var(--gap);
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s);
+}

@@ -335,6 +335,7 @@ test("the entry a reminder came from opens from it", async ({ page, request }) =
   await page.goto(`/app/reminders/${from.id}`);
   await link.click();
   await expect(page).toHaveURL(`/app/journal/${entryId}`);
+  await expect(page.getByText("The plants look dry")).toBeVisible();
 });
 
 test("an address without a reminder says so", async ({ page }) => {
