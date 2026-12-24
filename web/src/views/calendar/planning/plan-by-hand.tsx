@@ -62,6 +62,9 @@ function Planning({ plan, children }: Omit<Props, "today">) {
     changing.save(changeFor(plan, what, landing));
   });
 
+  // On a phone what waits is above the day, and would move it away under a finger.
+  if (inputs.isPending) return <p role="status">Loading…</p>;
+
   // It stays where it was dropped until the answer comes.
   const shown = dragging ?? (changing.busy ? dropped : undefined);
   const propsFor = (what: Dragged) => ({

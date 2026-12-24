@@ -230,6 +230,7 @@ test("a block is moved and taken out without dragging", async ({ page, request }
   await button(page, "Move").click();
   await expect(page).toHaveURL(DAY_PAGE);
   await expect(timed(page)).toHaveText(["Essay11:00 to 12:00Block", "Scales14:30 to 15:30Block"]);
+  await button(page, "Close").click(); // the message, which covers the end of a phone's screen
 
   await page.getByRole("link", { name: "Essay" }).click();
   await button(page, "Take it out of the day").click();
@@ -576,6 +577,7 @@ test("a check-in is corrected, and the day changed after it", async ({ page, req
   // The day has a new version since, which the next change builds on.
   await backToDay(page);
   await expect(timed(page).locator("[data-grip]")).toHaveCount(1); // only what hasn't started
+  await expect(waiting(page)).toContainText("Scales"); // again, and above the day on a phone
   await page.getByRole("link", { name: "Essay" }).click();
   await page.getByLabel("Starts at").fill("12:00");
   await button(page, "Move").click();

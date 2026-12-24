@@ -102,6 +102,9 @@ test("trying again after a lost answer adds no second photo", async ({ page, req
   await cards(page).getByRole("link").click();
   await expect(page.getByText("piano.jpg wasn’t added.")).toBeVisible();
 
+  // The photo was saved. Once it is loaded it moves the button, also between press and release.
+  await expect(photos(page)).toHaveCount(1);
+
   await page.unroute("**/images?*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(messages(page)).toContainText("Photo added");
