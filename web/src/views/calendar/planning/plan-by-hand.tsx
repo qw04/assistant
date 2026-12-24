@@ -2,20 +2,22 @@ import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, type HTMLAttributes, type ReactNode, useRef, useState } from "react";
 
 import { Failure } from "../../../shared/failure.tsx";
-import { Icon } from "../../../shared/icons.tsx";
-import { inputsQuery, useNow } from "../data.ts";
+import type { Schemas } from "../../../shared/api/client.ts";
+import { Button } from "../../../shared/button.tsx";
+import { hasStarted, inputsQuery, useNow } from "../data.ts";
 import {
-  blockAddress,
   type DayPlan,
+  LEAST_MINUTES,
   type MinuteSpan,
   minutesInto,
   type Placed,
   timeWithin,
 } from "../happenings.ts";
-import { clockAt } from "../../../shared/time.ts";
+import { clockAt, shown as shownMoment } from "../../../shared/time.ts";
 import { spanFrom, timesWith, useChangePlan } from "./change-plan.ts";
 import styles from "./planning.module.css";
-import { type Dragged, GRIP, type Landing, OUT, useDrag } from "./use-drag.ts";
+import { Grip, Pinned } from "./signs.tsx";
+import { type Dragged, type Landing, OUT, useDrag } from "./use-drag.ts";
 import { WaitingTasks } from "./waiting-tasks.tsx";
 
 /** What the column of a day needs so that its blocks can be dragged. */
@@ -72,27 +74,25 @@ function Planning({ plan, children }: Omit<Props, "today">) {
       if (!changing.busy) start(event, what);
     },
   });
-  const blockAt = ({ address }: Placed) =>
-    plan.blocks.find(({ id }) => blockAddress(plan.day, id) === address);
-  const draggedAs = (placed: Placed): Dragged | undefined => {
-    const block = blockAt(placed);
-    if (!block || block.pinned || Date.parse(block.starts_at) <= Date.parse(now)) return undefined;
+  const draggedAs = ({ block, from }: Placed): Dragged | undefined => {
+    if (!block || block.pinned || hasStarted(block, now)) return undefined;
     const { id, task_id, title, planned_minutes } = block;
-    return { taskId: task_id, title, minutes: planned_minutes, block: { id, from: placed.from } };
+    return { taskId: task_id, title, minutes: planned_minutes, block: { id, from } };
   };
   const drag: ColumnDrag = {
     setColumn,
     propsOf: (placed) => {
       const what = draggedAs(placed);
       if (what) return propsFor(what);
-      return blockAt(placed)?.pinned === true ? { className: styles.stays } : {};
+      return placed.block?.pinned ? { className: styles.stays } : {};
     },
     signOf: (placed) => {
       if (draggedAs(placed)) return <Grip />;
-      return blockAt(placed)?.pinned === true && <Pinned />;
+      return placed.block?.pinned && <Pinned />;
     },
     landing: shown && <Landed plan={plan} {...shown} />,
   };
+  const misfits = misfitsOf(plan, now);
   const hours = inputs.data && planningHours(plan, inputs.data.rules);
 
   return (
@@ -100,6 +100,23 @@ function Planning({ plan, children }: Omit<Props, "today">) {
       <div ref={top} className={styles.refusal}>
         <Failure of={changing.failure} />
       </div>
+      {misfits.length > 0 && (
+        <div className={styles.misfits}>
+          <p>
+            Until these no longer clash, other changes to the day are refused too:{" "}
+            {misfits.map(({ title }) => `“${title}”`).join(", ")}.
+          </p>
+          <Button
+            busy={changing.busy}
+            onClick={() => {
+              const times = plan.blocks.filter((block) => !misfits.includes(block));
+              changing.save({ plan, times, done: "Taken out, and waiting for another time" });
+            }}
+          >
+            {misfits.length === 1 ? "Take it out" : "Take them out"}
+          </Button>
+        </div>
+      )}
       <div className={styles.waiting} {...OUT}>
         <WaitingTasks day={plan.day} inputs={inputs} propsFor={propsFor} />
       </div>
@@ -126,12 +143,24 @@ function Planning({ plan, children }: Omit<Props, "today">) {
   );
 }
 
+/**
+ * The blocks for which the API refuses every plan that holds them. With two of them, moving or
+ * taking out one alone is refused because of the other.
+ */
+function misfitsOf(plan: DayPlan, now: string): Schemas["BlockOut"][] {
+  const ids = plan.out_of_date_reasons
+    .filter(({ reason }) => reason === "commitment_clash" || reason === "broken_rule")
+    .map(({ block_id }) => block_id);
+  return plan.blocks.filter((block) => ids.includes(block.id) && !hasStarted(block, now));
+}
+
 function changeFor(plan: DayPlan, { taskId, title, minutes, block }: Dragged, to: number | "out") {
   if (to === "out") {
     return { plan, times: timesWith(plan, { out: block?.id }), done: `“${title}” taken out` };
   }
   const put = { task_id: taskId, title, ...spanFrom(plan, clockOf(to), minutes) };
-  const done = `“${title}” ${block ? "moved to" : "planned at"} ${clockOf(to)}`;
+  const start = shownMoment(put.starts_at, plan.timezone, "time");
+  const done = `“${title}” ${block ? "moved to" : "planned at"} ${start}`;
   return { plan, times: timesWith(plan, { out: block?.id, put }), done };
 }
 
@@ -148,7 +177,7 @@ function landingTime(plan: DayPlan, { minutes }: Dragged, from: number): string 
 
 function planningHours(
   { day, timezone }: DayPlan,
-  { hours_start, hours_end }: { hours_start: string | null; hours_end: string | null },
+  { hours_start, hours_end }: Schemas["PlanningRulesOut"],
 ): MinuteSpan | undefined {
   if (hours_start === null || hours_end === null) return undefined;
   const into = (at: string) => minutesInto(day, clockAt(at, timezone));
@@ -159,7 +188,7 @@ function Landed({ plan, what, landing }: Dropped & { plan: DayPlan }) {
   if (typeof landing !== "number") return null;
   const place = {
     "--from": landing,
-    "--to": landing + Math.max(what.minutes, 30),
+    "--to": landing + Math.max(what.minutes, LEAST_MINUTES),
     "--lane": 0,
     "--lanes": 1,
   };
@@ -169,27 +198,5 @@ function Landed({ plan, what, landing }: Dropped & { plan: DayPlan }) {
         {what.title} <span>{landingTime(plan, what, landing)}</span>
       </span>
     </li>
-  );
-}
-
-/** Only for a mouse or finger: the link beside it leads to the same without dragging. */
-export function Grip() {
-  return (
-    <span aria-hidden="true" className={styles.grip} {...GRIP}>
-      <Icon size={20}>
-        <path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01" strokeWidth="3" />
-      </Icon>
-    </span>
-  );
-}
-
-function Pinned() {
-  return (
-    <span className={styles.pinned}>
-      <Icon size={16}>
-        <path d="M9 3h6l-1 7 3 3H7l3-3zM12 13v8" />
-      </Icon>
-      <span className={styles.unseen}>Pinned</span>
-    </span>
   );
 }

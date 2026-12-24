@@ -73,7 +73,8 @@
     gap: var(--gap) var(--gap-l);
   }
 
-  .refusal {
+  .refusal,
+  .misfits {
     grid-column: 1 / -1;
   }
 
@@ -86,6 +87,18 @@
   .tasks {
     max-height: calc(100dvh - 8rem);
   }
+}
+
+.misfits {
+  display: grid;
+  justify-items: start;
+  gap: var(--gap-s);
+  max-width: 48rem;
+}
+
+/* Said when it appears, so its place is there before. */
+.changed:empty {
+  display: none;
 }
 
 /* Dragging. */

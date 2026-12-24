@@ -105,6 +105,7 @@ function VersionItem({ version: { version, reason, created_at, blocks }, plan }:
                 plan,
                 version,
                 done: `${shownDay(plan.day)} is back to version ${version.toString()}`,
+                nothing: `Nothing changed: no other time of version ${version.toString()} can still come back`,
               });
             }}
           >

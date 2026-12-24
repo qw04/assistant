@@ -10,7 +10,7 @@ import { useGoOnTo } from "../../../shared/use-go-on-to.ts";
 import { inputsQuery } from "../data.ts";
 import { minutesInWords } from "../minutes-in-words.ts";
 import { addressOf, dayNamed } from "../periods.ts";
-import { timesWith, useChangePlan } from "./change-plan.ts";
+import { spanFrom, timesWith, useChangePlan } from "./change-plan.ts";
 import styles from "./planning.module.css";
 import { TimeForm } from "./time-form.tsx";
 import { firstLength } from "./waiting-tasks.tsx";
@@ -61,7 +61,8 @@ function AddTask({ inputs: { current, rules }, task }: Props) {
         start=""
         minutes={firstLength(task, rules)}
         saving={adding}
-        onSubmit={(span) => {
+        onSubmit={(start, minutes) => {
+          const span = spanFrom(current, start, minutes);
           const put = { task_id: task.id, title: task.title, ...span };
           adding.save({
             plan: current,

@@ -6,7 +6,7 @@ import { ChoiceField, TextField } from "../../../shared/fields.tsx";
 import { Form } from "../../../shared/form.tsx";
 import { useSay } from "../../../shared/messages.tsx";
 import { useSave } from "../../../shared/use-save.ts";
-import { useCalendarChanged } from "./change-plan.ts";
+import { useCalendarChanged, useShowBlock } from "./change-plan.ts";
 import styles from "./planning.module.css";
 
 type Outcome = Schemas["Outcome"];
@@ -23,7 +23,7 @@ interface Answer {
 }
 
 /** Says how a block went, or corrects what was said before. */
-export function CheckIn({ block }: { block: Schemas["BlockOut"] }) {
+export function CheckIn({ block, day }: { block: Schemas["BlockOut"]; day: string }) {
   // Only what the owner changed: the rest shows the last answer, also one from another device.
   const [changes, setChanges] = useState<Partial<Answer>>({});
   const last = block.check_in;
@@ -34,6 +34,7 @@ export function CheckIn({ block }: { block: Schemas["BlockOut"] }) {
   };
   const say = useSay();
   const calendarChanged = useCalendarChanged();
+  const showBlock = useShowBlock(day);
   const saving = useSave(
     async (body: Schemas["CheckInIn"]) => {
       try {
@@ -45,10 +46,10 @@ export function CheckIn({ block }: { block: Schemas["BlockOut"] }) {
         throw error;
       }
     },
-    () => {
+    (check_in) => {
       say(last === null ? "Check-in saved" : "Check-in corrected");
       setChanges({});
-      calendarChanged();
+      showBlock(block.id, { check_in });
     },
   );
   const { reasons, rest } = reasonsByField(saving.failure, ["actual_minutes"]);

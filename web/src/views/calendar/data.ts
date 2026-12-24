@@ -66,6 +66,10 @@ export function useNow(): string {
   return now;
 }
 
+/** On the device's clock. The API has the last word. */
+export const hasStarted = ({ starts_at }: { starts_at: string }, now: string) =>
+  Date.parse(starts_at) <= Date.parse(now);
+
 /** The day it is on the owner's clock, also once midnight passes; undefined until that is known. */
 export function useToday(): string | undefined {
   const now = useNow();

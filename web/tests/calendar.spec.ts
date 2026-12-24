@@ -1,5 +1,6 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
+import { send } from "./support/send.ts";
 import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
 
 const FRIDAY_MORNING = "2027-01-08T08:00:00Z";
@@ -25,18 +26,6 @@ SUMMARY:Recital
 END:VEVENT
 END:VCALENDAR
 `.replaceAll("\n", "\r\n");
-
-/** Sends something to the API as the owner's other devices would, and gives its answer. */
-async function send<Answer = unknown>(
-  request: APIRequestContext,
-  method: "POST" | "PUT" | "PATCH" | "DELETE",
-  path: string,
-  data: object = {},
-): Promise<Answer> {
-  const response = await request.fetch(path, { method, data });
-  expect(response.ok(), await response.text()).toBe(true);
-  return (await (response.status() === 204 ? undefined : response.json())) as Answer;
-}
 
 const setClock = (request: APIRequestContext, now: string) =>
   send(request, "POST", "/test/clock", { now });
@@ -316,7 +305,7 @@ test("a day whose plan is out of date is marked, and says why", async ({ page, r
   ]);
   await expectFits(page);
 
-  await page.getByRole("link", { name: "Scales" }).click();
+  await page.getByRole("link", { name: /^Scales/ }).click();
   await expect(page.getByText("The day’s plan is out of date because of this block")).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "didn't start" })).toBeVisible();
   await expect(page.getByText("Didn’t start. Planned for 60 minutes.")).toBeVisible();

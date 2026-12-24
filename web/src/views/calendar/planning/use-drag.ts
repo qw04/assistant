@@ -86,7 +86,7 @@ export function useDrag(onDrop: (what: Dragged, landing: number | "out") => void
     };
     const giveUp = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-      if (frame !== undefined) ignoreClick();
+      if (frame !== undefined) window.addEventListener("pointerup", ignoreClick, { once: true });
       stop.current?.();
     };
     const listening = new AbortController();

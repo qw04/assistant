@@ -6,8 +6,8 @@ import type { Schemas } from "../../../shared/api/client.ts";
 import { Loaded } from "../../../shared/loaded.tsx";
 import { When } from "../../../shared/owner-time.tsx";
 import { minutesInWords } from "../minutes-in-words.ts";
-import { Grip } from "./plan-by-hand.tsx";
 import styles from "./planning.module.css";
+import { Grip } from "./signs.tsx";
 import type { Dragged } from "./use-drag.ts";
 
 type Inputs = Schemas["PlanningInputsOut"];

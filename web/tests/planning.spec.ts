@@ -1,22 +1,11 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
+import { send } from "./support/send.ts";
 import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
 
 const DAY = "2027-01-09";
 const DAY_PAGE = `/app/calendar/day/${DAY}`;
 const FRIDAY_MORNING = "2027-01-08T08:00:00Z";
-
-/** Sends something to the API as the owner's other devices would, and gives its answer. */
-async function send<Answer = unknown>(
-  request: APIRequestContext,
-  method: "POST" | "PUT" | "PATCH" | "DELETE" | "GET",
-  path: string,
-  data?: object,
-): Promise<Answer> {
-  const response = await request.fetch(path, { method, ...(data && { data }) });
-  expect(response.ok(), await response.text()).toBe(true);
-  return (await (response.status() === 204 ? undefined : response.json())) as Answer;
-}
 
 interface Plan {
   version: number;
@@ -186,6 +175,7 @@ test("a day without planning hours says so", async ({ page, request }) => {
   await page.goto(DAY_PAGE);
   await page.getByRole("link", { name: "Choose a time for “Essay”" }).click();
   await expect(page.getByText("This weekday has no planning hours.")).toBeVisible();
+  await expectFits(page);
 });
 
 test("a task that no longer waits can't be put into a day", async ({ page, request }) => {
@@ -238,6 +228,43 @@ test("a change made elsewhere meanwhile is never overwritten", async ({ page, re
   await button(page, "Move").click();
   await expect(page).toHaveURL(DAY_PAGE);
   expect(await saved(request)).toEqual(["Essay 11:00 60", "Scales 14:00 60"]);
+});
+
+test("a form says if the day changed elsewhere while it was open", async ({ page, request }) => {
+  await addBlock(request, "Scales", "09:00", "10:00");
+  await open(page, "Scales");
+  await page.getByLabel("Minutes").fill("45");
+  await addBlock(request, "Essay", "11:00", "12:00");
+  await page.clock.runFor("01:30");
+  await expect(page.getByText("changed elsewhere since you opened this")).toBeVisible();
+  await expect(page.getByLabel("Minutes")).toHaveValue("45");
+  await expectFits(page);
+  await button(page, "Move").click();
+  await expect(page).toHaveURL(DAY_PAGE);
+  expect(await saved(request)).toEqual(["Scales 09:00 45", "Essay 11:00 60"]);
+});
+
+test("blocks that no longer fit are taken out together", async ({ page, request }) => {
+  await addBlock(request, "Scales", "09:00", "10:00");
+  await addBlock(request, "Essay", "10:30", "11:30");
+  await addBlock(request, "Laundry", "15:00", "16:00");
+  await send(request, "POST", "/commitments", {
+    title: "Trip on 2027-99-99",
+    starts_at: at("09:00"),
+    ends_at: at("12:00"),
+  });
+  await open(page, "Scales");
+  await button(page, "Take it out of the day").click();
+  await expect(alert(page)).toHaveText(
+    '“Essay” at 10:30 must not overlap "Trip on 2027-99-99", 09:00 to 12:00.',
+  );
+  await page.goto(DAY_PAGE);
+  await expect(page.getByText("are refused too: “Scales”, “Essay”.")).toBeVisible();
+  await expectFits(page);
+  await button(page, "Take them out").click();
+  await expect(timed(page)).toHaveCount(2);
+  await expect(waiting(page)).toHaveCount(2);
+  expect(await saved(request)).toEqual(["Laundry 15:00 60"]);
 });
 
 test("trying again after a lost answer plans a task once", async ({ page, request }) => {
@@ -315,7 +342,7 @@ test("a block is dragged to another time, and out of the day", async ({
   const [nine, ten] = [await pointAt(page, "09:00"), await pointAt(page, "10:00")];
   await drag.moveTo(drag.from.x, drag.from.y + ten.y - nine.y);
   await expect(page.getByText("Scales, 10:00 to 11:00")).toBeVisible();
-  await expectAccessible(page);
+  await expectFits(page);
   await drag.letGo();
   await expect(timed(page)).toHaveText("Scales10:00 to 11:00Block");
   await expect(page).toHaveURL(DAY_PAGE); // letting go doesn't open it
@@ -358,6 +385,17 @@ test("a drag is given up with Escape, or by letting go beside the day", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByText("Drop here to take it out of the day")).toBeHidden();
   await drag.letGo();
+
+  if (!isMobile) {
+    // Letting go of the mouse over the block's own link doesn't open it either.
+    const link = await page.getByRole("link", { name: "Scales" }).boundingBox();
+    await page.mouse.move((link?.x ?? 0) + 40, (link?.y ?? 0) + 15);
+    await page.mouse.down();
+    await page.mouse.move((link?.x ?? 0) + 40, (link?.y ?? 0) + 30);
+    await expect(page.getByText("Drop here to take it out of the day")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  }
 
   drag = await pickUp(page, timed(page), isMobile);
   await drag.moveTo(2, drag.from.y);
@@ -416,11 +454,45 @@ test("an earlier version of a day is seen and brought back", async ({ page, requ
   await expect(alert(page)).toHaveText(
     'The block at 09:00 must not overlap "Dentist", 09:30 to 10:30.',
   );
+  await expectFits(page);
   await send(request, "DELETE", `/commitments/${id}`);
   await button(page, "Go back to version 1").click();
   await expect(page).toHaveURL(DAY_PAGE);
   await expect(said(page)).toContainText("Sat 9 Jan 2027 is back to version 1");
   await expect(timed(page)).toHaveText("Scales09:00 to 10:00Block");
+});
+
+test("going back says so if nothing can come back", async ({ page, request }) => {
+  await addBlock(request, "Scales", "09:00", "10:00");
+  await send(request, "PUT", `/day-plans/${DAY}`, { day: DAY, base_version: 1, blocks: [] });
+  await itIs(page, request, at("12:00"));
+  await page.goto(`${DAY_PAGE}/versions`);
+  await button(page, "Go back to version 1").click();
+  await expect(said(page)).toContainText("no other time of version 1 can still come back");
+});
+
+test("a block at a time the clock says twice stays there when only its length changes", async ({
+  page,
+  request,
+}) => {
+  await send(request, "PATCH", "/settings", {
+    planning_hours: { sunday: { start: "00:00", end: "21:00" } },
+  });
+  await itIs(page, request, "2027-10-30T08:00:00Z");
+  const task_id = await addTask(request, "Stars");
+  const day = "2027-10-31";
+  const block = { task_id, starts_at: `${day}T01:15:00Z`, ends_at: `${day}T02:15:00Z` };
+  await send(request, "PUT", `/day-plans/${day}`, { day, base_version: 0, blocks: [block] });
+  await page.goto(`/app/calendar/day/${day}`);
+  await page.getByRole("link", { name: "Stars" }).click();
+  await expect(page.getByLabel("Starts at")).toHaveValue("01:15");
+  await page.getByLabel("Minutes").fill("30");
+  await button(page, "Move").click();
+  await expect(page).toHaveURL(`/app/calendar/day/${day}`);
+  const { blocks } = await send<Plan>(request, "GET", `/day-plans/${day}`);
+  expect(blocks.map(({ starts_at }) => Date.parse(starts_at))).toEqual([
+    Date.parse(block.starts_at),
+  ]);
 });
 
 test("a day that was never planned has no versions", async ({ page }) => {
@@ -486,4 +558,5 @@ test("a check-in is refused if the block has not started for the API", async ({
   await open(page, "Scales");
   await button(page, "Check in").click();
   await expect(alert(page)).toHaveText("The block hasn't started yet.");
+  await expectFits(page);
 });

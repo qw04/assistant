@@ -6,10 +6,17 @@ import { useSay } from "../../../shared/messages.tsx";
 import { clockAt, shownDay } from "../../../shared/time.ts";
 import { useGoOnTo } from "../../../shared/use-go-on-to.ts";
 import { useSave } from "../../../shared/use-save.ts";
-import { useNow } from "../data.ts";
+import { hasStarted, useNow } from "../data.ts";
 import type { DayPlan } from "../happenings.ts";
 import { addressOf } from "../periods.ts";
-import { timesWith, useCalendarChanged, useChangePlan } from "./change-plan.ts";
+import {
+  lasting,
+  spanFrom,
+  timesWith,
+  useCalendarChanged,
+  useChangePlan,
+  useShowBlock,
+} from "./change-plan.ts";
 import { CheckIn } from "./check-in.tsx";
 import styles from "./planning.module.css";
 import { TimeForm } from "./time-form.tsx";
@@ -22,12 +29,12 @@ interface Props {
 /** What can be done with a block: before it starts, change it; from then on, say how it went. */
 export function ChangeBlock({ block, plan }: Props) {
   const now = useNow();
-  if (block.check_in !== null || Date.parse(block.starts_at) <= Date.parse(now)) {
-    return <CheckIn block={block} />;
+  if (block.check_in !== null || hasStarted(block, now)) {
+    return <CheckIn block={block} day={plan.day} />;
   }
   return (
     <>
-      <Pin block={block} />
+      <Pin block={block} plan={plan} />
       {!block.pinned && (
         <>
           <Move block={block} plan={plan} />
@@ -38,28 +45,28 @@ export function ChangeBlock({ block, plan }: Props) {
   );
 }
 
-function Pin({ block: { id, pinned, title } }: Pick<Props, "block">) {
+function Pin({ block: { id, pinned, title }, plan: { day } }: Props) {
   const say = useSay();
   const calendarChanged = useCalendarChanged();
+  const showBlock = useShowBlock(day);
   const params = { path: { block_id: id } };
   const pinning = useSave(
     async (pin: boolean) => {
       try {
-        await answer(
+        return await answer(
           pin
             ? api.POST("/blocks/{block_id}/pin", { params })
             : api.POST("/blocks/{block_id}/unpin", { params }),
         );
-        return pin;
       } catch (error) {
         // It left the day meanwhile, so what is on the screen is out of date.
         if (error instanceof ApiFailure && error.isRefusal) calendarChanged();
         throw error;
       }
     },
-    (pin) => {
-      say(`“${title}” ${pin ? "pinned" : "unpinned"}`);
-      calendarChanged();
+    (block) => {
+      say(`“${title}” ${block.pinned ? "pinned" : "unpinned"}`);
+      showBlock(id, block);
     },
   );
   return (
@@ -82,17 +89,21 @@ function Pin({ block: { id, pinned, title } }: Pick<Props, "block">) {
 
 function Move({ block, plan }: Props) {
   const moving = useChangePlan(useGoOnTo(addressOf("day", plan.day)));
+  const startNow = clockAt(block.starts_at, plan.timezone).slice("2027-01-09T".length);
   return (
     <section aria-labelledby="move" className={styles.section}>
       <h3 id="move">Move it</h3>
       <TimeForm
         plan={plan}
         action="Move"
-        start={clockAt(block.starts_at, plan.timezone).slice("2027-01-09T".length)}
+        start={startNow}
         minutes={block.planned_minutes}
         saving={moving}
-        onSubmit={(span) => {
-          const { task_id, title } = block;
+        onSubmit={(start, minutes) => {
+          const { task_id, title, starts_at } = block;
+          // Only its length changed. The clock can't tell when it starts if it says that twice.
+          const span =
+            start === startNow ? lasting(starts_at, minutes) : spanFrom(plan, start, minutes);
           moving.save({
             plan,
             times: timesWith(plan, { out: block.id, put: { task_id, title, ...span } }),

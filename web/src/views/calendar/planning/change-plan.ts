@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 
 import { answer, api, type Schemas } from "../../../shared/api/client.ts";
-import { ApiFailure } from "../../../shared/api/failure.ts";
+import { ApiFailure, isRecord } from "../../../shared/api/failure.ts";
 import { useSay } from "../../../shared/messages.tsx";
 import { dayAt, instantAt, shown, shownDay } from "../../../shared/time.ts";
 import { type Saving, useSave } from "../../../shared/use-save.ts";
@@ -13,13 +13,23 @@ import type { DayPlan } from "../happenings.ts";
 /** A task's time in a plan, saved or not. */
 export type PlannedTime = Pick<Schemas["BlockOut"], "task_id" | "title" | "starts_at" | "ends_at">;
 
-interface PlanChange {
+interface NewVersion {
   /** The day as the owner saw it: the change is refused if it is another by now. */
-  plan: DayPlan;
-  /** Everything the day will hold. */
-  times: PlannedTime[];
+  plan: Pick<DayPlan, "day" | "timezone" | "version">;
   /** What to say once it is saved. */
   done: string;
+}
+
+interface PlanChange extends NewVersion {
+  /** Everything the day will hold. */
+  times: PlannedTime[];
+}
+
+interface Restoring extends NewVersion {
+  /** The one to go back to. */
+  version: number;
+  /** What to say if nothing of it could come back. */
+  nothing: string;
 }
 
 const CHANGED_ELSEWHERE =
@@ -29,6 +39,23 @@ const CHANGED_ELSEWHERE =
 export function useCalendarChanged(): () => void {
   const queries = useQueryClient();
   return () => void queries.invalidateQueries({ queryKey: CALENDAR_KEY });
+}
+
+/** Gives a function that shows a block of a day as the API just answered it, until it is loaded. */
+export function useShowBlock(
+  day: string,
+): (id: string, changed: Partial<Schemas["BlockOut"]>) => void {
+  const queries = useQueryClient();
+  const calendarChanged = useCalendarChanged();
+  return (id, changed) => {
+    queries.setQueryData(daysQuery(day, day).queryKey, (plans) =>
+      plans?.map((plan) => ({
+        ...plan,
+        blocks: plan.blocks.map((block) => (block.id === id ? { ...block, ...changed } : block)),
+      })),
+    );
+    calendarChanged();
+  };
 }
 
 /** The plan's times without the block `out`, and with `put`. */
@@ -52,8 +79,11 @@ export function spanFrom(
   { day, timezone }: DayPlan,
   clock: string,
   minutes: number,
-): { starts_at: string; ends_at: string } {
-  const starts_at = instantAt(`${day}T${clock}`, timezone);
+): Pick<PlannedTime, "starts_at" | "ends_at"> {
+  return lasting(instantAt(`${day}T${clock}`, timezone), minutes);
+}
+
+export function lasting(starts_at: string, minutes: number) {
   const ends_at = new Date(Date.parse(starts_at) + minutes * 60 * 1000).toISOString();
   return { starts_at, ends_at };
 }
@@ -73,12 +103,6 @@ export function useChangePlan(onSaved?: () => void): Saving<PlanChange> {
   );
 }
 
-interface Restoring extends Omit<PlanChange, "plan" | "times"> {
-  plan: Pick<DayPlan, "day" | "timezone" | "version">;
-  /** The one to go back to. */
-  version: number;
-}
-
 export function useRestore(onSaved: () => void): Saving<Restoring> {
   return useNewVersion(
     ({ plan, version }) =>
@@ -91,7 +115,7 @@ export function useRestore(onSaved: () => void): Saving<Restoring> {
 }
 
 /** Saves another version of a day, shows it everywhere, and says so. */
-function useNewVersion<Change extends Pick<Restoring, "plan" | "done"> & { times?: PlannedTime[] }>(
+function useNewVersion<Change extends NewVersion & Partial<PlanChange & Restoring>>(
   send: (change: Change) => Promise<{ data?: DayPlan; error?: unknown; response: Response }>,
   onSaved?: () => void,
 ): Saving<Change> {
@@ -101,7 +125,9 @@ function useNewVersion<Change extends Pick<Restoring, "plan" | "done"> & { times
   return useSave(
     async (change) => {
       try {
-        return { saved: await answer(send(change)), done: change.done };
+        const saved = await answer(send(change));
+        const isNew = saved.version !== change.plan.version;
+        return { saved, done: isNew ? change.done : (change.nothing ?? change.done) };
       } catch (error) {
         if (!(error instanceof ApiFailure)) throw error;
         if (error.status === 409) {
@@ -121,8 +147,9 @@ function useNewVersion<Change extends Pick<Restoring, "plan" | "done"> & { times
   );
 }
 
-/** An instant or a day, as the API writes them in its reasons. */
-const MOMENT = /\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2}))?/g;
+/** An instant or a day, as the API writes them in its reasons, or a title, which stays as it is. */
+const TITLE_OR_MOMENT =
+  /"[^"]*"|\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2}))?/g;
 
 /**
  * The same refusal, but each reason names the block it is about instead of its place in what was
@@ -134,16 +161,19 @@ function withNames(
   times: PlannedTime[],
 ): ApiFailure {
   if (!Array.isArray(refusal.detail)) return refusal;
-  const inWords = (moment: string, clock?: string) => {
-    if (clock === undefined) return shownDay(moment);
+  const inWords = (moment: string) => {
+    if (moment.startsWith('"') || isNaN(Date.parse(moment))) return moment;
+    if (!moment.includes("T")) return shownDay(moment);
     return shown(moment, timezone, dayAt(moment, timezone) === day ? "time" : "day and time");
   };
-  const detail = refusal.detail.map(({ msg, loc }: Schemas["ValidationError"]) => {
-    const about = times[loc.find((part) => typeof part === "number") ?? -1];
-    const reason = msg.replace(MOMENT, inWords);
-    return {
-      msg: about ? `“${about.title}” at ${inWords(about.starts_at, "")} ${reason}` : reason,
-    };
+  const detail = refusal.detail.map((problem: unknown) => {
+    if (!isRecord(problem) || typeof problem.msg !== "string") return problem;
+    const place: unknown = Array.isArray(problem.loc)
+      ? problem.loc.find((part) => typeof part === "number")
+      : undefined;
+    const about = typeof place === "number" ? times[place] : undefined;
+    const reason = problem.msg.replace(TITLE_OR_MOMENT, inWords);
+    return { msg: about ? `“${about.title}” at ${inWords(about.starts_at)} ${reason}` : reason };
   });
   return new ApiFailure(refusal.status, { detail });
 }
