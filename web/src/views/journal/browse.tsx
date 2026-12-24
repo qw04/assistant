@@ -13,6 +13,7 @@ import { ByPriority, Days } from "./cards.tsx";
 import { categoriesQuery } from "./categories.ts";
 import { CategoryPicker } from "./category-picker.tsx";
 import { type Filters, type Order, PROGRESSES, useFilters } from "./filters.ts";
+import { WaitingLink } from "./found/waiting.tsx";
 import look from "./look.module.css";
 import { Pill, Pills } from "./pills.tsx";
 import { usePriorityIsOn } from "./priority.tsx";
@@ -45,6 +46,7 @@ export function BrowsePage() {
       <Link to={{ pathname: "write", search }} className={look.linkButton}>
         Write an entry
       </Link>
+      <WaitingLink />
       <div className={styles.browse}>
         <Statuses
           chosen={progress}

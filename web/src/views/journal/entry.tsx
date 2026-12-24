@@ -9,6 +9,7 @@ import { useSave } from "../../shared/use-save.ts";
 import { draftOfChange, forgetDraft } from "./drafts.ts";
 import styles from "./entry.module.css";
 import { Filing } from "./filing.tsx";
+import { FoundInEntry } from "./found/in-entry.tsx";
 import look from "./look.module.css";
 import { OneEntry } from "./one-entry.tsx";
 import { Photos } from "./photos.tsx";
@@ -33,6 +34,7 @@ export function EntryPage() {
             </>
           )}
           <Buttons entry={entry} />
+          {entry.deleted_at === null && <FoundInEntry entryId={entry.id} />}
         </article>
       )}
     </OneEntry>
