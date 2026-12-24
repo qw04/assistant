@@ -109,11 +109,55 @@ test.describe("when the sign-in ends while you type", () => {
     await expect(page.getByText("You are now signed in as bob@example.com")).toBeVisible();
     await expect(page.getByLabel("Title")).toHaveValue("Practise scales");
     await expectAccessible(page);
+  });
 
+  test("the page can be loaded again for whoever signed in", async ({ page, context }) => {
+    await signIn(context.request, "Bob");
+    const tab = await context.newPage();
+    await tab.goto("/app/tasks"); // any page of the app tells the others
     await page.getByRole("button", { name: "Load again" }).click();
     await expect(page.getByText("You are now signed in as")).toBeHidden();
     await expect(page.getByLabel("Title")).toHaveValue("");
   });
+});
+
+test("losing the connection too doesn't look like being signed in", async ({
+  page,
+  context,
+  request,
+}) => {
+  await page.goto("/app/settings/account");
+  await expect(listed(page)).toHaveCount(2);
+  await request.post("/sign-ins/end-others");
+  await signOutEverywhereElse(page).click();
+  await expect(noLongerSignedIn(page)).toBeVisible();
+
+  let tries = 0;
+  await page.route("**/account", (route) => {
+    tries += 1;
+    return route.abort();
+  });
+  const tab = await context.newPage();
+  await tab.goto("/app/");
+  await tab.evaluate(() => {
+    new BroadcastChannel("signed-in").postMessage(null);
+  });
+  await expect.poll(() => tries).toBeGreaterThan(1);
+  await expect(noLongerSignedIn(page)).toBeVisible();
+});
+
+test("the page to close after signing in again", async ({ page }) => {
+  await page.goto("/app/signed-in");
+  await expect(heading(page)).toHaveText("You are signed in");
+  await expect(page.getByText("Close this tab")).toBeVisible();
+});
+
+test("the API's docs send requests as whoever is signed in", async ({ page }) => {
+  await page.goto("/docs");
+  await page.getByRole("button", { name: "GET /account Read Account" }).click();
+  await page.getByRole("button", { name: "Try it out" }).click();
+  await page.getByRole("button", { name: "Execute" }).click();
+  await expect(page.getByText('"email": "ada@example.com"').first()).toBeVisible();
 });
 
 test("the account page shows who and where you are signed in", async ({ page, request }) => {
@@ -141,8 +185,12 @@ test("the account page shows who and where you are signed in", async ({ page, re
 
 test("signing out leads to the sign-in page and leaves nothing behind", async ({ page }) => {
   await page.goto("/app/settings/account");
+  await page.evaluate(() => {
+    sessionStorage.setItem("draft:new", "Dear diary");
+  });
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(heading(page)).toHaveText("Sign in");
+  expect(await page.evaluate(() => sessionStorage.getItem("draft:new"))).toBeNull();
   await page.goBack();
   await expect(heading(page)).toHaveText("Sign in");
   await expect(page.getByText("ada@example.com")).toBeHidden();

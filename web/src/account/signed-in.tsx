@@ -6,10 +6,10 @@ import type { Schemas } from "../shared/api/client.ts";
 import { Button, ButtonLink } from "../shared/button.tsx";
 import { Loaded } from "../shared/loaded.tsx";
 import { Page } from "../shared/page.tsx";
-import { accountQuery, googleAddress, isSignedOut } from "./account.ts";
+import { accountQuery, googleAddress, isSignedOut } from "../shared/account.ts";
 import styles from "./account.module.css";
 
-/** Tells the app's other tabs that this browser has just signed in. */
+/** Tells the app's other tabs that this one has found a sign-in, which may be a new one. */
 const CHANNEL = "signed-in";
 
 /**
@@ -19,8 +19,14 @@ const CHANNEL = "signed-in";
 export function SignedIn() {
   const account = useQuery(accountQuery);
   const here = useHref(useLocation());
+
+  // Only an answer ends it: a try that gets none leaves it as it was.
+  const [hasEnded, setHasEnded] = useState(false);
+  const endedNow = account.isSuccess ? false : isSignedOut(account.error) || hasEnded;
+  if (endedNow !== hasEnded) setHasEnded(endedNow);
+
   if (account.data !== undefined) {
-    return <WhileOpen account={account.data} hasEnded={isSignedOut(account.error)} />;
+    return <WhileOpen account={account.data} hasEnded={endedNow} />;
   }
   if (isSignedOut(account.error)) {
     return <Navigate to={{ pathname: "/sign-in", search: `?${then(here)}` }} replace />;
@@ -36,13 +42,19 @@ function then(here: string): string {
   return new URLSearchParams({ then: here }).toString();
 }
 
-function WhileOpen({ account, hasEnded }: { account: Schemas["AccountOut"]; hasEnded: boolean }) {
-  const [openedBy] = useState(account.email);
-  const isSomeoneElse = account.email !== openedBy;
+interface Props {
+  account: Schemas["AccountOut"];
+  hasEnded: boolean;
+}
+
+function WhileOpen({ account, hasEnded }: Props) {
+  const [openedBy] = useState(account);
+  const isSomeoneElse = account.id !== openedBy.id;
   const queries = useQueryClient();
 
   useEffect(() => {
     const channel = new BroadcastChannel(CHANNEL);
+    channel.postMessage(null);
     channel.onmessage = () => void queries.refetchQueries(accountQuery);
     return () => {
       channel.close();
@@ -72,8 +84,8 @@ function WhileOpen({ account, hasEnded }: { account: Schemas["AccountOut"]; hasE
           isSomeoneElse && (
             <>
               <p>
-                You are now signed in as {account.email}, but this page was opened by {openedBy}.
-                Copy anything you want to keep, then load the page again.
+                You are now signed in as {account.email}, but this page was opened by{" "}
+                {openedBy.email}. Copy anything you want to keep, then load the page again.
               </p>
               <Button
                 onClick={() => {
@@ -93,11 +105,6 @@ function WhileOpen({ account, hasEnded }: { account: Schemas["AccountOut"]; hasE
 
 /** Where signing in again leads, in a tab of its own, so that the first one keeps what it has. */
 export function SignedInAgainPage() {
-  useEffect(() => {
-    const channel = new BroadcastChannel(CHANNEL);
-    channel.postMessage(null);
-    channel.close();
-  }, []);
   return (
     <main className={styles.alone}>
       <Page title="You are signed in">

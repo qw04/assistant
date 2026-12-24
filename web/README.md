@@ -9,9 +9,9 @@ npm run check       # types, lint, format and every test; needs Postgres (`just 
 npm run build:test && npx playwright test -g "a message"   # some tests
 ```
 
-The development server needs a sign-in too. Sign in at http://localhost:8000 first: the browser is then signed in on both. `just web` never asks Google itself, because Google sends you back to :8000.
+The development server needs a sign-in too. Sign in at http://localhost:8000 first: the browser is then signed in on both. Signing in at :5173 works too, but Google sends you back to :8000.
 
-Every page of a view is only shown to someone signed in (`src/account/`). When a sign-in ends, the page stays as it is with a message above it, so a view has nothing to do for that.
+Every page of a view is only shown to someone signed in (`src/account/`). When a sign-in ends, the page stays as it is with a message above it, so a view has nothing to do for that. Signing out empties `sessionStorage`, so what a view keeps there never reaches the next person.
 
 ## Add to a view
 
@@ -26,6 +26,8 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | Saving                       | `useSave`, which gives an id to send so that trying again makes no second one                                                                   |
 | Forms                        | `Form` with the fields in `shared/fields.tsx`; what was typed stays if saving fails                                                             |
 | Dates and times              | `When` to show one, `shownDay` for a whole day, `DateTimeField` and `useInstantOf` to take one. Always on the owner's clock, never the device's |
+| Buttons                      | `Button`, or `ButtonLink` for a link out of the app                                                                                             |
+| Who is signed in             | `useQuery(accountQuery)` from `shared/account.ts`                                                                                               |
 | Saying that something worked | `useSay`                                                                                                                                        |
 | Saying that something failed | `Failure`, which `Form` and `Loaded` already hold                                                                                               |
 | Colours and spacing          | The variables in `src/base.css`, which cover light and dark                                                                                     |

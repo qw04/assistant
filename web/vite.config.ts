@@ -10,7 +10,9 @@ export default defineConfig(({ mode, command }) => {
       outDir: forTests ? "dist-test" : "dist",
       // Only the build for tests holds the gallery of shared parts, and maps to measure coverage.
       sourcemap: forTests,
-      rolldownOptions: { input: forTests ? ["index.html", "gallery.html"] : ["index.html"] },
+      rolldownOptions: {
+        input: ["index.html", "api-docs.html", ...(forTests ? ["gallery.html"] : [])],
+      },
       // The gateway lets the browser load files only, not content written into the page.
       assetsInlineLimit: 0,
     },

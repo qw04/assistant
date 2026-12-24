@@ -5,7 +5,7 @@ someone without a sign-in is meant to use it. The other tests then cover it.
 """
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
@@ -13,8 +13,9 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, _IncludedRouter
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.routing import BaseRoute, Route
 
 from assistant_accounts.testing import ADA, BOB, signed_in
 from gateway.app import create_app
@@ -23,6 +24,7 @@ from gateway.settings import Settings
 type Json = dict[str, Any]
 
 OPEN = {
+    "GET /openapi.json",
     "GET /healthz",
     "GET /readyz",
     "GET /auth/google",
@@ -126,6 +128,7 @@ def requests(ids: Json, words: str = "Scales") -> dict[str, Json]:
         "POST /calendars/file": {"params": {"name": words}, "content": calendar_of(words)},
         "POST /calendars/link": {"json": link},
         "PUT /calendars/{calendar_id}/file": {"content": calendar_of(words)},
+        "GET /day-plans": {"params": {"first_day": DAY, "last_day": "2027-01-10"}},
         "GET /day-plans/{day}": {},
         "GET /day-plans/{day}/inputs": {},
         "GET /day-plans/{day}/versions": {},
@@ -141,9 +144,11 @@ def requests(ids: Json, words: str = "Scales") -> dict[str, Json]:
         "GET /real-times": {"params": {"activity": SECRET}},
         "POST /tasks/{task_id}/complete": {},
         "POST /tasks/{task_id}/cancel": {},
-        "PATCH /entries/{entry_id}": {"json": {"text": f"{words} 2"}},
-        "PUT /entries/{entry_id}/reading": {"json": READING | {"text_version": 2}},
+        "PUT /entries/{entry_id}/reading": {
+            "json": READING | {"category_ids": [ids["category_id"]]}
+        },
         "POST /entries/{entry_id}/read": {},
+        "PATCH /entries/{entry_id}": {"json": {"text": f"{words} 2"}},
         "DELETE /entries/{entry_id}/add-ons/{name}": {},
         "DELETE /entries/{entry_id}/images/{image_id}": {},
         "DELETE /tasks/{task_id}": {},
@@ -232,7 +237,7 @@ async def shared_app(app: FastAPI, engine: AsyncEngine, settings: Settings, cloc
         return {"day": DAY, "base_version": 1, "blocks": []}
 
     async def read(_inputs: object) -> object:
-        return READING | {"text_version": 2}
+        return READING
 
     async def fetch(_link: str) -> bytes:
         return calendar_of("Lunch")
@@ -261,6 +266,7 @@ async def bob(
     ada: httpx.AsyncClient, shared_app: FastAPI, clock: Any
 ) -> AsyncIterator[httpx.AsyncClient]:
     stores = shared_app.state
+    await signed_in(stores.accounts, stores.sign_ins, BOB, clock())  # on another device
     cookie = await signed_in(stores.accounts, stores.sign_ins, BOB, clock())
     async with browser_with(shared_app, cookie) as browser:
         yield browser
@@ -293,19 +299,21 @@ NOTHING = unknown(
 )
 
 
+def addresses(routes: Iterable[BaseRoute]) -> set[str]:
+    """Also those left out of the API's description. Fails on a kind of route it doesn't know."""
+    found: set[str] = set()
+    for route in routes:
+        if isinstance(route, _IncludedRouter):
+            assert not route.include_context.prefix, "add the prefix to the addresses below"
+            found |= addresses(route.original_router.routes)
+        else:
+            assert isinstance(route, Route | APIRoute), route
+            found |= {f"{method} {route.path}" for method in (route.methods or set()) - {"HEAD"}}
+    return found
+
+
 def test_every_address_is_covered_here(app: FastAPI) -> None:
-    served = {
-        f"{method} {route.path}"
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods or ()
-    }
-    described = {
-        f"{method.upper()} {path}"
-        for path, methods in app.openapi()["paths"].items()
-        for method in methods
-    }
-    assert described | served == OPEN | requests(NOTHING).keys()
+    assert addresses(app.routes) == OPEN | requests(NOTHING).keys()
 
 
 async def test_without_a_sign_in_every_address_is_refused(anon: httpx.AsyncClient) -> None:
@@ -335,6 +343,7 @@ async def test_no_address_shows_or_changes_what_another_account_has(
         assert for_adas.status_code == for_nothing.status_code, f"{address}: {for_adas.text}"
         if not for_adas.is_success or address in reads:
             assert without(adas, for_adas) == without(made_up, for_nothing), address
+        assert SECRET not in for_adas.text, address
 
     everything = [await send(bob, address, unknown(adas), "Scales") for address in reads]
     shown_to_bob = "".join(response.text for response in everything)
@@ -343,6 +352,30 @@ async def test_no_address_shows_or_changes_what_another_account_has(
     assert SECRET not in shown_to_bob
     assert ADA.email not in shown_to_bob
     assert {address: (await send(ada, address, adas)).text for address in reads} == before
+
+
+async def test_one_id_of_another_account_among_your_own_is_refused(
+    ada: httpx.AsyncClient, bob: httpx.AsyncClient
+) -> None:
+    """Such as filing your own entry under someone else's category."""
+    adas, bobs = await save_one_of_everything(ada), await save_one_of_everything(bob)
+    mixed = 0
+    for address in requests(bobs):
+        used = [name for name in bobs if name.endswith("_id") and uses(address, bobs, name)]
+        for name in used if len(used) > 1 else []:
+            for_adas = await send(bob, address, bobs | {name: adas[name]})
+            made_up = bobs | {name: str(uuid4())}
+            for_nothing = await send(bob, address, made_up)
+            assert for_adas.status_code in (404, 422), f"{address} with {name}: {for_adas.text}"
+            assert for_adas.text.replace(adas[name], "") == for_nothing.text.replace(
+                made_up[name], ""
+            ), f"{address} with {name}"
+            mixed += 1
+    assert mixed >= 6
+
+
+def uses(address: str, ids: Json, name: str) -> bool:
+    return f"{{{name}}}" in address or ids[name] in json.dumps(requests(ids)[address], default=repr)
 
 
 def without(ids: Json, response: httpx.Response) -> str:

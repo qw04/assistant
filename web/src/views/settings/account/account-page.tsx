@@ -2,7 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { useNavigate } from "react-router";
 
-import { accountQuery } from "../../../account/account.ts";
+import { accountQuery } from "../../../shared/account.ts";
 import { answer, api, type Schemas } from "../../../shared/api/client.ts";
 import { Button } from "../../../shared/button.tsx";
 import { Failure } from "../../../shared/failure.tsx";
@@ -41,7 +41,10 @@ function SignOut() {
   const navigate = useNavigate();
   const signingOut = useSave(
     () => answer(api.POST("/auth/sign-out")),
-    () => void navigate("/sign-in"),
+    () => {
+      sessionStorage.clear(); // drafts, which the next person in this tab must not see
+      void navigate("/sign-in");
+    },
   );
   return (
     <>

@@ -76,6 +76,7 @@ test("the gallery is not in the built app", () => {
   execFileSync("npm", ["run", "build", "--", "--outDir", folder]);
   const files = readdirSync(folder);
   expect(files).toContain("index.html");
+  expect(files).toContain("api-docs.html");
   expect(files).not.toContain("gallery.html");
 });
 

@@ -111,7 +111,13 @@ def create_app(
         if owns_engine:
             await db.dispose()
 
-    app = FastAPI(title="Assistant gateway", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(
+        title="Assistant gateway",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=None,  # /docs is a page built with the web app (ADR 0015)
+        redoc_url=None,
+    )
     app.state.settings = settings
     app.state.engine = db
     sessions = make_sessions(db)

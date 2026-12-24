@@ -1311,6 +1311,7 @@ class JournalSettingsOut(BaseModel):
 
 
 class AccountOut(BaseModel):
+    id: str
     email: str
     name: str | None = Field(description="As Google gives it. Null until the first sign-in")
 

@@ -95,7 +95,11 @@ async def test_someone_let_in_signs_in_with_google(
     assert (await browser.get("/account")).status_code == 401
     response = await sign_in(browser, google)
     assert (response.status_code, response.headers["Location"]) == (303, "/app/")
-    assert (await browser.get("/account")).json() == {"email": "ada@example.com", "name": "Ada"}
+    assert (await browser.get("/account")).json() == {
+        "id": "me",
+        "email": "ada@example.com",
+        "name": "Ada",
+    }
     assert (await browser.post("/categories", json={"name": "Piano"})).status_code == 201
 
 
@@ -124,6 +128,10 @@ async def test_a_failed_sign_in_can_still_lead_back_to_where_you_were(
         "/\\evil.example",
         "/app",
         "/auth/google",
+        "/app/../docs",
+        "/app/journal/%2E%2e/../docs",
+        "/app/..",
+        "/app/..\\docs",
         "/app/\r\nSet-Cookie: a=b",
         "/app/\x00",
         f"/app/{'a' * 500}",
@@ -293,7 +301,11 @@ async def test_an_account_is_known_by_googles_id_after_the_first_sign_in(
     await sign_in(new_browser(), google)
     browser = new_browser()
     await sign_in(browser, google, Person(ADA.subject, "ada@new.example", "Ada L"))
-    assert (await browser.get("/account")).json() == {"email": "ada@new.example", "name": "Ada L"}
+    assert (await browser.get("/account")).json() == {
+        "id": "me",
+        "email": "ada@new.example",
+        "name": "Ada L",
+    }
     assert len((await browser.get("/sign-ins")).json()) == 2
 
 

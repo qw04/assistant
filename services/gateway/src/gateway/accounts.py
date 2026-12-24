@@ -26,10 +26,11 @@ router = APIRouter(tags=["account"])
 type Problem = Literal[
     "not-let-in", "cancelled", "over", "bad-answer", "no-answer", "too-often", "not-set-up"
 ]
-"""Why a sign-in failed. The app's sign-in page says each in plain words (web/src/account)."""
+"""Why a sign-in failed. The app's sign-in page says each in plain words (web/src/account/)."""
 
 _FIRST_PAGE = "/app/"
 _PAGE_OF_THE_APP = re.compile(r"/app/[!-~]{0,490}")
+_GOES_UP = re.compile(r"[/\\](\.|%2e){2}([/\\?#]|$)", re.IGNORECASE)
 _LEADS_BACK: dict[int | str, dict[str, Any]] = {
     303: {"description": "To Google or the app; to its sign-in page with a `problem` if it failed"}
 }
@@ -73,7 +74,8 @@ async def sign_in_with_google(
 ) -> RedirectResponse:
     """Open this in the browser to sign in. It leads to Google's own page."""
     # Only to a page of the app, so that a link to here can't lead anywhere else.
-    leads_to = then if _PAGE_OF_THE_APP.fullmatch(then) else _FIRST_PAGE
+    in_the_app = _PAGE_OF_THE_APP.fullmatch(then) and not _GOES_UP.search(then)
+    leads_to = then if in_the_app else _FIRST_PAGE
     google: Google | None = request.app.state.google
     if is_too_often(request):
         return _turned_away("too-often", leads_to)
@@ -157,7 +159,7 @@ async def sign_out(request: Request, response: Response, sign_ins: SignIns) -> N
 async def read_account(owner: Owner, accounts: Accounts) -> AccountOut:
     """The account you are signed in to."""
     account = await accounts.get(owner)
-    return AccountOut(email=account.email, name=account.name)
+    return AccountOut(id=account.id, email=account.email, name=account.name)
 
 
 @router.get("/sign-ins")

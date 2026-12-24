@@ -13,7 +13,11 @@ cp .env.example .env          # add the two values from Google, as below
 just up                       # Postgres, migrations, gateway on :8000, planner, scheduler
 ```
 
-You sign in with Google, so the app has to be registered there once, in the [Google Cloud console](https://console.cloud.google.com/auth/clients): an OAuth client of the type "Web application", with the redirect address `http://localhost:8000/auth/google/callback`. Put what it gives you in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and nowhere else.
+You sign in with Google, so the app has to be registered there once, in the [Google Cloud console](https://console.cloud.google.com/auth/overview):
+
+1. Create a project and fill in its consent screen: an app name and a contact address, for external users. Leave it in testing, add no permissions beyond name and email address, and add yourself as a test user.
+2. Create an OAuth client of the type "Web application", with the redirect address `http://localhost:8000/auth/google/callback`.
+3. Put what it gives you in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and nowhere else.
 
 There is no sign-up. Let yourself in by the address of your Google account; the first person let in gets everything saved so far:
 
@@ -109,7 +113,7 @@ PUT /entries/<id>/add-ons/priority
 Add an image to an entry by sending the file. JPEG, PNG, WebP and HEIC are accepted, up to 20 MB each and 20 to an entry. With your own `id`, sending it again after a dropped connection is safe:
 
 ```http
-POST /entries/<entry
+POST /entries/<id>/images?id=<a new id>
 
 <the file photo.heic>
 ```

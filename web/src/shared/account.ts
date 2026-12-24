@@ -6,8 +6,8 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 
-import { answer, api, queryDefaults } from "../shared/api/client.ts";
-import { ApiFailure } from "../shared/api/failure.ts";
+import { answer, api, queryDefaults } from "./api/client.ts";
+import { ApiFailure } from "./api/failure.ts";
 
 /** Who is signed in. Its error says that a sign-in has ended, and it then keeps who it was. */
 export const accountQuery = queryOptions({

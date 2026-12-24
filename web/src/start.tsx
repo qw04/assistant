@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import type { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 
-import { newQueryClient } from "./account/account.ts";
+import { newQueryClient } from "./shared/account.ts";
 import { MessagesProvider } from "./shared/messages.tsx";
 
 /** Puts a set of pages on the screen, with everything the shared parts need around them. */
