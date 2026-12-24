@@ -154,15 +154,17 @@ async def test_categories_are_listed_with_how_many_entries_they_show(
     assert await counts() == {"Work": 0}
 
 
-async def test_entries_in_no_category_can_be_listed(client: httpx.AsyncClient) -> None:
+async def test_entries_in_no_category_can_be_listed(client: httpx.AsyncClient, clock: Any) -> None:
     async def texts(**params: Any) -> list[str]:
         response = await client.get("/entries", params={"without_category": True} | params)
         return [entry["text"] for entry in response.json()]
 
     piano, work = await add(client, "Piano"), await add(client, "Work")
     await write(client, "A quiet day")
+    clock.now = clock.now.replace(day=10)
     await file(client, await write(client, "Scales"), piano)
     await file(client, await write(client, "Concert for work"), piano, work)
+    clock.now = clock.now.replace(day=11)
     await client.post("/tasks", json={"title": "Buy strings"})
     assert await texts() == ["A quiet day"]
     assert await texts(include_quick=True) == ["Buy strings", "A quiet day"]
