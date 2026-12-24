@@ -5,8 +5,20 @@ A personal assistant that keeps a journal of things you want to act on, plans wh
 ## Language
 
 **Owner**:
-The one person the assistant works for. Every **Reminder** belongs to an owner.
-_Avoid_: Account, customer
+The person whose data something is. Each owner has an **Account**, and sees only what is their own.
+_Avoid_: User, customer
+
+**Account**:
+What an **Owner** has with the assistant: an email address, a name and all their data. It is separate from how they sign in, so a way in can be added or changed without touching the data.
+_Avoid_: Profile, login
+
+**Let in**:
+To make an **Account** for an email address, so that the person who has it can sign in. Nobody can do it for themselves.
+_Avoid_: Invite, register, sign up
+
+**Sign-in**:
+One browser in which an **Owner** is signed in. It ends when they sign out, end it from another one, or don't use it for 30 days.
+_Avoid_: Session, login, device
 
 **Reminder**:
 Something the **Owner** wants to be told about at a **Due time**, with a title and optional notes.

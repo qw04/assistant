@@ -9,7 +9,7 @@ import os
 from assistant_database.engine import make_engine
 from assistant_database.migrations import upgrade
 
-LIBRARIES = ("assistant_reminders", "assistant_journal", "assistant_planner")
+LIBRARIES = ("assistant_accounts", "assistant_reminders", "assistant_journal", "assistant_planner")
 
 
 async def migrate(database_url: str) -> None:
