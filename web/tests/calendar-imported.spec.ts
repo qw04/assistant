@@ -6,11 +6,11 @@ import {
   heading,
   link,
   openBeside,
-  send,
   setClock,
   setZone,
   timed,
 } from "./support/calendar.ts";
+import { send } from "./support/send.ts";
 import { expect, test } from "./support/test.ts";
 
 const SECRET = "https://calendar.example.com/private-s3cret/basic.ics";

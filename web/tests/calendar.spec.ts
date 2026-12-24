@@ -6,11 +6,11 @@ import {
   FRIDAY_MORNING,
   heading,
   link,
-  send,
   setClock,
   setZone,
   timed,
 } from "./support/calendar.ts";
+import { send } from "./support/send.ts";
 import { expect, test } from "./support/test.ts";
 
 const ICS = `BEGIN:VCALENDAR
@@ -291,7 +291,7 @@ test("a day whose plan is out of date is marked, and says why", async ({ page, r
   ]);
   await expectFits(page);
 
-  await page.getByRole("link", { name: "Scales" }).click();
+  await page.getByRole("link", { name: /^Scales/ }).click();
   await expect(page.getByText("The day’s plan is out of date because of this block")).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "didn't start" })).toBeVisible();
   await expect(page.getByText("Didn’t start. Planned for 60 minutes.")).toBeVisible();

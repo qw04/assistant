@@ -14,7 +14,7 @@ import { useFocusKept } from "../../../shared/use-focus-kept.ts";
 import styles from "../calendar.module.css";
 import { commitmentQuery } from "../data.ts";
 import { addressOf } from "../periods.ts";
-import { useLeave } from "../../../shared/use-leave.ts";
+import { useGoOnTo } from "../../../shared/use-go-on-to.ts";
 import { BringBack } from "./bring-back.tsx";
 import { EventFields, type Fields } from "./event-fields.tsx";
 import {
@@ -193,7 +193,7 @@ function SkippedWeeks({ event, zone }: Props) {
 
 function DeleteEvent({ event, back }: { event: FixedEvent; back: string }) {
   const say = useSay();
-  const leave = useLeave();
+  const goBack = useGoOnTo(back);
   const deleting = useSaveEvent(
     () =>
       answer(
@@ -203,7 +203,7 @@ function DeleteEvent({ event, back }: { event: FixedEvent; back: string }) {
       ),
     () => {
       say(`“${event.title}” deleted`);
-      leave(back);
+      goBack();
     },
   );
   return (

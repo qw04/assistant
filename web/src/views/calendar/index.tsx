@@ -5,6 +5,8 @@ import { AddEventPage } from "./fixed/add-page.tsx";
 import { EventPage } from "./fixed/event-page.tsx";
 import { WeeklyEventsPage } from "./fixed/weekly-page.tsx";
 import { ImportedPage } from "./imported/imported-page.tsx";
+import { AddPage } from "./planning/add-page.tsx";
+import { VersionsPage } from "./planning/versions-page.tsx";
 import { PeriodPage } from "./period-page.tsx";
 
 export const calendar: View = {
@@ -17,6 +19,8 @@ export const calendar: View = {
     { path: "week/:named?", element: <PeriodPage kind="week" /> },
     { path: "month/:named?", element: <PeriodPage kind="month" /> },
     { path: "day/:named/blocks/:id", element: <BlockPage /> },
+    { path: "day/:named/add/:taskId", element: <AddPage /> },
+    { path: "day/:named/versions", element: <VersionsPage /> },
     { path: "day/:named/commitments/:id", element: <CommitmentPage /> },
     { path: "day/:named/all-day/:id", element: <AllDayEventPage /> },
     { path: "day/:named/new-event", element: <AddEventPage /> },

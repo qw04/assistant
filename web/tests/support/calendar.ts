@@ -2,21 +2,10 @@
 
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
-import { expect, expectAccessible, expectNoSidewaysScroll } from "./test.ts";
+import { send } from "./send.ts";
+import { expectAccessible, expectNoSidewaysScroll } from "./test.ts";
 
 export const FRIDAY_MORNING = "2027-01-08T08:00:00Z";
-
-/** Sends something to the API as the owner's other devices would, and gives its answer. */
-export async function send<Answer = unknown>(
-  request: APIRequestContext,
-  method: "POST" | "PUT" | "PATCH" | "DELETE",
-  path: string,
-  data: object = {},
-): Promise<Answer> {
-  const response = await request.fetch(path, { method, data });
-  expect(response.ok(), await response.text()).toBe(true);
-  return (await (response.status() === 204 ? undefined : response.json())) as Answer;
-}
 
 export const setClock = (request: APIRequestContext, now: string) =>
   send(request, "POST", "/test/clock", { now });

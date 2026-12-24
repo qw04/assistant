@@ -13,7 +13,7 @@ import { useSay } from "../../shared/messages.tsx";
 import { settingsQuery, useInstantOf, When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { clockAt, shownDay } from "../../shared/time.ts";
-import { useLeave } from "../../shared/use-leave.ts";
+import { useGoOnTo } from "../../shared/use-go-on-to.ts";
 import { useSave } from "../../shared/use-save.ts";
 import { canComplete, type Task, taskQuery, useShowTask, useTasksChanged } from "./data.ts";
 import {
@@ -164,10 +164,7 @@ function ClosedDetails({ task }: { task: Task }) {
 
 /** Each leads back to the list. */
 function Actions({ task }: { task: Task }) {
-  const leave = useLeave();
-  const toList = () => {
-    leave("/tasks");
-  };
+  const toList = useGoOnTo("/tasks");
   const completing = useTaskAction(task, "complete", toList);
   const cancelling = useTaskAction(task, "cancel", toList);
   const deleting = useTaskAction(task, "delete", toList);

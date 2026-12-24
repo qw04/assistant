@@ -28,6 +28,21 @@ export const daysQuery = (first: string, last: string) =>
     refetchInterval: everyMinute,
   });
 
+/** What a day can be planned with: the tasks that wait, and the rules. */
+export const inputsQuery = (day: string) =>
+  queryOptions({
+    queryKey: [...CALENDAR_KEY, "inputs", day],
+    queryFn: () => answer(api.GET("/day-plans/{day}/inputs", { params: { path: { day } } })),
+    refetchInterval: everyMinute,
+  });
+
+/** Every version of a day's plan, oldest first. */
+export const versionsQuery = (day: string) =>
+  queryOptions({
+    queryKey: [...CALENDAR_KEY, "versions", day],
+    queryFn: () => answer(api.GET("/day-plans/{day}/versions", { params: { path: { day } } })),
+  });
+
 export const commitmentQuery = (id: string) =>
   queryOptions({
     queryKey: [...CALENDAR_KEY, "commitment", id],
@@ -68,8 +83,8 @@ export function useSaveInCalendar<Input, Output>(
   );
 }
 
-/** The day it is on the owner's clock, also once midnight passes; undefined until that is known. */
-export function useToday(): string | undefined {
+/** The moment it is, to the minute, for as long as the page stays open. */
+export function useNow(): string {
   const [now, setNow] = useState(() => new Date().toISOString());
   useEffect(() => {
     const timer = setInterval(() => {
@@ -79,6 +94,16 @@ export function useToday(): string | undefined {
       clearInterval(timer);
     };
   }, []);
+  return now;
+}
+
+/** On the device's clock. The API has the last word. */
+export const hasStarted = ({ starts_at }: { starts_at: string }, now: string) =>
+  Date.parse(starts_at) <= Date.parse(now);
+
+/** The day it is on the owner's clock, also once midnight passes; undefined until that is known. */
+export function useToday(): string | undefined {
+  const now = useNow();
   const settings = useQuery(settingsQuery);
   return settings.data && dayAt(now, settings.data.timezone);
 }

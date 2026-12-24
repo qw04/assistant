@@ -7,11 +7,11 @@ import {
   heading,
   link,
   openBeside,
-  send,
   setClock,
   setZone,
   timed,
 } from "./support/calendar.ts";
+import { send } from "./support/send.ts";
 import { expect, expectAccessible, test } from "./support/test.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });

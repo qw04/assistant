@@ -11,7 +11,7 @@ import { settingsQuery, useInstantOf } from "../../../shared/owner-time.tsx";
 import { Page } from "../../../shared/page.tsx";
 import { dayAt, shownDay } from "../../../shared/time.ts";
 import { addressOf, dayNamed } from "../periods.ts";
-import { useLeave } from "../../../shared/use-leave.ts";
+import { useGoOnTo } from "../../../shared/use-go-on-to.ts";
 import { EventFields, type Fields } from "./event-fields.tsx";
 import { useSaveEvent } from "./events.ts";
 
@@ -39,7 +39,7 @@ function AddEvent({ day, zone }: { day: string; zone: string }) {
   });
   const instantOf = useInstantOf();
   const say = useSay();
-  const leave = useLeave();
+  const goOnTo = useGoOnTo(addressOf("day", day));
   const adding = useSaveEvent(
     async ({ title, starts, ends, weekly, lastDay }: Fields, id) =>
       answer(
@@ -55,7 +55,7 @@ function AddEvent({ day, zone }: { day: string; zone: string }) {
       ),
     (_, event) => {
       say("Event added");
-      leave(addressOf("day", dayAt(event.starts_at, zone)));
+      goOnTo(addressOf("day", dayAt(event.starts_at, zone)));
     },
   );
   return (
