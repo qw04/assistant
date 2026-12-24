@@ -1,7 +1,8 @@
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from datetime import UTC, datetime
+from typing import Protocol
 
 import structlog
 
@@ -31,13 +32,11 @@ class ReminderSync:
         reminders: ReminderStore,
         owner: str,
         clock: Callable[[], datetime] = _utc_now,
-        interval_seconds: float = 5.0,
     ) -> None:
         self._planner = planner
         self._reminders = reminders
         self._owner = owner
         self._clock = clock
-        self._interval = interval_seconds
         self._synced_change = 0  # no change has this number, so a new start checks everything
 
     async def tick(self) -> None:
@@ -62,10 +61,6 @@ class ReminderSync:
         if result.created or result.cancelled:
             log.info("planner.reminders_synced", created=result.created, cancelled=result.cancelled)
 
-    async def run(self, stop: asyncio.Event) -> None:
-        """Tick every interval until `stop` is set. A failed tick is logged and retried."""
-        await _run_every(self._interval, self.tick, stop)
-
 
 class CalendarRefresh:
     """Reads imported calendars again after an hour, or a change of the owner's time zone.
@@ -79,12 +74,10 @@ class CalendarRefresh:
         calendars: CalendarStore,
         owner: str,
         clock: Callable[[], datetime] = _utc_now,
-        interval_seconds: float = 60.0,
     ) -> None:
         self._calendars = calendars
         self._owner = owner
         self._clock = clock
-        self._interval = interval_seconds
 
     async def tick(self) -> None:
         """Read each calendar that is due. One that fails doesn't hold up the others."""
@@ -100,10 +93,6 @@ class CalendarRefresh:
                 if failure is not None:
                     log.warning("planner.calendar_failed", calendar_id=str(due.id), reason=failure)
 
-    async def run(self, stop: asyncio.Event) -> None:
-        """Tick every interval until `stop` is set. A failed tick is logged and retried."""
-        await _run_every(self._interval, self.tick, stop)
-
 
 class RepeatingTasks:
     """Adds the coming week's tasks of each repeating one, and lapses those left behind.
@@ -116,30 +105,67 @@ class RepeatingTasks:
         repeating: RepeatingTaskStore,
         owner: str,
         clock: Callable[[], datetime] = _utc_now,
-        interval_seconds: float = 60.0,
     ) -> None:
         self._repeating = repeating
         self._owner = owner
         self._clock = clock
-        self._interval = interval_seconds
 
     async def tick(self) -> None:
         kept_up = await self._repeating.keep_up(self._owner, self._clock())
         if kept_up.added or kept_up.lapsed:
             log.info("planner.repeating_tasks_kept_up", added=kept_up.added, lapsed=kept_up.lapsed)
 
+
+class Work(Protocol):
+    """One kind of work for one owner, such as `ReminderSync`."""
+
+    async def tick(self) -> None: ...
+
+
+class EveryAccount:
+    """Does one kind of work for every account, again and again.
+
+    The accounts are looked up each time, so a new one needs no restart. Each has a task
+    of its own: one that fails is logged and tried again, and one that takes long misses
+    turns itself, but neither holds up the others.
+    """
+
+    def __init__(
+        self,
+        accounts: Callable[[], Awaitable[Collection[str]]],
+        work_for: Callable[[str], Work],
+        interval_seconds: float,
+    ) -> None:
+        self._accounts = accounts
+        self._work_for = work_for
+        self._interval = interval_seconds
+        self._work: dict[str, Work] = {}
+        self._busy: set[str] = set()
+
     async def run(self, stop: asyncio.Event) -> None:
-        """Tick every interval until `stop` is set. A failed tick is logged and retried."""
-        await _run_every(self._interval, self.tick, stop)
+        """Start a round every interval until `stop` is set, then let what has begun finish."""
+        async with asyncio.TaskGroup() as tasks:
+            while not stop.is_set():
+                try:
+                    await self._start_round(tasks)
+                except Exception:
+                    log.exception("planner.accounts_unreadable")
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=self._interval)
 
+    async def _start_round(self, tasks: asyncio.TaskGroup) -> None:
+        accounts = await self._accounts()
+        # Work is kept between rounds because it remembers what it has already done.
+        self._work = {id_: self._work.get(id_) or self._work_for(id_) for id_ in accounts}
+        for account_id in self._work.keys() - self._busy:
+            self._busy.add(account_id)
+            tasks.create_task(self._do(account_id, self._work[account_id]))
 
-async def _run_every(
-    seconds: float, tick: Callable[[], Awaitable[None]], stop: asyncio.Event
-) -> None:
-    while not stop.is_set():
-        try:
-            await tick()
-        except Exception:
-            log.exception("planner.tick_failed")
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=seconds)
+    async def _do(self, account_id: str, work: Work) -> None:
+        with structlog.contextvars.bound_contextvars(account_id=account_id):
+            try:
+                await work.tick()
+            except Exception:
+                log.exception("planner.tick_failed")
+            finally:
+                self._busy.discard(account_id)
