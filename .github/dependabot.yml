@@ -1,5 +1,6 @@
 # One pull request a week with every update that is at least 7 days old (docs/updates.md).
-# Security updates, once turned on in the repository's settings, don't wait and come by themselves.
+# Security updates, once turned on in the repository's settings, come by themselves and skip the
+# cooldown below. The packages' own 7 days may still hold one back; the same page says how to let it through.
 version: 2
 
 multi-ecosystem-groups:
@@ -40,6 +41,9 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
       - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # Every pyproject.toml has to allow a new line of uv too.
+      - dependency-name: "*astral-sh/uv"
         update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: docker-compose

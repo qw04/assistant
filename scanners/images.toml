@@ -1,13 +1,16 @@
-# What the weekly scan leaves out of container images. Give every entry a reason.
+# What the weekly scan leaves out of container images. Give every entry a reason and an end,
+# and a row under Exceptions in CONSTRAINTS.md.
 
 [[PackageOverrides]]
 ecosystem = "Go"
 name = "stdlib"
 vulnerability.ignore = true
+effectiveUntil = 2027-06-30
 reason = "gosu in the Postgres image, which only changes user at start-up and never uses the network. Only Postgres's maintainers can rebuild it."
 
 [[PackageOverrides]]
 ecosystem = "Go"
 name = "golang.org/x/sys"
 vulnerability.ignore = true
+effectiveUntil = 2027-06-30
 reason = "As above."

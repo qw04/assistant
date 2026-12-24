@@ -1,8 +1,8 @@
 # Constraints
 
-Last reviewed: 2026-12-21 by @qw04
+Last reviewed: 2026-12-24 by @qw04
 
-The quality bar for this repository. CI enforces every row; a pull request that fails one does not merge. The one row marked "every Monday" runs by itself instead, and opens an issue when it fails.
+The quality bar for this repository. CI enforces every row; a pull request that fails one does not merge. Two rows work differently: the age of dependencies is enforced by uv and npm when a version is locked, and known weaknesses with a fix are looked for every Monday, which opens an issue.
 
 ## Floor (always enforced)
 
@@ -46,3 +46,5 @@ Coverage only moves up: when a change raises it, raise `fail_under`, or `LEAST` 
 | ID | Rule | Path | Reason | Owner | Expires |
 |----|------|------|--------|-------|---------|
 | G1 | gitleaks `curl-auth-header` | `README.md` in commit 64cd5e3 | The local placeholder token `dev-token` in a curl example; the README now reads it from `$API_TOKEN` | @qw04 | never (history) |
+| A1 | Age of dependencies | Versions in `uv.lock` and `web/package-lock.json` from before the rule, such as `starlette` 1.11.2 and `vite` 8.4.6 | Already in use when the rule came | @qw04 | 2026-12-31, when all are a week old |
+| W1 | Known weaknesses with a fix | Go's `stdlib` and `golang.org/x/sys` in `scanners/images.toml` | They are in gosu, in the Postgres image. It only changes user at start-up, and only the image's maintainers can rebuild it | @qw04 | 2027-06-30 |

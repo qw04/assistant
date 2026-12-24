@@ -7,7 +7,9 @@
   | [
       .affected[]?
       | select(.package.ecosystem == $package.ecosystem and .package.name == $package.name)
-      | .ranges[]?.events[]?.fixed // empty
+      | .ranges[]?
+      | select(.type != "GIT") # a commit that nobody has released yet
+      | .events[]?.fixed // empty
     ] as $fixes
   | select($fixes | length > 0)
   | "\($package.name) \($package.version) (\($package.ecosystem)): \(.id), fixed in \($fixes | unique | join(" or "))"

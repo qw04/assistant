@@ -19,15 +19,17 @@ case "${1:-}" in
       scan image --format json --config /repo/scanners/images.toml --archive /scan/image.tar)
     ;;
   *)
-    sed -n '2,4s/^# *//p' "$0"
+    echo "Usage: scanners/weekly.sh packages, or scanners/weekly.sh image <name>" >&2
     exit 2
     ;;
 esac
 
-# It answers 0 for nothing found and 1 for something found. Anything else is a scan that didn't work.
+# It answers 0 for nothing found and 1 for something found. Docker answers 1 too when it can't start
+# the scanner, so only a whole report counts as a scan that worked.
 status=0
 docker compose run --rm -T "${scan[@]}" > "$work/report.json" 2> "$work/log" || status=$?
-if [ "$status" -gt 1 ] || grep -q "Error running vulnmatch" "$work/log"; then
+if [ "$status" -gt 1 ] || grep -q "Error running vulnmatch" "$work/log" ||
+  ! jq -e '.results | type == "array"' "$work/report.json" > /dev/null; then
   cat "$work/log" >&2
   echo "The scan did not work." >&2
   exit 2

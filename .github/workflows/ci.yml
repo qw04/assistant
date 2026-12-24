@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Main requires this check, by this name. It passes only if every job it needs did, so a new job
-  # with checks or tests belongs in `needs`.
+  # Main requires this check, by this name. It passes only if every job it needs did, except
+  # that no image may need building. A new job with checks or tests belongs in `needs`.
   checks:
     name: Lint, types, tests
     needs: [backend, web-lint, web-tests, changes, image]

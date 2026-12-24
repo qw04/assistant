@@ -1,6 +1,6 @@
 # The web app
 
-React and TypeScript, built with Vite and served by the gateway under `/app` ([ADR 0015](../docs/adr/0015-the-gateway-serves-the-web-app-under-app.md)). It holds no rules of its own: the backend checks everything.
+React and TypeScript, built with Vite and served by the gateway under `/app` ([ADR 0015](../docs/adr/0015-the-gateway-serves-the-web-app-under-app.md)). It holds no rules of its own: the backend checks everything. It needs Node 24.
 
 ```sh
 npm run dev         # http://localhost:5173/app/, with the gateway on :8000 (`just up`)
