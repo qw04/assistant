@@ -120,6 +120,15 @@ test("words are picked with the keyboard and become a reminder", async ({ page, 
   await field.press("ArrowLeft");
   await expect(picked).toHaveText("Picked: “Pay for the lesson.”");
 
+  // Nothing can be changed in it.
+  await field.press("ControlOrMeta+a");
+  await field.press("Backspace");
+  await page.keyboard.type("Buy");
+  await page.keyboard.insertText("strings");
+  await expect(field).toHaveValue("Rest today.\nPay for the lesson.");
+  await pick(field, "Pay for the lesson.");
+  await expect(picked).toHaveText("Picked: “Pay for the lesson.”");
+
   await expect(page.getByLabel("Title")).toHaveValue("Pay for the lesson");
   await page.getByLabel("Title").fill("Pay the teacher");
   await page.getByLabel("What to make").selectOption("reminder");

@@ -155,6 +155,19 @@ function PickWords({
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
 
+  // The field isn't `readOnly`, because then many browsers keep the arrow keys from moving in it.
+  // Instead it refuses every change. React's `onBeforeInput` misses some, such as deleting.
+  useEffect(() => {
+    const element = field.current;
+    const refuse = (event: Event) => {
+      event.preventDefault();
+    };
+    element?.addEventListener("beforeinput", refuse);
+    return () => {
+      element?.removeEventListener("beforeinput", refuse);
+    };
+  }, []);
+
   // React's own `onSelect` misses changes that no key or mouse button ends, such as those made with
   // the handles on a phone.
   useEffect(() => {
