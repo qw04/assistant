@@ -13,7 +13,7 @@ import { addressOf, dayNamed } from "../periods.ts";
 import { spanFrom, timesWith, useChangePlan } from "./change-plan.ts";
 import styles from "./planning.module.css";
 import { TimeForm } from "./time-form.tsx";
-import { firstLength } from "./waiting-tasks.tsx";
+import { firstLength, minutesToPlan } from "./waiting-tasks.tsx";
 
 /** Puts a waiting task into a day without dragging it. */
 export function AddPage() {
@@ -54,7 +54,7 @@ function AddTask({ inputs: { current, rules }, task }: Props) {
   return (
     <div className={styles.section}>
       <h2>{task.title}</h2>
-      <p>{`${minutesInWords(task.unplanned_minutes ?? 0)} to plan.`}</p>
+      <p>{`${minutesInWords(minutesToPlan(task))} to plan.`}</p>
       <TimeForm
         plan={current}
         action="Put it in the day"

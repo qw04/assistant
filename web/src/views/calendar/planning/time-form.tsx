@@ -62,6 +62,6 @@ function hoursInWords(
   if (hours_start === null || hours_end === null) {
     return "This weekday has no planning hours. Your settings can give it some.";
   }
-  const [from, to] = [hours_start, hours_end].map((at) => shown(at, timezone, "time"));
-  return `This day’s planning hours are ${from ?? ""} to ${to ?? ""}.`;
+  const from = shown(hours_start, timezone, "time");
+  return `This day’s planning hours are ${from} to ${shown(hours_end, timezone, "time")}.`;
 }

@@ -64,14 +64,7 @@ export function timesWith(
   { out, put }: { out?: string | undefined; put?: PlannedTime },
 ): PlannedTime[] {
   const others = plan.blocks.filter(({ id }) => id !== out);
-  // It is there already if an earlier try was saved but its answer was lost.
-  const isThere = others.some(
-    (other) =>
-      other.task_id === put?.task_id &&
-      Date.parse(other.starts_at) === Date.parse(put.starts_at) &&
-      Date.parse(other.ends_at) === Date.parse(put.ends_at),
-  );
-  return put === undefined || isThere ? others : [...others, put];
+  return put === undefined ? others : [...others, put];
 }
 
 /** From what the clock says on the plan's day, such as "09:30", for this many minutes. */

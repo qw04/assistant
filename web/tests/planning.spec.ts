@@ -178,6 +178,23 @@ test("a refused plan says every reason, and the day stays as it was", async ({ p
   expect(await saved(request)).toEqual(["Scales 09:00 60"]);
 });
 
+test("a refusal says which other day a block is too close to", async ({ page, request }) => {
+  await addBlock(request, "Scales", "19:00", "20:00");
+  await addTask(request, "Essay");
+  await send(request, "PATCH", "/settings", {
+    timezone: "Asia/Kolkata", // where that is on Sunday, from 00:30
+    planning_hours: { sunday: { start: "00:00", end: "21:00" } },
+  });
+  await page.goto("/app/calendar/day/2027-01-10");
+  await page.getByRole("link", { name: "Choose a time for “Essay”" }).click();
+  await page.getByLabel("Starts at").fill("01:35");
+  await button(page, "Put it in the day").click();
+  await expect(alert(page)).toHaveText(
+    '“Essay” at 01:35 must be at least 10 minutes from "Scales" in the plan for Sat 9 Jan 2027, 00:30 to 01:30.',
+  );
+  await expectFits(page);
+});
+
 test("a day without planning hours says so", async ({ page, request }) => {
   await addTask(request, "Essay");
   await send(request, "PATCH", "/settings", { planning_hours: { saturday: null } });

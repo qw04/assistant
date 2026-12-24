@@ -49,13 +49,13 @@ interface TaskProps extends Pick<Props, "day" | "propsFor"> {
 }
 
 function WaitingTask({ day, task, rules, propsFor }: TaskProps) {
-  const { id, title, unplanned_minutes, deadline } = task;
+  const { id, title, deadline } = task;
   return (
     <li {...propsFor({ taskId: id, title, minutes: firstLength(task, rules) })}>
       <div>
         <p className={styles.title}>{title}</p>
         <p className={styles.quiet}>
-          {`${minutesInWords(unplanned_minutes ?? 0)} to plan`}
+          {`${minutesInWords(minutesToPlan(task))} to plan`}
           {deadline !== null && (
             <>
               , due <When at={deadline} />
@@ -71,10 +71,13 @@ function WaitingTask({ day, task, rules, propsFor }: TaskProps) {
   );
 }
 
+/** Only a task without a duration has null, and that doesn't wait: it can't be planned yet. */
+export const minutesToPlan = ({ unplanned_minutes }: Schemas["TaskOut"]) => unplanned_minutes ?? 0;
+
 /** How long its block is until the owner says otherwise: all it needs, if one block can be that. */
 export function firstLength(
-  { unplanned_minutes }: Schemas["TaskOut"],
+  task: Schemas["TaskOut"],
   { max_block_minutes }: Inputs["rules"],
 ): number {
-  return Math.min(unplanned_minutes ?? max_block_minutes, max_block_minutes);
+  return Math.min(minutesToPlan(task), max_block_minutes);
 }
