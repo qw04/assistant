@@ -59,6 +59,7 @@ from gateway import (
 )
 from gateway.settings import Settings
 from gateway.slowing import SignInLimit
+from gateway.web_app import serve_web_app
 
 log = structlog.get_logger()
 ADD_ONS = (PRIORITY,)
@@ -189,4 +190,6 @@ def create_app(
             return JSONResponse({"status": "database unreachable"}, status_code=503)
         return {"status": "ready"}
 
+    if settings.web_folder is not None:
+        serve_web_app(app, settings.web_folder)
     return app

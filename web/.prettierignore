@@ -1,0 +1,7 @@
+dist
+dist-test
+coverage
+test-results
+openapi.json
+package-lock.json
+src/shared/api/types.gen.ts

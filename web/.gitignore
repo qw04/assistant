@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-test/
+coverage/
+test-results/
+playwright-report/
+# Made from the API's own description by `npm run api-types`
+openapi.json
+src/shared/api/types.gen.ts

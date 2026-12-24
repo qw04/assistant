@@ -49,6 +49,7 @@ def settings(tmp_path: Path) -> Settings:
         google_client_id=CLIENT_ID,
         google_client_secret=SecretStr(CLIENT_SECRET),
         images_folder=tmp_path / "images",
+        web_folder=None,
     )
 
 

@@ -1,0 +1,14 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  justify-items: start;
+}
+
+.page > * {
+  max-width: 100%;
+}
+
+.page h1:focus {
+  outline: none;
+}

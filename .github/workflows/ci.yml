@@ -43,6 +43,27 @@ jobs:
         run: uv run mypy libs services tests
       - name: Tests (migrations run from zero against real Postgres)
         run: uv run pytest --cov --cov-report=term-missing
+      # The web app is checked in this job because it is one that main requires.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install the web app
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+      - name: Web app types (made from the API's description), lint and format
+        working-directory: web
+        run: |
+          npm run typecheck
+          npm run lint
+      - name: Web app tests (real browsers against the real gateway and Postgres)
+        working-directory: web
+        env:
+          SAFARI: "1"
+        run: npm test
 
   scan:
     name: Secrets and dependency scan
@@ -67,7 +88,7 @@ jobs:
         uses: dorny/paths-filter@v4
         with:
           filters: |
-            gateway: ['services/gateway/**', 'libs/**', 'uv.lock', 'pyproject.toml', '.dockerignore']
+            gateway: ['services/gateway/**', 'web/**', 'libs/**', 'uv.lock', 'pyproject.toml', '.dockerignore']
             planner: ['services/planner/**', 'libs/**', 'uv.lock', 'pyproject.toml', '.dockerignore']
             scheduler: ['services/scheduler/**', 'libs/**', 'uv.lock', 'pyproject.toml', '.dockerignore']
 
