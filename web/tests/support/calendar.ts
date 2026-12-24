@@ -41,3 +41,22 @@ export async function openBeside(page: Page, address: string): Promise<Page> {
   await beside.goto(address);
   return beside;
 }
+
+/** A calendar file with these events, each an hour long. */
+export function ics(...events: [title: string, start: string][]): string {
+  const lines = events.flatMap(([title, start]) => [
+    "BEGIN:VEVENT",
+    `UID:${title}`,
+    `DTSTART:${start}`,
+    "DURATION:PT1H",
+    `SUMMARY:${title}`,
+    "END:VEVENT",
+  ]);
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR", ""].join("\r\n");
+}
+
+export const file = (content: string) => ({
+  name: "family.ics",
+  mimeType: "text/calendar",
+  buffer: Buffer.from(content),
+});

@@ -40,3 +40,14 @@ export async function category(
   }
   return id;
 }
+
+/** A real picture. Not a screenshot, which adds a style that the app's rules refuse in Safari. */
+export async function picture(page: Page, name: string) {
+  const address = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.getContext("2d")?.fillRect(0, 0, 300, 150);
+    return canvas.toDataURL("image/jpeg");
+  });
+  const buffer = Buffer.from(address.replace(/^.*,/, ""), "base64");
+  return { name, mimeType: "image/jpeg", buffer };
+}
