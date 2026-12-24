@@ -6,6 +6,8 @@ It serves the app built for tests, and adds addresses the real gateway doesn't h
 POST /test/empty takes everything out of the database, so each test starts with nothing.
 POST /test/sign-in lets Ada in, or Bob, and signs in the browser that sends it.
 GET /test/google is where signing in leads, instead of to Google's own page.
+POST /test/work has the planner and the scheduler do once what they otherwise do every few
+seconds: give blocks their reminders, and fire the reminders that are due.
 POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
 Nobody is signed out by it, however far it moves.
 """
@@ -34,12 +36,18 @@ from assistant_accounts.testing import (
     StandInGoogle,
     signed_in,
 )
-from assistant_database.engine import make_engine
+from assistant_database.engine import make_engine, make_sessions
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
+from assistant_events import ReminderDue
+from assistant_planner.store import PlannerStore
+from assistant_reminders.store import ReminderStore
 from gateway import cookies
 from gateway.app import create_app
+from gateway.auth import Owner
 from gateway.settings import Settings
 from gateway.slowing import SignInLimit
+from planner.loop import ReminderSync
+from scheduler.loop import Scheduler
 from tests.libraries import LIBRARIES
 
 
@@ -61,6 +69,10 @@ async def use_own_database() -> None:
 
 EVE = Person("1003", "eve@example.com", "Eve")
 """Has a Google account, but nobody let her in."""
+
+
+async def _tell_nobody(event: ReminderDue) -> None:
+    """Nothing in the tests listens for what fires."""
 
 
 async def main() -> None:
@@ -109,6 +121,14 @@ async def main() -> None:
                 ways["Cancel"] = f"/auth/google/callback?error=access_denied&state={state}"
                 links = (f'<p><a href="{escape(way)}">{name}</a></p>' for name, way in ways.items())
                 return HTMLResponse(f"<title>Not Google</title>{''.join(links)}")
+
+            sessions = make_sessions(engine)
+            reminders = ReminderStore(sessions)
+
+            @app.post("/test/work", status_code=204)
+            async def work(owner: Owner) -> None:
+                await ReminderSync(PlannerStore(sessions), reminders, owner, clock).tick()
+                await Scheduler(reminders, _tell_nobody, clock).tick()
 
             @app.post("/test/clock", status_code=204)
             async def set_clock(now: Annotated[AwareDatetime, Body(embed=True)]) -> None:

@@ -195,3 +195,19 @@ test("signing out leads to the sign-in page and leaves nothing behind", async ({
   await expect(heading(page)).toHaveText("Sign in");
   await expect(page.getByText("ada@example.com")).toBeHidden();
 });
+
+test("the account page does without what isn't known", async ({ page }) => {
+  // Google may leave out the name, and a browser needn't say what it is.
+  await page.route("/account", async (route) => {
+    const account = (await (await route.fetch()).json()) as object;
+    await route.fulfill({ json: { ...account, name: null } });
+  });
+  await page.route("/sign-ins", async (route) => {
+    const [signIn] = (await (await route.fetch()).json()) as object[];
+    await route.fulfill({ json: [{ ...signIn, browser: null }] });
+  });
+  await page.goto("/app/settings/account");
+  await expect(page.getByText("Signed in with Google as ada@example.com")).toBeVisible();
+  await expect(listed(page)).toHaveCount(1);
+  await expect(listed(page)).toContainText("Unknown browser");
+});
