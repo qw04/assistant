@@ -31,7 +31,11 @@ services:
 
   gateway:
     build: { context: ., dockerfile: services/gateway/Dockerfile }
-    environment: *app-env
+    environment:
+      <<: *app-env
+      APP_ADDRESS: ${APP_ADDRESS:-http://localhost:8000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     ports: ["8000:8000"]
     volumes:
       - images:/data/images

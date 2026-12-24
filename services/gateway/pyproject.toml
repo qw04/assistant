@@ -3,6 +3,7 @@ name = "gateway"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "assistant-accounts",
     "assistant-database",
     "assistant-ical",
     "assistant-journal",
@@ -10,12 +11,14 @@ dependencies = [
     "assistant-planner",
     "assistant-reminders",
     "fastapi>=0.168",
+    "httpx>=0.29",
     "pydantic-settings>=2.16",
     "structlog>=26.1",
     "uvicorn[standard]>=0.58",
 ]
 
 [tool.uv.sources]
+assistant-accounts = { workspace = true }
 assistant-database = { workspace = true }
 assistant-ical = { workspace = true }
 assistant-journal = { workspace = true }

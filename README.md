@@ -136,6 +136,18 @@ Undo a plan with `POST /day-plans/{day}/restore`, which brings back an earlier v
 
 (`dev-token` is the compose default when `API_TOKEN` is unset. Set a real token in `.env` before exposing port 8000 beyond your machine.)
 
+### Accounts
+
+People sign in with Google, once the app is registered there (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, with `<APP_ADDRESS>/auth/google/callback` as the redirect address). There is no sign-up: let someone in by the address of their Google account. The first one gets everything saved so far.
+
+```sh
+docker compose run --rm gateway python -m gateway.let_in ada@example.com
+```
+
+`--undo` takes back a mistyped address until someone has signed in with it. Then open http://localhost:8000/auth/google in a browser. `GET /account` says who is signed in, `GET /sign-ins` where, `DELETE /sign-ins/{id}` ends one, `POST /sign-ins/end-others` ends the rest and `POST /auth/sign-out` ends this one. A sign-in lasts until it hasn't been used for 30 days.
+
+The API token still works beside this, as the first account, until the app has a sign-in page (ADR 0014).
+
 ## Develop
 
 ```sh
@@ -148,9 +160,10 @@ just check                    # lint, types, tests (CI also runs `just scan` and
 
 | Path | What it is |
 |---|---|
-| `services/gateway` | HTTP API: auth, reminders, journal entries, their readings, categories, add-ons and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
+| `services/gateway` | HTTP API: signing in, reminders, journal entries, their readings, categories, add-ons and actions, tasks, repeating tasks, commitments, calendars, day plans and settings |
 | `services/planner` | Keeps the reminders of blocks in line with the day plans, reads imported calendars again every hour or after a change of time zone, and adds the tasks of repeating ones |
 | `services/scheduler` | Fires due reminders, emits `reminder.due` |
+| `libs/accounts` | The accounts domain: who was let in, signing in with Google, and where people are signed in |
 | `libs/reminders` | The reminders domain: lifecycle, storage, migrations |
 | `libs/journal` | The journal domain: entries, their images, categories, add-ons and possible actions, and the checks on a reading |
 | `libs/planner` | The planner domain: tasks, repeating tasks, commitments, imported calendars, day plans, the owner's settings and what a plan must respect |
