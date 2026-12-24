@@ -111,7 +111,7 @@ async def crash(*_: Any, **__: Any) -> None:
 async def test_everything_needed_to_read_an_entry_is_read_in_one_step(
     client: httpx.AsyncClient, entry_id: str
 ) -> None:
-    await add_category(client, "Piano")
+    piano = await add_category(client, "Piano")
     await client.post("/tasks", json={"title": "Scales", "activity": "piano practice"})
     await client.post("/tasks", json={"title": "Tidy desk"})
     await client.patch("/settings", json={"timezone": "Asia/Kolkata"})
@@ -123,7 +123,7 @@ async def test_everything_needed_to_read_an_entry_is_read_in_one_step(
         "entry": await fetch(client, f"/entries/{entry_id}"),
         "actions": [await fetch(client, f"/actions/{saved['actions'][0]['id']}")],
         "suggested_categories": saved["suggested_categories"],
-        "categories": await fetch(client, "/categories"),
+        "categories": [await fetch(client, f"/categories/{piano}")],
         "activities": ["piano practice"],
         "timezone": "Asia/Kolkata",
         "always_ask": False,

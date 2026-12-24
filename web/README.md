@@ -17,7 +17,7 @@ Every page of a view is only shown to someone signed in (`src/account/`). When a
 
 Each view owns its folder in `src/views/` and every address under its own, such as `/app/journal/...`. Put its pages in the `routes` of its `index.tsx`, each inside a `Page`, which sets the title and moves the focus; `wide` gives it all of a laptop's width. Only a new view needs a change to `src/views/index.ts`.
 
-Use the shared parts, all of them on one page at `/app/gallery.html` in the development server:
+Use the shared parts, shown on one page at `/app/gallery.html` in the development server:
 
 | For                           | Use                                                                                                                                             |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,6 +32,7 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | Who is signed in              | `useQuery(accountQuery)` from `shared/account.ts`                                                                                               |
 | Saying that something worked  | `useSay`                                                                                                                                        |
 | Saying that something failed  | `Failure`, which `Form` and `Loaded` already hold                                                                                               |
+| Whether an add-on is on       | `addOnsQuery` from `shared/add-ons.ts`                                                                                                          |
 | Colours and spacing           | The variables in `src/base.css`, which cover light and dark                                                                                     |
 
 ## Tests
