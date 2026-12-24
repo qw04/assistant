@@ -372,6 +372,7 @@ test("a task leads to the entry it came from", async ({ page, request }) => {
   await expectUsable(page);
   await page.getByRole("link", { name: "Open the entry it came from" }).click();
   await expect(page).toHaveURL(`/app/journal/${entryId}`);
+  await expect(page.getByRole("main")).toContainText("Essay due soon");
 });
 
 test("a daily repeating task is added once, though its answer was lost", async ({

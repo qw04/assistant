@@ -13,8 +13,11 @@ export function Page({ title, children }: { title: string; children: ReactNode }
 
   // Following a link inside the app loads nothing, so a screen reader hears of the new page
   // only if the focus moves to it. When the app has just been opened the browser does that.
+  // The frame decides how far the page is scrolled.
   useEffect(() => {
-    if (shownLast !== undefined && shownLast !== pathname) heading.current?.focus();
+    if (shownLast !== undefined && shownLast !== pathname) {
+      heading.current?.focus({ preventScroll: true });
+    }
     shownLast = pathname;
   }, [pathname]);
 
