@@ -3,6 +3,7 @@
 What makes a reading is left open (ADR 0012), so nothing here trusts it.
 """
 
+import asyncio
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -90,28 +91,83 @@ class ReadingRefusedError(Exception):
 
 def _words(text: str) -> tuple[str, ...]:
     """The words of a text, without the capitals, spacing and punctuation."""
-    spaced = "".join(" " if unicodedata.category(c).startswith("P") else c for c in text)
-    return tuple(spaced.casefold().split())
+    # One look at each different character: there are far fewer than characters.
+    spaced = {ord(c): " " if unicodedata.category(c).startswith("P") else c for c in set(text)}
+    return tuple(text.translate(spaced).casefold().split())
 
 
-def places(sentence: str, text: str) -> frozenset[int]:
-    """Which words of `text` the sentence covers, wherever it is in there.
+@dataclass(frozen=True)
+class Quote:
+    """A sentence of a text.
 
-    Two quotes that share a word are about the same sentence, although one may be longer.
+    `places` has a bit set for each word of the text that the sentence covers, wherever
+    it is in there. Two quotes that share a word are about the same sentence, although
+    one may be longer.
     """
-    quoted, words = _words(sentence), _words(text)
-    return frozenset(
-        place
-        for start in range(len(words) - len(quoted) + 1)
-        if words[start : start + len(quoted)] == quoted
-        for place in range(start, start + len(quoted))
-    )
+
+    words: tuple[str, ...]
+    places: int
+
+
+class QuotedText:
+    """An entry's text, which finds each sentence in it once, however often it is asked for."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self._words = _words(text)
+        self._quotes: dict[str, Quote] = {}
+
+    def quote(self, sentence: str) -> Quote:
+        if (quote := self._quotes.get(sentence)) is None:
+            words = _words(sentence)
+            quote = self._quotes[sentence] = Quote(words, _covered_by(words, self._words))
+        return quote
+
+    def covered(self, sentences: Iterable[str]) -> int:
+        """The places of all of them together."""
+        covered = 0
+        for sentence in sentences:
+            covered |= self.quote(sentence).places
+        return covered
+
+
+def _covered_by(quoted: Sequence[str], words: Sequence[str]) -> int:
+    """A bit for each of `words` that is in a run of them equal to `quoted`.
+
+    This is the Knuth-Morris-Pratt search. Comparing the quote with the text afresh at each
+    word takes seconds for a long quote in a text that repeats itself.
+    """
+    if not quoted:
+        return 0
+    # For each beginning of the quote: how long the longest shorter beginning is that ends it.
+    fallback = [0]
+    length = 0
+    for word in quoted[1:]:
+        while length and word != quoted[length]:
+            length = fallback[length - 1]
+        length += word == quoted[length]
+        fallback.append(length)
+
+    covered = bytearray(b"0" * len(words))
+    matched = done = 0
+    for place, word in enumerate(words, start=1):
+        while matched and (matched == len(quoted) or word != quoted[matched]):
+            matched = fallback[matched - 1]
+        matched += word == quoted[matched]
+        if matched == len(quoted):
+            start = max(done, place - matched)  # it can overlap the one before
+            covered[start:place] = b"1" * (place - start)
+            done = place
+    return int(covered or b"0", 2)
 
 
 def check(
-    reading: Reading, text: str, categories: Mapping[UUID, str], suggested: Collection[str]
+    reading: Reading,
+    quoted: QuotedText,
+    categories: Mapping[UUID, str],
+    suggested: Collection[str],
 ) -> list[Problem]:
-    """Everything wrong with a reading of `text`.
+    """Everything wrong with a reading of the `quoted` text.
 
     `categories` are the names on the owner's list, and `suggested` the new ones suggested
     for this entry before, which a repeat may have although they are on the list by now.
@@ -136,9 +192,10 @@ def check(
         names.add(key)
     found = set[tuple[tuple[str, ...], ActionDetails]]()
     for index, action in enumerate(reading.actions):
-        if action.sentence not in text or not places(action.sentence, text):  # half a word
+        quote = quoted.quote(action.sentence)
+        if action.sentence not in quoted.text or not quote.places:  # half a word
             problems.append(Problem(("actions", index, "sentence"), "is not in the entry's text"))
-        identity = (_words(action.sentence), action.details)
+        identity = (quote.words, action.details)
         if identity in found:
             problems.append(Problem(("actions", index), "is there twice"))
         found.add(identity)
@@ -170,16 +227,34 @@ class ReadingStore:
             categories = {c.id: c.name for c in await current_categories(session, user_id)}
             suggestions = await _suggestions(session, entry_id)
             suggested = [suggestion.name for suggestion in suggestions]
-            if problems := check(reading, entry.text, categories, suggested):
+            actions = await _actions(session, entry_id)
+            quoted = await _quoted(entry.text, reading, actions)
+            if problems := check(reading, quoted, categories, suggested):
                 raise ReadingRefusedError(problems)
             if not entry.filed_by_owner:
                 await set_categories(session, entry, set(reading.category_ids), change)
             _suggest(session, entry, suggestions, reading.new_categories, now, change)
             always_ask = (await current_settings(session, user_id)).always_ask
-            actions = await _actions(session, entry_id)
-            left_out = _keep(session, entry, actions, reading.actions, always_ask, now, change)
+            left_out = _keep(
+                session, entry, quoted, actions, reading.actions, always_ask, now, change
+            )
             await session.flush()
             return SavedReading(await _findings(session, entry), left_out)
+
+
+async def _quoted(text: str, reading: Reading, before: Sequence[ActionRow]) -> QuotedText:
+    """The text, with each sentence that matters to the reading found in it.
+
+    That can take a while, so it happens in a thread, and others are answered meanwhile.
+    """
+    sentences = {action.sentence for action in reading.actions} | {row.sentence for row in before}
+
+    def find_all() -> QuotedText:
+        quoted = QuotedText(text)
+        quoted.covered(sentences)
+        return quoted
+
+    return await asyncio.to_thread(find_all)
 
 
 def _suggest(
@@ -214,6 +289,7 @@ def _suggest(
 def _keep(
     session: AsyncSession,
     entry: EntryRow,
+    quoted: QuotedText,
     before: Sequence[ActionRow],
     found: Sequence[FoundAction],
     always_ask: bool,
@@ -228,14 +304,15 @@ def _keep(
     Returns the indexes of those left out for that reason.
     """
     replaceable = [r for r in before if r.from_reading and r.status is ActionStatus.WAITING]
-    settled = _covered((r.sentence for r in before if r not in replaceable), entry.text)
-    mentioned = _covered((action.sentence for action in found), entry.text)
-    waiting = {(_words(row.sentence), details_of(row)): row for row in replaceable}
-    known = {(_words(row.sentence), details_of(row)) for row in before}
+    settled = quoted.covered(r.sentence for r in before if r not in replaceable)
+    mentioned = quoted.covered(action.sentence for action in found)
+    waiting = {(quoted.quote(row.sentence).words, details_of(row)): row for row in replaceable}
+    known = {(quoted.quote(row.sentence).words, details_of(row)) for row in before}
     left_out = []
     for index, action in enumerate(found):
-        identity = (_words(action.sentence), action.details)
-        if places(action.sentence, entry.text) & settled:
+        quote = quoted.quote(action.sentence)
+        identity = (quote.words, action.details)
+        if quote.places & settled:
             if identity not in known:
                 left_out.append(index)
             continue
@@ -259,15 +336,11 @@ def _keep(
             row.added_without_asking = True
             row.change_number = change
     for row in waiting.values():
-        covered = places(row.sentence, entry.text)
+        covered = quoted.quote(row.sentence).places
         if not (covered & settled and covered & mentioned):
             row.status = lifecycle.replace(row.status)
             row.change_number = change
     return left_out
-
-
-def _covered(sentences: Iterable[str], text: str) -> frozenset[int]:
-    return frozenset[int]().union(*(places(sentence, text) for sentence in sentences))
 
 
 async def _findings(session: AsyncSession, entry: EntryRow) -> EntryFindings:

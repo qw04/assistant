@@ -1,6 +1,7 @@
 """Generated readings: a valid one is saved whole, and an invalid one changes nothing."""
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from assistant_journal.models import Importance
 from assistant_journal.readings import (
     EntryFindings,
     FoundAction,
+    QuotedText,
     Reading,
     ReadingRefusedError,
     ReadingStore,
@@ -88,13 +90,67 @@ def bad_readings(draw: st.DrawFn) -> tuple[Reading, int]:
 
 @given(good_readings)
 def test_a_good_reading_has_no_problems(reading: Reading) -> None:
-    assert check(reading, TEXT, CATEGORIES, []) == []
+    assert check(reading, QuotedText(TEXT), CATEGORIES, []) == []
 
 
 @given(bad_readings())
 def test_every_fault_is_a_problem_of_its_own(bad: tuple[Reading, int]) -> None:
     reading, faults = bad
-    assert len(check(reading, TEXT, CATEGORIES, [])) == faults
+    assert len(check(reading, QuotedText(TEXT), CATEGORIES, [])) == faults
+
+
+few_words = st.lists(st.sampled_from(["la", "La!", "di"]), max_size=12).map(" ".join)
+
+
+@given(few_words, few_words, few_words)
+def test_two_sentences_share_a_place_if_they_share_a_word_of_the_text(
+    text: str, one: str, other: str
+) -> None:
+    words = text.lower().replace("!", "").split()
+
+    def places(sentence: str) -> set[int]:
+        quoted = sentence.lower().replace("!", "").split()
+        starts = range(len(words) - len(quoted) + 1)
+        return {
+            place
+            for start in starts
+            if words[start : start + len(quoted)] == quoted
+            for place in range(start, start + len(quoted))
+        }
+
+    quoted = QuotedText(text)
+    assert (quoted.quote(one).places != 0) == bool(places(one))
+    shared = quoted.quote(one).places & quoted.quote(other).places
+    assert shared.bit_count() == len(places(one) & places(other))
+
+
+async def test_the_longest_reading_is_checked_quickly_and_holds_nobody_up(
+    engine: AsyncEngine,
+) -> None:
+    sessions = make_sessions(engine)
+    readings = ReadingStore(sessions)
+    text = "a " * 10_000
+    entry, _ = await JournalStore(sessions).add(ME, NewEntry(uuid4(), text), NOW)
+    found = [
+        FoundAction(text[: 10_000 + 2 * n], TaskDetails(f"Task {n}"), add_now=False)
+        for n in range(100)
+    ]
+    pauses = [0.0]
+
+    async def others() -> None:
+        while True:
+            before = time.monotonic()
+            await asyncio.sleep(0.001)
+            pauses.append(time.monotonic() - before)
+
+    waiting = asyncio.create_task(others())
+    began = time.monotonic()
+    saved = await readings.submit(ME, entry.id, Reading(1, [], [], found), NOW)
+    took = time.monotonic() - began
+    waiting.cancel()
+    assert len(saved.findings.actions) == 100
+    assert took < 1
+    assert max(pauses) < 0.3
 
 
 async def _entry(engine: AsyncEngine, user_id: str) -> UUID:
