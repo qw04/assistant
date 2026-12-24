@@ -1,5 +1,5 @@
 import { ChoiceField, DateTimeField, LongTextField, TextField } from "../../../shared/fields.tsx";
-import type { Fields } from "./details.ts";
+import { type Fields, TITLE_LENGTH } from "./details.ts";
 
 interface Props {
   value: Fields;
@@ -25,7 +25,7 @@ export function DetailFields({ value, onChange }: Props) {
           { value: "reminder", name: "Reminder, at a moment" },
         ]}
       />
-      <TextField label="Title" {...field("title")} required maxLength={200} />
+      <TextField label="Title" {...field("title")} required maxLength={TITLE_LENGTH} />
       {value.kind === "reminder" ? (
         <>
           <DateTimeField label="Due" {...field("due")} required />

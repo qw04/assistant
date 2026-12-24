@@ -33,7 +33,7 @@ export function WaitingPage() {
 export function WaitingLink() {
   const { data, isError } = useQuery(waitingQuery);
   const { search } = useLocation();
-  if (!isError && !data?.length) return null;
+  if (data ? data.length === 0 : !isError) return null;
   return (
     <Link to={{ pathname: "waiting", search }} className={look.back}>
       {data ? `${TITLE} (${data.length.toString()})` : TITLE}

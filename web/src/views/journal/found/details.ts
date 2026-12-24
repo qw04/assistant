@@ -3,6 +3,9 @@ import type { ActionDetails } from "./data.ts";
 
 type TaskDetails = Extract<ActionDetails, { kind: "task" }>;
 
+/** The longest title the API takes. */
+export const TITLE_LENGTH = 200;
+
 /** What a task or reminder is made with, as the fields hold it. */
 export interface Fields {
   kind: ActionDetails["kind"];

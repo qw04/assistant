@@ -96,7 +96,10 @@ function ActionAnswers({ action }: { action: Action }) {
           }}
         />
       );
-    default:
+    case "dismissed":
+    case "replaced":
+      return null; // neither is listed
+    case "confirmed":
       return (
         <>
           {added_without_asking && <p>Added without asking you.</p>}
@@ -191,9 +194,9 @@ function ChangeForm({
   const [fields, setFields] = useState(before);
   const instantOf = useInstantOf();
   // The fields hold no seconds, so a time that wasn't changed is sent as it was.
-  const same = details.kind === "reminder" ? details.due_at : details.deadline;
+  const original = details.kind === "reminder" ? details.due_at : details.deadline;
   const instant = async (clock: string) =>
-    same && [before.due, before.deadline].includes(clock) ? same : instantOf(clock);
+    original && [before.due, before.deadline].includes(clock) ? original : instantOf(clock);
   return (
     <Form
       action={`Add ${fields.kind}`}

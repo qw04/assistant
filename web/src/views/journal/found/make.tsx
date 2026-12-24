@@ -13,10 +13,8 @@ import type { Entry } from "../queries.ts";
 import { useIsOpen } from "../use-is-open.ts";
 import { type ActionDetails, nameOfKind, useLoadAgain } from "./data.ts";
 import { DetailFields } from "./detail-fields.tsx";
-import { detailsIn, type Fields, NO_FIELDS } from "./details.ts";
+import { detailsIn, type Fields, NO_FIELDS, TITLE_LENGTH } from "./details.ts";
 import styles from "./found.module.css";
-
-const TITLE_LENGTH = 200;
 
 export function MakePage() {
   return (
@@ -50,9 +48,9 @@ function Make({ entry }: { entry: Entry }) {
   const toEntry = { pathname: `/journal/${entry.id}`, search };
   const add = useAddAction(entry.id);
   const making = useSave(
-    async (typed: Typed, id) => {
+    async (typed: Typed) => {
       try {
-        return await add(typed, id);
+        return await add(typed);
       } catch (failure) {
         if (failure instanceof ApiFailure) loadAgain(); // part of it may have been saved
         throw failure;
@@ -91,30 +89,57 @@ function Make({ entry }: { entry: Entry }) {
 }
 
 /**
- * Gives a function that adds an action and confirms it at once, since the owner filled it in. Trying
- * again with the same id makes no second one, even if other details were typed in between.
+ * Gives a function that adds an action and confirms it at once, since the owner filled it in. It is
+ * safe to try again after any failure, even with other words or details: that makes no second one.
  */
 function useAddAction(entryId: string) {
   const instantOf = useInstantOf();
-  // What the action was first added with: the API takes a repeat only if it is the same.
-  const first = useRef<{ id: string; words: string; details: ActionDetails }>(null);
-  return async ({ words, fields }: Typed, id: string): Promise<ActionDetails> => {
+  // The earlier try, which may have been saved. The API takes a repeat only if it is the same.
+  const earlier = useRef<{ id: string; words: string; details: ActionDetails }>(null);
+  return async ({ words, fields }: Typed): Promise<ActionDetails> => {
     const details = await detailsIn(fields, instantOf);
-    if (first.current?.id !== id) first.current = { id, words, details };
+    if (earlier.current && earlier.current.words !== words) {
+      if (await takeBack(earlier.current.id)) earlier.current = null;
+    }
+    const { id, details: added } = (earlier.current ??= {
+      id: crypto.randomUUID(),
+      words,
+      details,
+    });
+    const forgetIfRefused = (...statuses: number[]) => {
+      return (failure: unknown) => {
+        if (failure instanceof ApiFailure && statuses.includes(failure.status)) {
+          earlier.current = null;
+        }
+        throw failure;
+      };
+    };
+    // Refused, nothing was saved, or it was as it was before and can't be changed this way.
     await answer(
       api.POST("/entries/{entry_id}/actions", {
         params: { path: { entry_id: entryId } },
-        body: { id, sentence: words, details: first.current.details },
+        body: { id, sentence: words, details: added },
       }),
-    );
+    ).catch(forgetIfRefused(409, 422));
     await answer(
       api.POST("/actions/{action_id}/confirm", {
         params: { path: { action_id: id } },
         body: { details },
       }),
-    );
+    ).catch(forgetIfRefused(409));
     return details;
   };
+}
+
+/** Dismisses an action that may have been added. False if it was confirmed, so it stays. */
+async function takeBack(id: string): Promise<boolean> {
+  try {
+    await answer(api.POST("/actions/{action_id}/dismiss", { params: { path: { action_id: id } } }));
+  } catch (failure) {
+    if (failure instanceof ApiFailure && failure.status === 409) return false;
+    if (!(failure instanceof ApiFailure && failure.status === 404)) throw failure;
+  }
+  return true;
 }
 
 /** The text of an entry, in which words can be selected with a mouse, a finger or the keyboard. */
@@ -133,15 +158,15 @@ function PickWords({
   // React's own `onSelect` misses changes that no key or mouse button ends, such as those made with
   // the handles on a phone.
   useEffect(() => {
-    const look = () => {
+    const noteSelection = () => {
       if (field.current === null || document.activeElement !== field.current) return;
       const { value, selectionStart, selectionEnd } = field.current;
       const selected = value.slice(selectionStart, selectionEnd).trim();
       if (selected !== "") onPick(selected); // a click selects nothing, and undoes no pick
     };
-    document.addEventListener("selectionchange", look);
+    document.addEventListener("selectionchange", noteSelection);
     return () => {
-      document.removeEventListener("selectionchange", look);
+      document.removeEventListener("selectionchange", noteSelection);
     };
   }, [onPick]);
 

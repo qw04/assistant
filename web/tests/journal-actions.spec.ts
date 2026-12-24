@@ -144,6 +144,74 @@ test("trying again after a lost answer makes one task, as it was last typed", as
   expect(await list(request, "/actions")).toEqual([]);
 });
 
+test("details that are refused can be corrected", async ({ page, request }) => {
+  const id = await written(request, "Call the tuner");
+  await page.goto(`/app/journal/${id}/make`);
+  await page.getByLabel("How many minutes it takes").fill("0");
+  await button(page, "Add task").click();
+  await expect(page.getByText("Duration minutes: ")).toBeVisible();
+  await page.getByLabel("How many minutes it takes").fill("10");
+  await button(page, "Add task").click();
+  await expect(card(page, "Call the tuner")).toContainText("Task · 10 min");
+  expect(await list(request, "/tasks")).toHaveLength(1);
+});
+
+test("other words picked after a lost answer take the place of the first", async ({
+  page,
+  request,
+}) => {
+  const id = await written(request, `Today:\n${TEXT}`);
+  await page.goto(`/app/journal/${id}/make`);
+  // Neither try gets to the API at first, then only the adding does.
+  await page.route("**/actions", (route) => route.abort());
+  await page.route("**/actions/*/confirm", (route) => route.abort());
+  await pick(words(page), "Today");
+  await button(page, "Add task").click();
+  await expect(page.getByText(CANT_REACH)).toBeVisible();
+  await page.unroute("**/actions");
+  await pick(words(page), "Call the tuner.");
+  await button(page, "Add task").click();
+  await expect.poll(() => list(request, "/actions")).toHaveLength(1);
+  await expect(page.getByText(CANT_REACH)).toBeVisible();
+
+  await page.unroute("**/actions/*/confirm");
+  await pick(words(page), "Pay for the lesson.");
+  await button(page, "Add task").click();
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
+  await expect(card(page, "Pay for the lesson")).toBeVisible();
+  expect(await list(request, "/tasks")).toHaveLength(1);
+  expect(await list(request, "/actions")).toEqual([]);
+});
+
+for (const [what, change] of [
+  ["details", (page: Page) => page.getByLabel("Title").fill("Something else")],
+  ["words", (page: Page) => pick(words(page), "tuner")],
+] as const) {
+  test(`other ${what} after the task was made are only added if asked again`, async ({
+    page,
+    request,
+  }) => {
+    const id = await written(request, "Call the tuner");
+    await page.goto(`/app/journal/${id}/make`);
+    await page.route("**/actions/*/confirm", async (route) => {
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    await button(page, "Add task").click();
+    await expect(page.getByText(CANT_REACH)).toBeVisible();
+    await page.unroute("**/actions/*/confirm");
+
+    await change(page);
+    await button(page, "Add task").click();
+    await expect(page.getByText("This was already saved, as it was before")).toBeVisible();
+    expect(await list(request, "/tasks")).toHaveLength(1);
+    await expectWellMade(page);
+    await button(page, "Add task").click();
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(2);
+    expect(await list(request, "/tasks")).toHaveLength(2);
+  });
+}
+
 test("words that were edited away meanwhile are refused, and the new text shows", async ({
   page,
   request,
@@ -155,6 +223,7 @@ test("words that were edited away meanwhile are refused, and the new text shows"
   await button(page, "Add task").click();
   await expect(page.getByText("Sentence is not in the entry's text.")).toBeVisible();
   await expect(words(page)).toHaveValue("Call the school");
+  await expectWellMade(page);
 });
 
 test("nothing more is made from a deleted entry", async ({ page, request }) => {
@@ -162,6 +231,7 @@ test("nothing more is made from a deleted entry", async ({ page, request }) => {
   await request.delete(`/entries/${id}`);
   await page.goto(`/app/journal/${id}/make`);
   await expect(page.getByText("nothing more can be made from it")).toBeVisible();
+  await expectWellMade(page);
   await page.goto(`/app/journal/${id}`);
   await expect(page.getByText("You deleted this entry.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Make a task or reminder" })).toBeHidden();
@@ -326,6 +396,7 @@ test("an answer that was cut short is finished, and makes one task", async ({ pa
   await request.post(`/test/cut-short/${action}`, { data: { step: "undo" } });
   await page.goto("/app/journal/waiting");
   await expect(tuner).toContainText("Undoing this was cut short.");
+  await expectWellMade(page);
   await button(tuner, "Finish undoing").click();
   await expect(page.getByText("Nothing is waiting for your answer.")).toBeVisible();
   expect(await list(request, "/tasks")).toEqual([]);
@@ -386,4 +457,5 @@ test("a list of what waits that can't be loaded says so", async ({ page }) => {
   await page.goto("/app/journal");
   await page.getByRole("link", { name: "Waiting for your answer" }).click();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
+  await expectWellMade(page);
 });
