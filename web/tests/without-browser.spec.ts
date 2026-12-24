@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { ApiFailure, inPlainWords } from "../src/shared/api/failure.ts";
+import { ApiFailure, inPlainWords, reasonsByField } from "../src/shared/api/failure.ts";
 import { clockAt, instantAt, shown, shownDay } from "../src/shared/time.ts";
 import { TOKEN } from "./support/gateway.ts";
 
@@ -69,6 +69,28 @@ test("failures are told in plain words", () => {
     [new Error("a mistake of ours"), "Something went wrong in the app. Try again."],
   ];
   for (const [failure, words] of cases) expect(inPlainWords(failure)).toBe(words);
+});
+
+test("a refusal is split into what belongs next to a field and the rest", () => {
+  const start = { loc: ["body", "hours", "monday", "start"], msg: "Value error, must be earlier" };
+  const other = { loc: ["body", "hours_total"], msg: "is too much" };
+  const fields = ["hours.monday", "hours"] as const;
+
+  const all = reasonsByField(new ApiFailure(422, { detail: [start] }), fields);
+  expect(all).toEqual({ reasons: { "hours.monday": "Must be earlier." }, rest: null });
+
+  const some = reasonsByField(new ApiFailure(422, { detail: [start, other, {}] }), fields);
+  expect(some.reasons).toEqual({ "hours.monday": "Must be earlier." });
+  expect(inPlainWords(some.rest)).toBe("Hours total: is too much.");
+
+  for (const failure of [
+    new ApiFailure(422, { detail: [other] }),
+    new ApiFailure(404, { detail: "not found" }),
+    new Error("a mistake of ours"),
+    null,
+  ]) {
+    expect(reasonsByField(failure, fields)).toEqual({ reasons: {}, rest: failure });
+  }
 });
 
 test("neither the API token nor the gallery is in the built app", () => {

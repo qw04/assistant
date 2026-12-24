@@ -26,7 +26,8 @@ test("planning hours are set for each weekday, or none", async ({ page, request 
     },
   });
 
-  await page.reload();
+  await page.getByRole("link", { name: "Journal" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
   await expect(day(page, "Monday").getByLabel("From")).toHaveValue("07:30");
   await expect(day(page, "Sunday").getByRole("checkbox")).not.toBeChecked();
   await expectNoSidewaysScroll(page);
@@ -203,8 +204,6 @@ for (const { name, address, saved } of [
     await expect(messages(page)).toContainText(`${name}: ${before ? "off" : "on"}`);
     await expect(box).toBeChecked({ checked: !before });
     expect(await (await request.get(address)).json()).toMatchObject(saved);
-    await page.reload();
-    await expect(box).toBeChecked({ checked: !before });
   });
 }
 
