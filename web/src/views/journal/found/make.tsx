@@ -187,7 +187,16 @@ function PickWords({
     <>
       <div className={styles.words}>
         <label htmlFor={id}>Pick the words it comes from</label>
-        <textarea ref={field} id={id} aria-describedby={`${id}-hint`} readOnly value={text} />
+        <textarea
+          ref={field}
+          id={id}
+          aria-describedby={`${id}-hint`}
+          aria-readonly
+          inputMode="none" // so that a phone shows no keyboard
+          spellCheck={false}
+          value={text}
+          onChange={() => undefined} // what gets past `beforeinput`, such as handwriting, isn't kept
+        />
         <p id={`${id}-hint`} className={styles.hint}>
           Select them as you would to copy them.
         </p>
