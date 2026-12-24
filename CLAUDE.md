@@ -48,6 +48,8 @@ Design rules that always apply: principle-type-system-discipline, principle-make
 - `tests/test_week.py` (planning) and `tests/test_journal_week.py` (the journal) each run a whole week across every service, with `tests/simulated_week.py` as their owner. Put a test in `tests/` only if it needs more than one service.
 - `just up` runs the whole stack; the gateway serves the web app at http://localhost:8000/app/ and the API's docs at /docs. The app and the requests sent from /docs need a sign-in (README.md). `just web` serves the app while you change it, to a browser signed in at :8000.
 - `web/README.md` says how to run only some of the browser tests.
+- The web app needs Node 24. In Claude Code's cloud containers: `export PATH=/opt/node24/bin:$PATH`.
+- New versions of packages wait a week, and images and actions are pinned. Read `docs/updates.md` before adding or updating one.
 
 ## Layout rules
 

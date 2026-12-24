@@ -1,0 +1,68 @@
+name: Weekly scan
+
+# Weaknesses become known without any change here. This fails only for one that has a fix, and then
+# opens an issue (docs/updates.md).
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Python and npm packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scanners/weekly.sh packages
+
+  images:
+    name: Image of ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      # One run shows everything that needs an update.
+      fail-fast: false
+      matrix:
+        service: [gateway, planner, scheduler, db]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build or fetch it
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          if [ "$SERVICE" = db ]; then docker compose pull db; else docker compose build "$SERVICE"; fi
+          image=$(docker compose config --format json |
+            jq -r --arg service "$SERVICE" '.services[$service].image // "assistant-\($service)"')
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - run: scanners/weekly.sh image "$IMAGE"
+
+  tell:
+    name: Open an issue
+    needs: [packages, images]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The weekly scan needs a look
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --state open --limit 1000 --json number,title \
+            --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          body="A package or image has a known weakness with a fix, or a scan did not work: $RUN"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body "$body
+
+          docs/updates.md says what to do. Close this once a run passes."
+          fi

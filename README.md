@@ -217,6 +217,8 @@ just db                       # a Postgres of its own for the tests, on :5433
 just check                    # lint, types, tests, for the backend and the web app (CI also runs `just scan` and builds images)
 ```
 
+This needs Node 24 as well. How updates are taken, and what to do when the weekly scan fails: [docs/updates.md](docs/updates.md). To report a security problem: [SECURITY.md](SECURITY.md).
+
 To change the web app, run `just up` and `just web`, then open http://localhost:5173/app/. More in [web/README.md](web/README.md).
 
 ## Layout

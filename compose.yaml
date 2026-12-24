@@ -8,7 +8,7 @@ x-app-env: &app-env
 
 services:
   db:
-    image: postgres:18
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     # The image insists on a password for the first user of a new volume. Nobody needs this one:
     # `database-users` takes it away again.
     entrypoint:
@@ -97,7 +97,7 @@ services:
 
   # Only for the tests: empty at every start, and apart from everything above. `just db`.
   test-db:
-    image: postgres:18
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     profiles: [test]
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust   # there is nothing in it to protect

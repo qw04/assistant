@@ -1,0 +1,13 @@
+# What the weekly scan leaves out of container images. Give every entry a reason.
+
+[[PackageOverrides]]
+ecosystem = "Go"
+name = "stdlib"
+vulnerability.ignore = true
+reason = "gosu in the Postgres image, which only changes user at start-up and never uses the network. Only Postgres's maintainers can rebuild it."
+
+[[PackageOverrides]]
+ecosystem = "Go"
+name = "golang.org/x/sys"
+vulnerability.ignore = true
+reason = "As above."

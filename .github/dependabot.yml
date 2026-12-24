@@ -1,0 +1,61 @@
+# One pull request a week with every update that is at least 7 days old (docs/updates.md).
+# Security updates, once turned on in the repository's settings, don't wait and come by themselves.
+version: 2
+
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/London
+
+updates:
+  - package-ecosystem: uv
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /web
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Its major version is the Node version we run.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker
+    directories: [/services/gateway, /services/planner, /services/scheduler]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Moving to another Node or Python line is a change of its own, made in every place at once.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: docker-compose
+    directories: [/, /scanners]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new major version of Postgres can't read the old one's data.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/python-packages]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown:
+      default-days: 7

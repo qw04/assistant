@@ -54,5 +54,5 @@ migrate:
 
 # Scan for committed secrets and vulnerable dependencies
 scan:
-    docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
-    docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.8.0 scan source -r /src
+    docker compose -f scanners/compose.yaml run --rm gitleaks
+    docker compose -f scanners/compose.yaml run --rm osv-scanner scan source -r /repo

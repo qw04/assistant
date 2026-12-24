@@ -1,0 +1,18 @@
+name: Python packages
+description: Installs the uv that the images are built with, then every Python package as locked
+
+runs:
+  using: composite
+  steps:
+    - name: Which uv the images use
+      id: uv
+      shell: bash
+      run: |
+        version=$(sed -nE 's|^FROM ghcr.io/astral-sh/uv:([0-9.]+)@.*|\1|p' services/gateway/Dockerfile)
+        [ -n "$version" ] && echo "version=$version" >> "$GITHUB_OUTPUT"
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: ${{ steps.uv.outputs.version }}
+        enable-cache: true
+    - shell: bash
+      run: uv sync --locked

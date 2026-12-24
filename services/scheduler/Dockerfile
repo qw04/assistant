@@ -1,15 +1,19 @@
 # Build from the repository root: docker build -f services/scheduler/Dockerfile .
-FROM python:3.14-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:0.14 /uv /bin/uv
+# A stage of its own, because Dependabot reads only FROM lines. CI uses this uv too.
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
+
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS build
+COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 
 # Dependencies first, in their own layer: it is rebuilt only when uv.lock changes.
 # --frozen because member pyproject files are not here yet (uv's workspace Docker guide).
+# --no-build because building a package from its source runs its code.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --frozen --no-dev --package scheduler --no-install-workspace
+    uv sync --frozen --no-dev --package scheduler --no-install-workspace --no-build
 
 COPY pyproject.toml uv.lock ./
 COPY libs ./libs
@@ -17,7 +21,7 @@ COPY services ./services
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package scheduler --no-editable
 
-FROM python:3.14-slim
+FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 RUN useradd --system --uid 10001 app
 COPY --from=build --chown=app /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1

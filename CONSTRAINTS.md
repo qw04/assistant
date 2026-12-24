@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-12-21 by @qw04
 
-The quality bar for this repository. CI enforces every row; a pull request that fails one does not merge.
+The quality bar for this repository. CI enforces every row; a pull request that fails one does not merge. The one row marked "every Monday" runs by itself instead, and opens an issue when it fails.
 
 ## Floor (always enforced)
 
@@ -21,8 +21,10 @@ The quality bar for this repository. CI enforces every row; a pull request that 
 | Types | Zero errors, strict mode | `uv run mypy libs services tests` | every edit, CI |
 | Tests | All pass against real Postgres, migrations applied from zero | `uv run pytest` | task end, CI |
 | Coverage | Total at least `fail_under` in `pyproject.toml` (99.4%, measured 2026-12-24) | `uv run pytest --cov` | task end, CI |
-| Secrets | No findings in the repository or its history | `gitleaks git . --redact` | CI |
-| Dependencies | No known vulnerabilities | `osv-scanner scan source -r .` | CI |
+| Secrets | No findings in the repository or its history | `gitleaks` in `scanners/compose.yaml` | CI |
+| Dependencies | No known vulnerabilities | `osv-scanner` in `scanners/compose.yaml` | CI |
+| Age of dependencies | A new version waits 7 days, unless let through by name ([docs/updates.md](docs/updates.md)) | `exclude-newer` in `pyproject.toml`, `min-release-age` in `web/.npmrc` | when a version is locked |
+| Known weaknesses with a fix | None in the locked packages or the images | `scanners/weekly.sh` | every Monday |
 | Images | Every changed service's image builds | `docker build -f services/<name>/Dockerfile .` | CI |
 | Web app lint | Zero errors or warnings; no comment can switch a rule off | `npm run lint` in `web/` | every edit, CI |
 | Web app format | No diff | `npm run lint` in `web/` | every edit, CI |
