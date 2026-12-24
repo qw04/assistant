@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 import { answer, api, type Schemas } from "../shared/api/client.ts";
 import { AskFirst } from "../shared/ask-first.tsx";
-import { Button } from "../shared/button.tsx";
+import { Button, ButtonLink } from "../shared/button.tsx";
 import {
   Checkbox,
   ChoiceField,
@@ -153,6 +153,7 @@ function Others() {
       >
         This can't be undone.
       </AskFirst>
+      <ButtonLink href="/docs">Open the API</ButtonLink>
       <p>
         {`${notes}, ${importance}, ${asks ? "asks" : "adds"}, pressed ${presses.toString()} times`}
       </p>

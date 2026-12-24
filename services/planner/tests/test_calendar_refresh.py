@@ -222,6 +222,7 @@ async def test_a_database_error_does_not_show_the_link(
     assert "s3cret" not in str(error.value)
 
 
+@pytest.mark.usefixtures("let_me_in")
 async def test_the_service_keeps_calendars_fresh(
     calendars: CalendarStore, engine: AsyncEngine
 ) -> None:

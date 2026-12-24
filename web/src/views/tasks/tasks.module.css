@@ -24,7 +24,6 @@
 }
 
 .row {
-  position: relative; /* holds what is unseen in it */
   display: flex;
   align-items: start;
   justify-content: space-between;
@@ -80,14 +79,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--gap-s);
-}
-
-/* Read out by a screen reader, but not shown. */
-.unseen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }

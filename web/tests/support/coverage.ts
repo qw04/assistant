@@ -6,12 +6,15 @@ export const LEAST = { lines: 99, branches: 95 };
 /** `npm test` runs everything and measures; a run of some tests by hand doesn't. */
 export const measuresCoverage = process.env.COVERAGE === "1";
 
+/** Files that the bundler adds, with nothing of the app in them. */
+const BUNDLERS = /\/(rolldown-runtime|modulepreload-polyfill)-/;
+
 export function coverageReport(): CoverageReport {
   return new CoverageReport({
     name: "Web app",
     outputDir: "coverage",
     reports: ["console-details"],
-    entryFilter: (entry: { url: string }) => entry.url.includes("/app/assets/"),
+    entryFilter: ({ url }: { url: string }) => url.includes("/app/assets/") && !BUNDLERS.test(url),
     sourceFilter: (path: string) => path.startsWith("src/") && !path.startsWith("src/gallery/"),
   });
 }

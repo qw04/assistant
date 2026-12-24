@@ -14,9 +14,9 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
-from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_accounts.testing import ADA, signed_in
 from assistant_database.engine import make_sessions
 from assistant_database.testing import database_url_for_tests
 from assistant_events import ReminderDue
@@ -67,19 +67,23 @@ class Assistant:
         self._sessions = make_sessions(engine)
         settings = Settings(
             database_url=database_url_for_tests(),
-            api_token=SecretStr("test"),
             images_folder=images_folder,
         )
-        app = create_app(settings, engine=engine, planner_clock=self.clock)
+        self._app = create_app(settings, engine=engine, planner_clock=self.clock)
         self.client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-            headers={"Authorization": "Bearer test"},
+            transport=httpx.ASGITransport(app=self._app),
+            base_url=settings.app_address,
+            headers={"Origin": settings.app_address},
         )
         self.start_services()
 
     def clock(self) -> datetime:
         return self.now
+
+    async def sign_in(self) -> None:
+        stores = self._app.state
+        cookie = await signed_in(stores.accounts, stores.sign_ins, ADA, self.now)
+        self.client.headers["Cookie"] = f"sign_in={cookie}"
 
     def start_services(self) -> None:
         """Two copies of each background service, as during a deployment. They remember nothing."""

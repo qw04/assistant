@@ -8,17 +8,24 @@
   cursor: pointer;
 }
 
+a.button {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
 .button:hover {
   border-color: var(--ink);
 }
 
-.main {
+.button.main {
   border-color: var(--accent);
   color: var(--on-accent);
   background: var(--accent);
 }
 
-.danger {
+.button.danger {
   border-color: var(--bad);
   color: var(--bad);
 }

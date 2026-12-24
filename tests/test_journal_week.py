@@ -272,6 +272,7 @@ async def lived(
     """
     me = JournalOwner(engine, tmp_path_factory.mktemp("images"))
     async with me.client:
+        await me.sign_in()
         await before_the_week(me)
         await me.live(
             monday_an_entry_becomes_a_task,

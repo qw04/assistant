@@ -50,16 +50,15 @@ def site() -> Site:
 
 @pytest.fixture
 async def client(
-    anon: httpx.AsyncClient, engine: AsyncEngine, settings: Settings, clock: Any, site: Site
+    client: httpx.AsyncClient, engine: AsyncEngine, settings: Settings, clock: Any, site: Site
 ) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(settings, engine=engine, planner_clock=clock, fetch_calendar=site.fetch)
-    token = settings.api_token.get_secret_value()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
-        headers={"Authorization": f"Bearer {token}"},
-    ) as client:
-        yield client
+        headers=client.headers,
+    ) as other:
+        yield other
 
 
 async def upload(client: httpx.AsyncClient, content: bytes, **params: str) -> httpx.Response:
@@ -250,9 +249,9 @@ async def test_a_link_that_does_not_work_is_refused_with_the_reason(
 
 
 async def test_a_link_to_a_private_address_is_refused(
-    anon: httpx.AsyncClient, settings: Settings
+    anon: httpx.AsyncClient, client: httpx.AsyncClient
 ) -> None:
-    anon.headers["Authorization"] = f"Bearer {settings.api_token.get_secret_value()}"
+    anon.headers.update(client.headers)  # `client` has a stand-in for the web
     refused = await add_link(anon, "https://169.254.169.254/latest/meta-data")
     assert refused.status_code == 422
     assert "private network" in refused.json()["detail"][0]["msg"]
@@ -344,8 +343,3 @@ async def test_unknown_calendars_are_404(client: httpx.AsyncClient) -> None:
     assert (await client.get(path)).status_code == 404
     assert (await client.delete(path)).status_code == 404
     assert (await client.put(f"{path}/file", content=ics())).status_code == 404
-
-
-async def test_calendars_need_the_api_token(anon: httpx.AsyncClient) -> None:
-    assert (await anon.get("/calendars")).status_code == 401
-    assert (await upload(anon, ics())).status_code == 401

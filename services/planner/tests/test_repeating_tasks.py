@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_database.testing import database_url_for_tests
@@ -73,6 +74,7 @@ async def test_two_copies_running_together_make_no_duplicates(
     assert len(await plans.list_tasks(ME)) == 8
 
 
+@pytest.mark.usefixtures("let_me_in")
 async def test_the_service_keeps_them_coming(
     engine: AsyncEngine, plans: PlannerStore, repeating: RepeatingTaskStore
 ) -> None:

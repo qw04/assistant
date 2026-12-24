@@ -140,8 +140,8 @@ function TaskRow({ task, reasons }: TaskWithReasons) {
         <Failure of={completing.failure} />
       </div>
       {canComplete(task) && (
-        <Button busy={completing.busy} onClick={completing.run}>
-          Complete<span className={styles.unseen}>{` ${task.title}`}</span>
+        <Button busy={completing.busy} label={`Complete ${task.title}`} onClick={completing.run}>
+          Complete
         </Button>
       )}
     </li>
