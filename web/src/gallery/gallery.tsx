@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { answer, api, type Schemas } from "../shared/api/client.ts";
-import { Button } from "../shared/button.tsx";
+import { Button, ButtonLink } from "../shared/button.tsx";
 import {
   Checkbox,
   ChoiceField,
@@ -135,6 +135,7 @@ function Others() {
       >
         Delete
       </Button>
+      <ButtonLink href="/docs">Open the API</ButtonLink>
       <p>
         {`${notes}, ${importance}, ${asks ? "asks" : "adds"}, pressed ${presses.toString()} times`}
       </p>

@@ -6,11 +6,13 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from hypothesis import HealthCheck, Phase, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_accounts.testing import ADA, signed_in
 from assistant_database.testing import truncate
 from assistant_journal.models import Base as Journal
 from assistant_planner.models import Base as Planner
@@ -185,12 +187,15 @@ def random_calendar(random: Random, first: date) -> bytes:
 )
 @given(random=st.randoms(use_true_random=True))
 async def test_generated_weeks_read_the_same_across_changes_of_clock_and_zone(
-    client: httpx.AsyncClient, engine: AsyncEngine, clock: Any, random: Random
+    client: httpx.AsyncClient, app: FastAPI, engine: AsyncEngine, clock: Any, random: Random
 ) -> None:
     await truncate(engine, Journal.metadata, Planner.metadata, Reminders.metadata)
     # The clocks change on 14 March in New York and on 28 March in London.
     first, first_day, last_day = date(2027, 3, 1), "2027-03-01", "2027-04-11"
     clock.now = datetime(2027, 3, 1, 6, tzinfo=UTC)
+    # The sign-in from January has ended: nobody used it for 30 days.
+    cookie = await signed_in(app.state.accounts, app.state.sign_ins, ADA, clock.now)
+    client.headers["Cookie"] = f"sign_in={cookie}"
     every_hour = {"start": "00:00", "end": "23:59"}
     weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
     await send(client, "PATCH", "/settings", planning_hours=dict.fromkeys(weekdays, every_hour))
@@ -300,8 +305,3 @@ async def test_both_days_are_needed_and_must_be_ones_that_can_be_planned(
     client: httpx.AsyncClient, params: dict[str, str]
 ) -> None:
     assert (await client.get("/day-plans", params=params)).status_code == 422
-
-
-async def test_reading_many_days_needs_the_api_token(anon: httpx.AsyncClient) -> None:
-    params = {"first_day": SATURDAY, "last_day": SUNDAY}
-    assert (await anon.get("/day-plans", params=params)).status_code == 401

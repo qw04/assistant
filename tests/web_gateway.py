@@ -2,33 +2,50 @@
 
 python -m tests.web_gateway   # Playwright starts it; see web/playwright.config.ts
 
-It serves the app built for tests, and adds three addresses the real gateway doesn't have:
+It serves the app built for tests, and adds addresses the real gateway doesn't have:
 POST /test/empty takes everything out of the database, so each test starts with nothing.
+POST /test/sign-in lets Ada in, or Bob, and signs in the browser that sends it.
+GET /test/google is where signing in leads, instead of to Google's own page.
 POST /test/work has the planner and the scheduler do once what they otherwise do every few
 seconds: give blocks their reminders, and fire the reminders that are due.
 POST /test/clock sets the time it is for the API, which stays until the next /test/empty.
+Nobody is signed out by it, however far it moves.
 """
 
 import asyncio
 import os
 from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 
 import uvicorn
-from fastapi import Body
+from fastapi import Body, Request, Response
+from fastapi.responses import HTMLResponse
 from pydantic import AwareDatetime, SecretStr
 from sqlalchemy import make_url, text
 
+from assistant_accounts import google as real_google
+from assistant_accounts.testing import (
+    ADA,
+    BOB,
+    CLIENT_ID,
+    CLIENT_SECRET,
+    Person,
+    StandInGoogle,
+    signed_in,
+)
 from assistant_database.engine import make_engine, make_sessions
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
 from assistant_events import ReminderDue
 from assistant_planner.store import PlannerStore
 from assistant_reminders.store import ReminderStore
+from gateway import cookies
 from gateway.app import create_app
 from gateway.auth import Owner
 from gateway.settings import Settings
+from gateway.slowing import SignInLimit
 from planner.loop import ReminderSync
 from scheduler.loop import Scheduler
 from tests.libraries import LIBRARIES
@@ -50,16 +67,26 @@ async def use_own_database() -> None:
     )
 
 
+EVE = Person("1003", "eve@example.com", "Eve")
+"""Has a Google account, but nobody let her in."""
+
+
 async def _tell_nobody(event: ReminderDue) -> None:
     """Nothing in the tests listens for what fires."""
 
 
 async def main() -> None:
     await use_own_database()
+    port = int(os.environ["PORT"])
+    address = f"http://localhost:{port}"
+    google = StandInGoogle()
+    real_google.SIGN_IN_PAGE = f"{address}/test/google"
     with TemporaryDirectory() as images:
         settings = Settings(
             database_url=database_url_for_tests(),
-            api_token=SecretStr(os.environ["API_TOKEN"]),
+            app_address=address,
+            google_client_id=CLIENT_ID,
+            google_client_secret=SecretStr(CLIENT_SECRET),
             images_folder=Path(images),
             web_folder=Path("web/dist-test"),
         )
@@ -69,13 +96,31 @@ async def main() -> None:
             def clock() -> datetime:
                 return set_to or datetime.now(UTC)
 
-            app = create_app(settings, engine=engine, planner_clock=clock)
+            app = create_app(
+                settings, engine=engine, planner_clock=clock, google_transport=google.transport
+            )
 
             @app.post("/test/empty", status_code=204)
             async def empty() -> None:
                 nonlocal set_to
                 set_to = None
                 await truncate(engine, *LIBRARIES.values())
+                app.state.sign_in_limit = SignInLimit()
+
+            @app.post("/test/sign-in", status_code=204)
+            async def sign_in(request: Request, response: Response, who: str = "Ada") -> None:
+                person = {"Ada": ADA, "Bob": BOB}[who]
+                stores, browser = app.state, request.headers.get("user-agent")
+                secret = await signed_in(stores.accounts, stores.sign_ins, person, clock(), browser)
+                cookies.SIGN_IN.set(request, response, secret)
+
+            @app.get("/test/google")
+            async def choose_an_account(request: Request, state: str) -> HTMLResponse:
+                page = str(request.url)
+                ways = {person.name: google.allow(page, person) for person in (ADA, BOB, EVE)}
+                ways["Cancel"] = f"/auth/google/callback?error=access_denied&state={state}"
+                links = (f'<p><a href="{escape(way)}">{name}</a></p>' for name, way in ways.items())
+                return HTMLResponse(f"<title>Not Google</title>{''.join(links)}")
 
             sessions = make_sessions(engine)
             reminders = ReminderStore(sessions)
@@ -89,8 +134,11 @@ async def main() -> None:
             async def set_clock(now: Annotated[AwareDatetime, Body(embed=True)]) -> None:
                 nonlocal set_to
                 set_to = now
+                async with engine.begin() as conn:  # or months of jumping would sign everyone out
+                    await conn.execute(
+                        text("UPDATE accounts.sign_ins SET last_used_at = :now"), {"now": now}
+                    )
 
-            port = int(os.environ["PORT"])
             await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
 
 

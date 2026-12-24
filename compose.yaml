@@ -2,7 +2,6 @@
 # Gateway on http://localhost:8000 (docs at /docs), Postgres on localhost:5432.
 x-app-env: &app-env
   DATABASE_URL: postgresql+asyncpg://assistant:assistant@db:5432/assistant
-  API_TOKEN: ${API_TOKEN:-dev-token}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:

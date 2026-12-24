@@ -9,7 +9,9 @@ npm run check       # types, lint, format and every test; needs Postgres (`just 
 npm run build:test && npx playwright test -g "a message"   # some tests
 ```
 
-Until sign-in exists, the development server adds `API_TOKEN` from the root `.env` to what the app asks the API. The built app never holds it, so at http://localhost:8000/app/ a view that needs data says that you aren't signed in.
+The development server needs a sign-in too. Sign in at http://localhost:8000 first: the browser is then signed in on both. Signing in at :5173 works too, but Google sends you back to :8000.
+
+Every page of a view is only shown to someone signed in (`src/account/`). When a sign-in ends, the page stays as it is with a message above it, so a view has nothing to do for that. Signing out empties `sessionStorage`, so what a view keeps there never reaches the next person.
 
 ## Add to a view
 
@@ -24,10 +26,12 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 | Saving                       | `useSave`, which gives an id to send so that trying again makes no second one                                                                   |
 | Forms                        | `Form` with the fields in `shared/fields.tsx`; what was typed stays if saving fails. `reasonsByField` puts a refusal next to its field          |
 | Dates and times              | `When` to show one, `shownDay` for a whole day, `DateTimeField` and `useInstantOf` to take one. Always on the owner's clock, never the device's |
+| Buttons                      | `Button`, or `ButtonLink` for a link out of the app                                                                                             |
+| Who is signed in             | `useQuery(accountQuery)` from `shared/account.ts`                                                                                               |
 | Saying that something worked | `useSay`                                                                                                                                        |
 | Saying that something failed | `Failure`, which `Form` and `Loaded` already hold                                                                                               |
 | Colours and spacing          | The variables in `src/base.css`, which cover light and dark                                                                                     |
 
 ## Tests
 
-They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test, gives access to the API, and fails a test that loads anything from another address. `POST /test/clock` with `{"now": "2027-07-09T03:30:00Z"}` sets the time for the API until the test ends. Nothing fires reminders or gives blocks theirs until a test sends `POST /test/work`. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.
+They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test and signs Ada in, and fails a test that loads anything from another address. `page` is her browser, and `request` the API as she uses it on another device. `signIn` signs in Bob, who must see nothing of hers. `POST /test/clock` with `{"now": "2027-07-09T03:30:00Z"}` sets the time for the API until the test ends. Nothing fires reminders or gives blocks theirs until a test sends `POST /test/work`. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.

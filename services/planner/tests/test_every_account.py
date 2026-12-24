@@ -129,15 +129,6 @@ async def test_each_account_gets_its_own_work_done(
             assert await happens(owner.has_everything)
 
 
-async def test_work_goes_on_for_the_owner_of_the_api_token_before_anyone_is_let_in(
-    engine: AsyncEngine, sessions: async_sessionmaker[AsyncSession]
-) -> None:
-    owner = Owner(sessions, "me")
-    await owner.leave_work()
-    async with service(engine):
-        assert await happens(owner.has_everything)
-
-
 async def test_someone_let_in_while_the_service_runs_is_picked_up(
     engine: AsyncEngine, let_in: LetPersonIn
 ) -> None:
