@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from assistant_accounts.sign_ins import SignIn
 from assistant_journal import actions as journal_actions
 from assistant_journal.actions import Action
 from assistant_journal.add_ons import AddOnSwitch
@@ -1307,3 +1308,26 @@ class JournalSettingsOut(BaseModel):
     @classmethod
     def of(cls, settings: JournalSettings) -> JournalSettingsOut:
         return cls(always_ask=settings.always_ask, change_number=settings.change_number)
+
+
+class AccountOut(BaseModel):
+    email: str
+    name: str | None = Field(description="As Google gives it. Null until the first sign-in")
+
+
+class SignInOut(BaseModel):
+    id: UUID
+    device: str | None = Field(description="What the browser says it is, in its own words")
+    signed_in_at: datetime
+    last_used_at: datetime = Field(description="To within a minute")
+    current: bool = Field(description="True for the browser that is asking")
+
+    @classmethod
+    def of(cls, sign_in: SignIn, *, current: bool) -> SignInOut:
+        return cls(
+            id=sign_in.id,
+            device=sign_in.device,
+            signed_in_at=sign_in.signed_in_at,
+            last_used_at=sign_in.last_used_at,
+            current=current,
+        )
