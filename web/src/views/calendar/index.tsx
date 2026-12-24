@@ -1,18 +1,19 @@
 import { CalendarIcon } from "../../shared/icons.tsx";
-import { Page } from "../../shared/page.tsx";
 import type { View } from "../view.ts";
+import { AllDayEventPage, BlockPage, CommitmentPage } from "./details.tsx";
+import { PeriodPage } from "./period-page.tsx";
 
 export const calendar: View = {
   path: "calendar",
   name: "Calendar",
   Icon: CalendarIcon,
-  routes: [{ index: true, element: <CalendarPage /> }],
+  routes: [
+    { index: true, element: <PeriodPage kind="day" /> },
+    { path: "day/:named", element: <PeriodPage kind="day" /> },
+    { path: "week/:named?", element: <PeriodPage kind="week" /> },
+    { path: "month/:named?", element: <PeriodPage kind="month" /> },
+    { path: "day/:named/blocks/:id", element: <BlockPage /> },
+    { path: "day/:named/commitments/:id", element: <CommitmentPage /> },
+    { path: "day/:named/all-day/:id", element: <AllDayEventPage /> },
+  ],
 };
-
-function CalendarPage() {
-  return (
-    <Page title="Calendar">
-      <p>Your days, weeks and months will be here.</p>
-    </Page>
-  );
-}
