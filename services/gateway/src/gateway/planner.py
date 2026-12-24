@@ -1,15 +1,16 @@
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 
 from assistant_journal.store import EntryIdConflictError
 from assistant_planner.checking import PlannedBlock
+from assistant_planner.commitments import happening
 from assistant_planner.lifecycle import InvalidTaskStepError
-from assistant_planner.rules import Span, whole_day
+from assistant_planner.rules import Span, whole_days
 from assistant_planner.settings_store import SettingsStore
 from assistant_planner.store import (
     BlockNotFoundError,
@@ -56,6 +57,8 @@ Planner = Annotated[PlannerStore, Depends(_planner)]
 # The first day has no midnight on one side in some time zones, and the last weeks have no
 # week after them, which working out weekly commitments needs.
 Day = Annotated[date, Path(gt=date.min, lt=date(9999, 12, 1))]
+RangeDay = Annotated[date, Query(gt=date.min, lt=date(9999, 12, 1))]
+MAX_DAYS: Final = 42  # what a month view shows: six whole weeks
 
 # The slot for whatever plans days later. It gets a day's inputs and returns a plan as
 # data in the shape of DayPlanIn, which is checked here rather than trusted.
@@ -250,24 +253,77 @@ async def _day_plan_out(
     reminders: Reminders,
     request: Request,
 ) -> DayPlanOut:
-    """The day as it stands now: its plan, what is fixed in it, and where they clash."""
+    plans = {} if plan is None else {day: plan}
+    [out] = await _day_plans_out(day, day, owner, plans, planner, commitments, reminders, request)
+    return out
+
+
+async def _day_plans_out(
+    first_day: date,
+    last_day: date,
+    owner: str,
+    plans: Mapping[date, DayPlan],
+    planner: Planner,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
+) -> list[DayPlanOut]:
+    """Each day as it stands now: its plan, what is fixed in it, and where they clash.
+
+    Everything is read for all the days together, so more days take no more queries.
+    """
     owner_settings: SettingsStore = request.app.state.owner_settings
     settings = await owner_settings.get(owner)
-    whole = whole_day(day, settings.zone)
-    fixed = await commitments.during(owner, whole)
-    quick = await reminders.quick_reminders(owner, whole.start, whole.end)
-    all_day = await commitments.all_day_events(owner, day)
-    others = await planner.blocks_of_other_days(owner, day)
-    if plan is None:
-        return DayPlanOut.of(day, settings.timezone, None, fixed, all_day, [], [], quick, others)
+    days = whole_days(first_day, last_day, settings.zone)
+    whole = Span(days[first_day].start, days[last_day].end)
     # A change of time zone can have left a block outside its day.
-    near = whole.stretched_over(block.span for block in plan.blocks)
-    clashing = fixed if near == whole else await commitments.during(owner, near)
+    near = whole.stretched_over(block.span for plan in plans.values() for block in plan.blocks)
+    fixed = await commitments.during(owner, near)
+    all_day = await commitments.all_day_events(owner, first_day, last_day)
+    quick = await reminders.quick_reminders(owner, whole.start, whole.end)
+    others = await planner.blocks_of_other_days(owner, first_day, last_day)
     now = _now(request)
-    clashes = plan.clashes(clashing, now)
-    broken = await planner.broken_rules(owner, plan, now)
-    return DayPlanOut.of(
-        day, settings.timezone, plan, fixed, all_day, clashes, broken, quick, others
+    broken = await planner.broken_rules(owner, plans.values(), now)
+    return [
+        DayPlanOut.of(
+            day,
+            settings.timezone,
+            plan := plans.get(day),
+            happening(span, fixed),
+            [event for event in all_day if event.first_day <= day <= event.last_day],
+            plan.clashes(fixed, now) if plan else [],
+            broken.get(day, []),
+            [reminder for reminder in quick if span.start <= reminder.due_at < span.end],
+            others[day],
+        )
+        for day, span in days.items()
+    ]
+
+
+@router.get("/day-plans")
+async def list_day_plans(
+    first_day: RangeDay,
+    last_day: RangeDay,
+    owner: Owner,
+    planner: Planner,
+    commitments: Commitments,
+    reminders: Reminders,
+    request: Request,
+) -> list[DayPlanOut]:
+    """Every day from `first_day` to `last_day`, both included, for up to 42 days.
+
+    Each day is as `/day-plans/{day}` gives it, also one with nothing planned. Something
+    that goes on past midnight is in each day it touches.
+    """
+    if last_day < first_day:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "last_day is before first_day")
+    if (last_day - first_day).days >= MAX_DAYS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"at most {MAX_DAYS} days can be read at once"
+        )
+    plans = await planner.day_plans(owner, first_day, last_day)
+    return await _day_plans_out(
+        first_day, last_day, owner, plans, planner, commitments, reminders, request
     )
 
 
