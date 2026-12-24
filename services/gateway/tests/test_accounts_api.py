@@ -18,13 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_accounts.models import Base as Accounts
 from assistant_accounts.store import AccountStore, LetIn
-from assistant_accounts.testing import Person, StandInGoogle
+from assistant_accounts.testing import ADA, BOB, Person, StandInGoogle
+from assistant_database.testing import truncate
 from gateway.app import create_app
 from gateway.settings import Settings
 
 APP = "http://localhost:8000"
-ADA = Person("1001", "ada@example.com", "Ada")
-BOB = Person("1002", "bob@example.com", "Bob")
 
 type NewBrowser = Callable[..., httpx.AsyncClient]
 
@@ -60,8 +59,8 @@ async def accounts(app: FastAPI, clock: Any) -> AccountStore:
     return store
 
 
-async def go_to_google(browser: httpx.AsyncClient) -> str:
-    response = await browser.get("/auth/google")
+async def go_to_google(browser: httpx.AsyncClient, then: str = "") -> str:
+    response = await browser.get("/auth/google", params={"then": then})
     assert response.status_code == 303
     return response.headers["Location"]
 
@@ -70,6 +69,13 @@ async def sign_in(
     browser: httpx.AsyncClient, google: StandInGoogle, person: Person = ADA
 ) -> httpx.Response:
     return await browser.get(google.allow(await go_to_google(browser), person))
+
+
+def problem(response: httpx.Response, then: str = "/app/") -> str:
+    """Why someone was led back to the sign-in page, from which they can go on to `then`."""
+    page = httpx.URL(response.headers["Location"])
+    assert (response.status_code, page.path, page.params["then"]) == (303, "/app/sign-in", then)
+    return page.params["problem"]
 
 
 async def everything_kept(engine: AsyncEngine) -> str:
@@ -88,9 +94,46 @@ async def test_someone_let_in_signs_in_with_google(
 ) -> None:
     assert (await browser.get("/account")).status_code == 401
     response = await sign_in(browser, google)
-    assert (response.status_code, response.headers["Location"]) == (303, "/")
+    assert (response.status_code, response.headers["Location"]) == (303, "/app/")
     assert (await browser.get("/account")).json() == {"email": "ada@example.com", "name": "Ada"}
     assert (await browser.post("/categories", json={"name": "Piano"})).status_code == 201
+
+
+async def test_signing_in_leads_back_to_where_you_were(
+    browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore
+) -> None:
+    page = "/app/journal/some%20entry?sort=priority&x=1"
+    response = await browser.get(google.allow(await go_to_google(browser, page), ADA))
+    assert response.headers["Location"] == page
+
+
+async def test_a_failed_sign_in_can_still_lead_back_to_where_you_were(
+    browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore
+) -> None:
+    page = "/app/journal?sort=priority&x=1"
+    eve = Person("1003", "eve@example.com", "Eve")
+    refused = await browser.get(google.allow(await go_to_google(browser, page), eve))
+    assert problem(refused, page) == "not-let-in"
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        "https://evil.example/app/",
+        "//evil.example/app/",
+        "/\\evil.example",
+        "/app",
+        "/auth/google",
+        "/app/\r\nSet-Cookie: a=b",
+        "/app/\x00",
+        f"/app/{'a' * 500}",
+    ],
+)
+async def test_signing_in_never_leads_out_of_the_app(
+    browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore, elsewhere: str
+) -> None:
+    response = await browser.get(google.allow(await go_to_google(browser, elsewhere), ADA))
+    assert response.headers["Location"] == "/app/"
 
 
 async def test_google_is_asked_only_for_name_and_address(browser: httpx.AsyncClient) -> None:
@@ -115,7 +158,7 @@ async def test_anyone_else_is_turned_away_and_forgotten(
     person: Person,
 ) -> None:
     before = await everything_kept(engine)
-    assert (await sign_in(browser, google, person)).status_code == 403
+    assert problem(await sign_in(browser, google, person)) == "not-let-in"
     assert (await browser.get("/account")).status_code == 401
     assert await everything_kept(engine) == before
 
@@ -125,7 +168,7 @@ async def test_a_linked_account_cannot_be_taken_by_someone_new_with_its_address(
 ) -> None:
     await sign_in(new_browser(), google)
     response = await sign_in(new_browser(), google, Person("1003", ADA.email))
-    assert response.status_code == 403
+    assert problem(response) == "not-let-in"
 
 
 HOUR_AGO = datetime.now(UTC) - timedelta(hours=1)
@@ -155,7 +198,7 @@ async def test_an_answer_that_is_wrong_is_refused(
     claims: dict[str, Any],
 ) -> None:
     google.claims = claims
-    assert (await sign_in(browser, google)).status_code == 400
+    assert problem(await sign_in(browser, google)) == "bad-answer"
     assert (await browser.get("/account")).status_code == 401
 
 
@@ -163,7 +206,7 @@ async def test_an_answer_not_signed_by_google_is_refused(
     browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore
 ) -> None:
     google.signing_key = StandInGoogle().signing_key
-    assert (await sign_in(browser, google)).status_code == 400
+    assert problem(await sign_in(browser, google)) == "bad-answer"
     assert (await browser.get("/account")).status_code == 401
 
 
@@ -171,7 +214,7 @@ async def test_an_answer_signed_with_a_key_google_does_not_list_is_refused(
     browser: httpx.AsyncClient, google: StandInGoogle, accounts: AccountStore
 ) -> None:
     google.key_id = "2"
-    assert (await sign_in(browser, google)).status_code == 400
+    assert problem(await sign_in(browser, google)) == "bad-answer"
 
 
 async def test_google_not_knowing_the_app_is_refused(
@@ -181,7 +224,7 @@ async def test_google_not_knowing_the_app_is_refused(
     app = create_app(wrong, engine=engine, google_transport=google.transport)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=APP) as browser:
-        assert (await sign_in(browser, google)).status_code == 400
+        assert problem(await sign_in(browser, google)) == "bad-answer"
 
 
 async def test_an_answer_works_once(
@@ -192,7 +235,7 @@ async def test_an_answer_works_once(
     cookies = httpx.Cookies(browser.cookies)
     assert (await browser.get(way_back)).status_code == 303
     browser.cookies = cookies
-    assert (await browser.get(way_back)).status_code == 400
+    assert problem(await browser.get(way_back)) == "over"
     assert (await browser.get("/account")).status_code == 401
 
 
@@ -204,7 +247,7 @@ async def test_an_answer_must_come_to_the_browser_that_asked(
     never_asked, asked_too = new_browser(), new_browser()
     await go_to_google(asked_too)
     for browser in (never_asked, asked_too):
-        assert (await browser.get(way_back)).status_code == 400
+        assert problem(await browser.get(way_back)) == "over"
         assert (await browser.get("/account")).status_code == 401
 
 
@@ -213,27 +256,24 @@ async def test_an_answer_must_come_within_ten_minutes(
 ) -> None:
     way_back = google.allow(await go_to_google(browser), ADA)
     clock.now += timedelta(minutes=10)
-    assert (await browser.get(way_back)).status_code == 400
+    assert problem(await browser.get(way_back)) == "over"
 
 
 async def test_cancelling_at_google(browser: httpx.AsyncClient) -> None:
     state = httpx.URL(await go_to_google(browser)).params["state"]
     response = await browser.get(f"/auth/google/callback?error=access_denied&state={state}")
-    assert (response.status_code, response.json()) == (
-        400,
-        {"detail": "the sign-in was cancelled"},
-    )
+    assert problem(response) == "cancelled"
 
 
 @pytest.mark.parametrize(
-    ("failure", "status"),
+    ("failure", "why"),
     [
-        (httpx.ConnectError("no route"), 502),
-        (httpx.Response(503), 502),
-        (httpx.Response(200, text="<html>"), 502),
-        (httpx.Response(200, json=[]), 502),
-        (httpx.Response(400, json={"error": "invalid_grant"}), 400),
-        (httpx.Response(200, json={"keys": []}), 400),
+        (httpx.ConnectError("no route"), "no-answer"),
+        (httpx.Response(503), "no-answer"),
+        (httpx.Response(200, text="<html>"), "no-answer"),
+        (httpx.Response(200, json=[]), "no-answer"),
+        (httpx.Response(400, json={"error": "invalid_grant"}), "bad-answer"),
+        (httpx.Response(200, json={"keys": []}), "bad-answer"),
     ],
 )
 async def test_google_failing(
@@ -241,10 +281,10 @@ async def test_google_failing(
     google: StandInGoogle,
     accounts: AccountStore,
     failure: httpx.Response | httpx.HTTPError,
-    status: int,
+    why: str,
 ) -> None:
     google.failure = failure
-    assert (await sign_in(browser, google)).status_code == status
+    assert problem(await sign_in(browser, google)) == why
 
 
 async def test_an_account_is_known_by_googles_id_after_the_first_sign_in(
@@ -327,18 +367,6 @@ async def test_all_other_sign_ins_are_ended_at_once(
     assert (await bobs.get("/account")).status_code == 200
 
 
-async def test_the_api_token_can_end_every_sign_in(
-    client: httpx.AsyncClient,
-    browser: httpx.AsyncClient,
-    google: StandInGoogle,
-    accounts: AccountStore,
-) -> None:
-    await sign_in(browser, google)
-    assert [s["current"] for s in (await client.get("/sign-ins")).json()] == [False]
-    await client.post("/sign-ins/end-others")
-    assert (await browser.get("/account")).status_code == 401
-
-
 async def test_nobody_sees_or_ends_the_sign_ins_of_another(
     new_browser: NewBrowser, google: StandInGoogle, accounts: AccountStore
 ) -> None:
@@ -418,13 +446,11 @@ async def test_repeated_attempts_are_slowed_down(new_browser: NewBrowser, clock:
     browser = new_browser(address="2001:db8::1")
     for _ in range(10):
         await go_to_google(browser)
-        assert (await browser.get("/auth/google/callback")).status_code == 400
+        assert problem(await browser.get("/auth/google/callback")) == "over"
     clock.now += timedelta(minutes=5)
     for same_home in (browser, new_browser(address="2001:db8::2")):
-        response = await same_home.get("/auth/google")
-        assert response.status_code == 429
-        assert 600 <= int(response.headers["Retry-After"]) <= 601
-        assert (await same_home.get("/auth/google/callback")).status_code == 429
+        for address in ("/auth/google", "/auth/google/callback"):
+            assert problem(await same_home.get(address)) == "too-often"
     for someone_else in ("2001:db8:0:1::1", "192.0.2.7", "a-socket"):
         await go_to_google(new_browser(address=someone_else))
     clock.now += timedelta(minutes=10)
@@ -436,6 +462,7 @@ async def test_the_first_account_has_everything_saved_before(
     new_browser: NewBrowser,
     google: StandInGoogle,
     app: FastAPI,
+    engine: AsyncEngine,
     clock: Any,
 ) -> None:
     await client.post("/entries", json={"text": "Tuned the piano."})
@@ -444,19 +471,16 @@ async def test_the_first_account_has_everything_saved_before(
     lists = ("/entries?include_quick=true", "/tasks", "/reminders")
     saved = [(await client.get(path)).json() for path in lists]
     assert all(saved)
-    assert (await client.get("/account")).status_code == 404
+    await truncate(engine, Accounts.metadata)  # as it was before there were accounts
 
     accounts: AccountStore = app.state.accounts
-    assert await accounts.let_in(ADA.email, clock()) is LetIn.FIRST
-    assert await accounts.let_in(BOB.email, clock()) is LetIn.NEW
-    adas, bobs = new_browser(), new_browser()
-    await sign_in(bobs, google, BOB)
+    assert await accounts.let_in(BOB.email, clock()) is LetIn.FIRST
+    assert await accounts.let_in(ADA.email, clock()) is LetIn.NEW
+    bobs, adas = new_browser(), new_browser()
     await sign_in(adas, google, ADA)
-    assert [(await adas.get(path)).json() for path in lists] == saved
-    assert not any([(await bobs.get(path)).json() for path in lists])
-
-    await adas.post("/categories", json={"name": "Piano"})
-    assert [c["name"] for c in (await client.get("/categories")).json()] == ["Piano"]
+    await sign_in(bobs, google, BOB)
+    assert [(await bobs.get(path)).json() for path in lists] == saved
+    assert not any([(await adas.get(path)).json() for path in lists])
 
 
 async def test_people_let_in_at_the_same_moment_are_not_both_the_first(

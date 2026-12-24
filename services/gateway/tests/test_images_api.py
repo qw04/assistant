@@ -258,10 +258,3 @@ async def test_an_image_whose_file_was_lost_is_not_found_until_it_is_uploaded_ag
     again = await client.post(path, content=JPEG, params={"id": image["id"]})
     assert (again.status_code, again.json()) == (200, image)
     assert (await client.get(f"{path}/{image['id']}")).content == JPEG
-
-
-async def test_images_need_the_token(anon: httpx.AsyncClient) -> None:
-    path = f"/entries/{uuid4()}/images"
-    assert (await anon.post(path, content=JPEG)).status_code == 401
-    assert (await anon.get(f"{path}/{uuid4()}")).status_code == 401
-    assert (await anon.delete(f"{path}/{uuid4()}")).status_code == 401

@@ -44,6 +44,7 @@ class GoogleAttemptRow(Base):
     state_hash: Mapped[str] = mapped_column(String(64))
     nonce: Mapped[str] = mapped_column(String(64))
     verifier: Mapped[str] = mapped_column(String(64))
+    leads_to: Mapped[str] = mapped_column(String(500))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

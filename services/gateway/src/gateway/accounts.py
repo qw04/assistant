@@ -1,13 +1,15 @@
 """Signing in with Google, signing out, and where an account is signed in."""
 
+import re
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
+from starlette.datastructures import URL
 
 from assistant_accounts.attempts import AttemptStore
 from assistant_accounts.google import Google, GoogleRefusedError, GoogleUnreachableError
@@ -16,32 +18,21 @@ from assistant_accounts.store import AccountStore, NotLetInError
 from gateway import cookies
 from gateway.auth import CurrentCaller, Owner, from_the_app
 from gateway.schemas import AccountOut, SignInOut
-from gateway.slowing import slow_down
+from gateway.slowing import is_too_often
 
 log = structlog.get_logger()
 router = APIRouter(tags=["account"])
 
-_NOT_NOW: dict[int | str, dict[str, Any]] = {
-    429: {"description": "Too many attempts to sign in; `Retry-After` says how long to wait"},
-    503: {"description": "Signing in with Google isn't set up"},
-}
-_TURNED_AWAY: dict[int | str, dict[str, Any]] = {
-    400: {"description": "Not started in this browser, over, cancelled, or a bad answer"},
-    403: {"description": "This person hasn't been let in"},
-    502: {"description": "Google didn't answer"},
-}
-_NO_ACCOUNT: dict[int | str, dict[str, Any]] = {
-    404: {"description": "The API token was used and nobody has been let in yet"}
-}
+type Problem = Literal[
+    "not-let-in", "cancelled", "over", "bad-answer", "no-answer", "too-often", "not-set-up"
+]
+"""Why a sign-in failed. The app's sign-in page says each in plain words (web/src/account)."""
 
-
-def _google(request: Request) -> Google:
-    google: Google | None = request.app.state.google
-    if google is None:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "signing in with Google isn't set up"
-        )
-    return google
+_FIRST_PAGE = "/app/"
+_PAGE_OF_THE_APP = re.compile(r"/app/[!-~]{0,490}")
+_LEADS_BACK: dict[int | str, dict[str, Any]] = {
+    303: {"description": "To Google or the app; to its sign-in page with a `problem` if it failed"}
+}
 
 
 def _attempts(request: Request) -> AttemptStore:
@@ -64,7 +55,6 @@ def _now(request: Request) -> datetime:
     return clock()
 
 
-SignInWithGoogle = Annotated[Google, Depends(_google)]
 Attempts = Annotated[AttemptStore, Depends(_attempts)]
 Accounts = Annotated[AccountStore, Depends(_accounts)]
 SignIns = Annotated[SignInStore, Depends(_sign_ins)]
@@ -72,16 +62,24 @@ SignIns = Annotated[SignInStore, Depends(_sign_ins)]
 
 @router.get(
     "/auth/google",
-    dependencies=[Depends(slow_down)],
     status_code=status.HTTP_303_SEE_OTHER,
     response_class=RedirectResponse,
-    responses=_NOT_NOW,
+    responses=_LEADS_BACK,
 )
 async def sign_in_with_google(
-    request: Request, google: SignInWithGoogle, attempts: Attempts
+    request: Request,
+    attempts: Attempts,
+    then: Annotated[str, Query(description="The page of the app to open afterwards")] = "",
 ) -> RedirectResponse:
     """Open this in the browser to sign in. It leads to Google's own page."""
-    attempt = await attempts.start(_now(request))
+    # Only to a page of the app, so that a link to here can't lead anywhere else.
+    leads_to = then if _PAGE_OF_THE_APP.fullmatch(then) else _FIRST_PAGE
+    google: Google | None = request.app.state.google
+    if is_too_often(request):
+        return _turned_away("too-often", leads_to)
+    if google is None:
+        return _turned_away("not-set-up", leads_to)
+    attempt = await attempts.start(leads_to, _now(request))
     response = RedirectResponse(google.sign_in_page(attempt), status.HTTP_303_SEE_OTHER)
     cookies.GOOGLE_ATTEMPT.set(request, response, attempt.secret)
     return response
@@ -89,14 +87,12 @@ async def sign_in_with_google(
 
 @router.get(
     "/auth/google/callback",
-    dependencies=[Depends(slow_down)],
     status_code=status.HTTP_303_SEE_OTHER,
     response_class=RedirectResponse,
-    responses=_NOT_NOW | _TURNED_AWAY,
+    responses=_LEADS_BACK,
 )
 async def back_from_google(
     request: Request,
-    google: SignInWithGoogle,
     attempts: Attempts,
     accounts: Accounts,
     sign_ins: SignIns,
@@ -104,29 +100,30 @@ async def back_from_google(
     state: str = "",
 ) -> RedirectResponse:
     """Where Google sends the browser. Signs it in and leads to the app."""
+    google: Google | None = request.app.state.google
+    if is_too_often(request):
+        return _turned_away("too-often")
+    if google is None:
+        return _turned_away("not-set-up")
     now = _now(request)
     secret = cookies.GOOGLE_ATTEMPT.read(request)
-    checks = await attempts.finish(secret, state, now) if secret else None
-    if checks is None:
-        raise _refused(status.HTTP_400_BAD_REQUEST, "this sign-in wasn't started here, or is over")
+    attempt = await attempts.finish(secret, state, now) if secret else None
+    if attempt is None:
+        return _turned_away("over")
     if not code:
-        raise _refused(status.HTTP_400_BAD_REQUEST, "the sign-in was cancelled")
+        return _turned_away("cancelled", attempt.leads_to)
     try:
-        person = await google.person(code, checks)
+        person = await google.person(code, attempt.checks)
         account_id = await accounts.account_of(person, now)
     except GoogleRefusedError as error:
-        raise _refused(
-            status.HTTP_400_BAD_REQUEST, "Google's answer can't be trusted", str(error)
-        ) from None
+        return _turned_away("bad-answer", attempt.leads_to, str(error))
     except GoogleUnreachableError as error:
-        raise _refused(
-            status.HTTP_502_BAD_GATEWAY, "Google didn't answer; try again", str(error)
-        ) from None
+        return _turned_away("no-answer", attempt.leads_to, str(error))
     except NotLetInError:
-        raise _refused(status.HTTP_403_FORBIDDEN, "you haven't been let in") from None
+        return _turned_away("not-let-in", attempt.leads_to)
     if before := cookies.SIGN_IN.read(request):
         await sign_ins.end_with_secret(before)  # this browser is about to forget it
-    response = RedirectResponse("/", status.HTTP_303_SEE_OTHER)
+    response = RedirectResponse(attempt.leads_to, status.HTTP_303_SEE_OTHER)
     cookies.GOOGLE_ATTEMPT.clear(request, response)
     cookies.SIGN_IN.set(
         request,
@@ -137,9 +134,13 @@ async def back_from_google(
     return response
 
 
-def _refused(status_code: int, detail: str, why: str | None = None) -> HTTPException:
-    log.warning("auth.sign_in_refused", reason=detail, why=why)
-    return HTTPException(status_code, detail)
+def _turned_away(
+    problem: Problem, leads_to: str = _FIRST_PAGE, why: str | None = None
+) -> RedirectResponse:
+    """To the app's sign-in page, which says what went wrong and can try again."""
+    log.warning("auth.sign_in_refused", problem=problem, why=why)
+    page = URL("/app/sign-in").include_query_params(problem=problem, then=leads_to)
+    return RedirectResponse(page, status.HTTP_303_SEE_OTHER)
 
 
 @router.post(
@@ -152,12 +153,10 @@ async def sign_out(request: Request, response: Response, sign_ins: SignIns) -> N
     cookies.SIGN_IN.clear(request, response)
 
 
-@router.get("/account", responses=_NO_ACCOUNT)
+@router.get("/account")
 async def read_account(owner: Owner, accounts: Accounts) -> AccountOut:
     """The account you are signed in to."""
     account = await accounts.get(owner)
-    if account is None:  # the API token works before anyone has an account
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "there is no account yet")
     return AccountOut(email=account.email, name=account.name)
 
 

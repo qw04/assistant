@@ -191,7 +191,3 @@ async def test_a_bad_name_is_refused(client: httpx.AsyncClient, name: str | None
     path = f"/categories/{piano['id']}"
     assert (await client.patch(path, json={"name": name})).status_code == 422
     assert await names(client) == ["Piano"]
-
-
-async def test_categories_need_the_token(anon: httpx.AsyncClient) -> None:
-    assert (await anon.get("/categories")).status_code == 401

@@ -45,10 +45,10 @@ class AccountStore:
         self._sessions = sessions
         self._first_id = first_id
 
-    async def get(self, account_id: str) -> Account | None:
+    async def get(self, account_id: str) -> Account:
         async with self._sessions() as session:
-            row = await session.get(AccountRow, account_id)
-            return None if row is None else Account(id=row.id, email=row.email, name=row.name)
+            row = await session.get_one(AccountRow, account_id)
+            return Account(id=row.id, email=row.email, name=row.name)
 
     async def let_in(self, email: str, now: datetime) -> LetIn:
         """Make an account for this address, which its first sign-in links to Google."""

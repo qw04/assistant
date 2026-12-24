@@ -204,8 +204,3 @@ async def test_restoring_settles_a_missed_block(client: httpx.AsyncClient, clock
     restored = (await restore(client, 1, base=3)).json()
     assert restored["out_of_date"] is False
     assert restored["blocks"][0]["check_in"]["outcome"] == "didnt_start"
-
-
-async def test_restoring_needs_the_api_token(anon: httpx.AsyncClient) -> None:
-    assert (await restore(anon, 1, base=1)).status_code == 401
-    assert (await anon.get(f"{SATURDAY}/versions")).status_code == 401

@@ -75,16 +75,16 @@ async def test_without_a_registration_with_google_the_rest_works(
     unset = {"google_client_id": "", "google_client_secret": SecretStr("")}
     app = create_app(settings.model_copy(update=unset), engine=engine)
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost:8000"
     ) as client:
-        assert (await client.get("/auth/google")).status_code == 503
+        for address in ("/auth/google", "/auth/google/callback"):
+            refused = await client.get(address)
+            assert "problem=not-set-up" in refused.headers["Location"]
         assert (await client.get("/healthz")).status_code == 200
 
 
 def settings_with(**values: str) -> Settings:
-    return Settings.model_validate(
-        {"database_url": database_url_for_tests(), "api_token": "t"} | values
-    )
+    return Settings.model_validate({"database_url": database_url_for_tests()} | values)
 
 
 @pytest.mark.parametrize(

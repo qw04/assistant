@@ -2,15 +2,15 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from assistant_accounts.testing import BOB, signed_in
 from assistant_database.engine import make_sessions
 from assistant_planner.calendars import CalendarStore
-from gateway.app import create_app
 
 SATURDAY = "2027-01-09"
 SUNDAY = "2027-01-10"
@@ -478,15 +478,9 @@ async def test_an_imported_time_without_a_zone_is_read_again_in_the_new_one(
 
 
 async def test_each_owner_has_their_own_settings(
-    client: httpx.AsyncClient, engine: AsyncEngine, clock: Any, settings: Any
+    client: httpx.AsyncClient, anon: httpx.AsyncClient, app: FastAPI, clock: Any
 ) -> None:
     await change(client, break_minutes=45)
-    other = create_app(
-        settings.model_copy(update={"owner_user_id": str(uuid4())}),
-        engine=engine,
-        planner_clock=clock,
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=other), base_url="http://test", headers=client.headers
-    ) as theirs:
-        assert (await read(theirs, "/settings"))["break_minutes"] == 10
+    bobs = await signed_in(app.state.accounts, app.state.sign_ins, BOB, clock())
+    anon.headers["Cookie"] = f"sign_in={bobs}"
+    assert (await read(anon, "/settings"))["break_minutes"] == 10

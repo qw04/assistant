@@ -423,10 +423,3 @@ async def test_unclear_check_ins_are_rejected(
 async def test_unusable_activities_find_no_real_times(client: httpx.AsyncClient) -> None:
     assert (await client.get("/real-times")).status_code == 422
     assert (await client.get("/real-times", params={"activity": "\x00"})).status_code == 422
-
-
-async def test_check_ins_need_the_api_token(anon: httpx.AsyncClient) -> None:
-    path = f"/blocks/{uuid4()}/check-in"
-    assert (await anon.put(path, json={"outcome": "didnt_start"})).status_code == 401
-    assert (await anon.get(f"{path}s")).status_code == 401
-    assert (await anon.get("/real-times", params={"activity": "x"})).status_code == 401
