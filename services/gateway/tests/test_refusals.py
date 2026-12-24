@@ -55,6 +55,27 @@ async def test_a_made_up_name_or_value_isnt_repeated(
     assert PRIVATE not in refused.text
 
 
+async def test_a_made_up_name_that_is_nested_isnt_repeated(client: httpx.AsyncClient) -> None:
+    entry = (await client.post("/entries", json={"text": "Scales"})).json()
+    nested: Any = "low"
+    for _ in range(300):
+        nested = {PRIVATE: nested}
+    refused = await client.put(f"/entries/{entry['id']}/add-ons/priority", json=nested)
+    assert refused.status_code == 422
+    assert PRIVATE not in refused.text
+
+
+async def test_long_headers_or_a_long_address_are_refused(client: httpx.AsyncClient) -> None:
+    allowed = await client.get("/entries", headers={"X-Long": "a" * 15_000})
+    assert allowed.status_code == 200
+    for refused in (
+        await client.get("/entries", headers={"X-Long": "a" * 16_384}),
+        await client.get(f"/entries?x={'a' * 16_384}"),
+    ):
+        assert refused.status_code == 431
+        assert refused.json()["detail"] == "the request's address and headers are over 16 KB"
+
+
 async def test_a_refusal_lists_a_limited_number_of_problems(client: httpx.AsyncClient) -> None:
     body = {"text": "Scales"} | {f"field {n}": n for n in range(1000)}
     problems = (await client.post("/entries", json=body)).json()["detail"]

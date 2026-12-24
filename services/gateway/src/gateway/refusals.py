@@ -23,14 +23,18 @@ def refused(problems: Sequence[Mapping[str, Any]]) -> HTTPException:
 def without_values(errors: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Pydantic's errors with only what says where and what the problem is."""
     # A name that the caller made up is a value too, so the place ends before it.
-    made_up = {tuple(e["loc"][:-1]) for e in errors if e["loc"] and e["loc"][-1] == "[key]"}
-    made_up |= {tuple(e["loc"]) for e in errors if e["type"] == "extra_forbidden"}
-    return [_without_value(error, made_up) for error in errors]
+    made_up_places = {tuple(e["loc"][:-1]) for e in errors if e["loc"] and e["loc"][-1] == "[key]"}
+    made_up_places |= {tuple(e["loc"]) for e in errors if e["type"] == "extra_forbidden"}
+    return [_without_value(error, made_up_places) for error in errors]
 
 
-def _without_value(error: Mapping[str, Any], made_up: set[tuple[Any, ...]]) -> dict[str, Any]:
+def _without_value(
+    error: Mapping[str, Any], made_up_places: set[tuple[Any, ...]]
+) -> dict[str, Any]:
     place = tuple(error["loc"])
-    known = next((n for n in range(len(place)) if place[: n + 1] in made_up), len(place))
+    known = next((n for n in range(len(place)) if place[: n + 1] in made_up_places), len(place))
+    if error["type"] == "recursion_depth_exceeded":  # only in fields that may hold anything
+        known = 1
     problem = {
         "type": error["type"],
         "loc": list(place[:known]),

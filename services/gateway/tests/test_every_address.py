@@ -565,6 +565,12 @@ async def test_a_request_that_is_too_big_is_refused_signed_in_or_not(
                 assert refused.headers["X-Request-ID"]
             allowed = await anon.request(method, path, headers={"Content-Length": str(limit)})
             assert allowed.status_code != 413, address
+            for odd_id in ("images", "file"):  # which end the addresses with larger limits
+                odd = address.partition(" ")[2].format(**dict.fromkeys(NOTHING, odd_id))
+                if address not in limits:
+                    too_big = {"Content-Length": str(megabyte + 1)}
+                    refused = await anon.request(method, odd, headers=too_big)
+                    assert refused.status_code == 413, address
             if "json" in usual:  # one that doesn't say how big it is
                 sent = 0
                 refused = await anon.request(method, path, content=body_of(5 * megabyte))
