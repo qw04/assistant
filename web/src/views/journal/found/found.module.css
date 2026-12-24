@@ -1,0 +1,85 @@
+.place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  width: 100%;
+  max-width: 40rem;
+}
+
+.place:focus {
+  outline: none;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  overflow-wrap: anywhere;
+  background: var(--surface);
+}
+
+.card :is(h2, h3) {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.card > a {
+  justify-self: start;
+}
+
+.quote {
+  margin: 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--accent);
+  white-space: pre-wrap;
+}
+
+.answers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-s);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-s);
+}
+
+.buttons > a {
+  margin-right: var(--gap-s);
+}
+
+/* Looks like the other fields, but takes no text: only words in it can be picked. */
+.words {
+  composes: field from "../../../shared/fields.module.css";
+  max-width: 40rem;
+}
+
+.words > textarea {
+  field-sizing: content;
+  min-height: 6rem;
+  max-height: 50vh;
+}
+
+.words > textarea::selection {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.hint {
+  composes: hint from "../../../shared/fields.module.css";
+}

@@ -17,7 +17,9 @@ export class ApiFailure extends Error {
 
   /** An earlier try did save, though its answer was lost, and what is sent has changed since. */
   get isSavedAlready(): boolean {
-    return this.status === 409 && typeof this.detail === "string" && ID_TAKEN.test(this.detail);
+    return (
+      this.status === 409 && typeof this.detail === "string" && SAVED_OTHERWISE.test(this.detail)
+    );
   }
 
   get detail(): unknown {
@@ -25,7 +27,8 @@ export class ApiFailure extends Error {
   }
 }
 
-const ID_TAKEN = /\bwas already used for a different\b/;
+const SAVED_OTHERWISE =
+  /\bwas already used for a different\b|\balready confirmed it with other details\b/;
 
 /** What to tell the owner about anything that was thrown. */
 export function inPlainWords(error: unknown): string {
