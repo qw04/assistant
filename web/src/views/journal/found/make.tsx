@@ -1,16 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { answer, api } from "../../../shared/api/client.ts";
 import { ApiFailure } from "../../../shared/api/failure.ts";
 import { Form } from "../../../shared/form.tsx";
 import { useSay } from "../../../shared/messages.tsx";
 import { useInstantOf } from "../../../shared/owner-time.tsx";
+import { useGoOnTo } from "../../../shared/use-go-on-to.ts";
 import { useSave } from "../../../shared/use-save.ts";
 import look from "../look.module.css";
 import { OneEntry } from "../one-entry.tsx";
 import type { Entry } from "../queries.ts";
-import { useIsOpen } from "../use-is-open.ts";
 import { type ActionDetails, nameOfKind, useLoadAgain } from "./data.ts";
 import { DetailFields } from "./detail-fields.tsx";
 import { detailsIn, type Fields, NO_FIELDS, TITLE_LENGTH } from "./details.ts";
@@ -40,12 +40,11 @@ function Make({ entry }: { entry: Entry }) {
   const [words, setWords] = useState(() => (entry.text.includes("\n") ? "" : entry.text));
   const [changes, setChanges] = useState<Partial<Fields>>({});
   const fields = { ...NO_FIELDS, title: asTitle(words), ...changes };
-  const navigate = useNavigate();
   const { search } = useLocation();
-  const isOpen = useIsOpen();
   const say = useSay();
   const loadAgain = useLoadAgain();
   const toEntry = { pathname: `/journal/${entry.id}`, search };
+  const goOn = useGoOnTo(toEntry, { replace: true });
   const add = useAddAction(entry.id);
   const making = useSave(
     async (typed: Typed) => {
@@ -59,7 +58,7 @@ function Make({ entry }: { entry: Entry }) {
     (made) => {
       say(`${nameOfKind(made)} added`);
       loadAgain();
-      if (isOpen.current) void navigate(toEntry, { replace: true });
+      goOn();
     },
   );
   return (
