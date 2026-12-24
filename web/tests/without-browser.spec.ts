@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
 import { ApiFailure, inPlainWords } from "../src/shared/api/failure.ts";
 import { clockAt, instantAt, shown, shownDay } from "../src/shared/time.ts";
-import { TOKEN } from "./support/gateway.ts";
+import { browserName } from "../src/views/settings/account/browser-name.ts";
 
 test("a moment is shown on the clock of the time zone", () => {
   const instant = "2027-01-09T19:30:00Z";
@@ -71,17 +71,35 @@ test("failures are told in plain words", () => {
   for (const [failure, words] of cases) expect(inPlainWords(failure)).toBe(words);
 });
 
-test("neither the API token nor the gallery is in the built app", () => {
+test("the gallery is not in the built app", () => {
   const folder = test.info().outputPath("dist");
-  execFileSync("npm", ["run", "build", "--", "--outDir", folder], {
-    env: { ...process.env, API_TOKEN: TOKEN },
-  });
-  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((each) =>
-    each.isFile(),
-  );
-  expect(files.map(({ name }) => name)).toContain("index.html");
-  expect(files.map(({ name }) => name)).not.toContain("gallery.html");
-  for (const { parentPath, name } of files) {
-    expect(readFileSync(`${parentPath}/${name}`, "utf8")).not.toContain(TOKEN);
-  }
+  execFileSync("npm", ["run", "build", "--", "--outDir", folder]);
+  const files = readdirSync(folder);
+  expect(files).toContain("index.html");
+  expect(files).not.toContain("gallery.html");
+});
+
+test("a browser is called what its owner calls it", () => {
+  const safari = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0";
+  const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0";
+  const cases: [string | null, string][] = [
+    [
+      `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) ${safari} Mobile/15E148 Safari/604.1`,
+      "Safari on iPhone",
+    ],
+    [
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/150.0.0.0 Mobile/15E148 Safari/604.1",
+      "Chrome on iPhone",
+    ],
+    [`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${safari} Safari/605.1.15`, "Safari on Mac"],
+    [
+      `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36 Edg/150.0.0.0`,
+      "Edge on Windows",
+    ],
+    [`Mozilla/5.0 (Linux; Android 10; K) ${chrome} Mobile Safari/537.36`, "Chrome on Android"],
+    ["Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0", "Firefox on Linux"],
+    ["curl/8.5.0", "Unknown browser"],
+    [null, "Unknown browser"],
+  ];
+  for (const [saysItIs, name] of cases) expect(browserName(saysItIs)).toBe(name);
 });

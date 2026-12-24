@@ -1,0 +1,149 @@
+import type { Page } from "@playwright/test";
+
+import { expect, expectAccessible, expectNoSidewaysScroll, signIn, test } from "./support/test.ts";
+
+const heading = (page: Page) => page.getByRole("heading", { level: 1 });
+const signInLink = (page: Page) => page.getByRole("link", { name: "Sign in with Google" });
+const signOutEverywhereElse = (page: Page) =>
+  page.getByRole("button", { name: "Sign out everywhere else" });
+const listed = (page: Page) =>
+  page.getByRole("list", { name: "Where you are signed in" }).getByRole("listitem");
+const noLongerSignedIn = (page: Page) => page.getByText("You are no longer signed in.");
+
+test.describe("without a sign-in", () => {
+  test.beforeEach(async ({ context }) => {
+    await context.clearCookies();
+  });
+
+  for (const address of ["/app/tasks", "/app/settings/account", "/app/journal/nothing?x=1&y=2"]) {
+    test(`${address} leads to the sign-in page and then back`, async ({ page }) => {
+      await page.goto(address);
+      await expect(heading(page)).toHaveText("Sign in");
+      await expect(page.getByRole("navigation")).toBeHidden();
+      await signInLink(page).click();
+      await page.getByRole("link", { name: "Ada" }).click();
+      await expect(page.getByRole("navigation")).toBeVisible();
+      await expect(page).toHaveURL(address);
+    });
+  }
+
+  test("the bare address leads to the first page", async ({ page }) => {
+    await page.goto("/");
+    await signInLink(page).click();
+    await page.getByRole("link", { name: "Ada" }).click();
+    await expect(heading(page)).toHaveText("Journal");
+  });
+
+  test("someone who hasn't been let in is told so, and can use another account", async ({
+    page,
+  }) => {
+    await page.goto("/app/tasks");
+    await signInLink(page).click();
+    await page.getByRole("link", { name: "Eve" }).click();
+    await expect(page.getByText("You haven't been let in to this assistant.")).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+
+    await signInLink(page).click();
+    await page.getByRole("link", { name: "Ada" }).click();
+    await expect(heading(page)).toHaveText("Tasks");
+  });
+
+  test("cancelling at Google says so", async ({ page }) => {
+    await page.goto("/app/");
+    await signInLink(page).click();
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await expect(page.getByText("You cancelled signing in.")).toBeVisible();
+  });
+
+  test("a problem without a name still gets a message", async ({ page }) => {
+    await page.goto("/app/sign-in?problem=constructor");
+    await expect(page.getByText("Signing in didn't work. Try again.")).toBeVisible();
+  });
+});
+
+test("if the assistant can't be reached, the app says so and can try again", async ({ page }) => {
+  await page.route("**/account", (route) => route.abort());
+  await page.goto("/app/tasks");
+  await expect(page.getByText("The assistant can't be reached.")).toBeVisible();
+  await page.unroute("**/account");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(heading(page)).toHaveText("Tasks");
+});
+
+test.describe("when the sign-in ends while you type", () => {
+  test.beforeEach(async ({ page, request }) => {
+    await page.goto("/app/gallery.html");
+    await page.getByLabel("Title").fill("Practise scales");
+    await page.getByLabel("Due").fill("2027-07-09T09:00");
+    await expect(page.getByRole("list", { name: "Reminders" })).toBeAttached();
+    await request.post("/sign-ins/end-others");
+    await page.getByRole("button", { name: "Add reminder" }).click();
+    await expect(noLongerSignedIn(page)).toBeVisible();
+  });
+
+  test("nothing typed is lost, and it can be saved after signing in again", async ({ page }) => {
+    await expect(page.getByLabel("Title")).toHaveValue("Practise scales");
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+
+    const opening = page.waitForEvent("popup");
+    await page.getByRole("link", { name: "Sign in again in a new tab" }).click();
+    const tab = await opening;
+    await tab.getByRole("link", { name: "Ada" }).click();
+    await expect(heading(tab)).toHaveText("You are signed in");
+    await expectAccessible(tab);
+    await tab.close();
+
+    await expect(noLongerSignedIn(page)).toBeHidden();
+    await expect(page.getByLabel("Title")).toHaveValue("Practise scales");
+    await expect(page.getByLabel("Due")).toHaveValue("2027-07-09T09:00");
+    await page.getByRole("button", { name: "Add reminder" }).click();
+    await expect(page.getByRole("list", { name: "Reminders" })).toContainText("Practise scales");
+  });
+
+  test("signing in again as someone else is pointed out", async ({ page, context }) => {
+    await signIn(context.request, "Bob");
+    const tab = await context.newPage();
+    await tab.goto("/app/signed-in");
+    await expect(page.getByText("You are now signed in as bob@example.com")).toBeVisible();
+    await expect(page.getByLabel("Title")).toHaveValue("Practise scales");
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Load again" }).click();
+    await expect(page.getByText("You are now signed in as")).toBeHidden();
+    await expect(page.getByLabel("Title")).toHaveValue("");
+  });
+});
+
+test("the account page shows who and where you are signed in", async ({ page, request }) => {
+  await signIn(request); // a third sign-in
+  await page.goto("/app/settings");
+  await page.getByRole("link", { name: "Your account" }).click();
+  await expect(page.getByText("Signed in with Google as Ada, ada@example.com")).toBeVisible();
+  await expect(listed(page)).toHaveCount(3);
+  await expect(listed(page).filter({ hasText: "This browser" })).toHaveCount(1);
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+
+  await listed(page).getByRole("button").first().click();
+  await expect(listed(page)).toHaveCount(2);
+  await expect(page.getByRole("status", { name: "Messages" })).toContainText("signed out");
+  await expect(page.getByRole("heading", { name: "Where you are signed in" })).toBeFocused();
+
+  // On a phone the message covers what is at the bottom until it is closed.
+  await page.getByRole("button", { name: "Close" }).click();
+  await signOutEverywhereElse(page).click();
+  await expect(listed(page)).toHaveCount(1);
+  await expect(signOutEverywhereElse(page)).toBeHidden();
+  expect((await request.get("/account")).status()).toBe(401);
+});
+
+test("signing out leads to the sign-in page and leaves nothing behind", async ({ page }) => {
+  await page.goto("/app/settings/account");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(heading(page)).toHaveText("Sign in");
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Sign in");
+  await expect(page.getByText("ada@example.com")).toBeHidden();
+});

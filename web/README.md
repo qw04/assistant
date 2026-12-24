@@ -9,7 +9,9 @@ npm run check       # types, lint, format and every test; needs Postgres (`just 
 npm run build:test && npx playwright test -g "a message"   # some tests
 ```
 
-Until sign-in exists, the development server adds `API_TOKEN` from the root `.env` to what the app asks the API. The built app never holds it, so at http://localhost:8000/app/ a view that needs data says that you aren't signed in.
+The development server needs a sign-in too. Sign in at http://localhost:8000 first: the browser is then signed in on both. `just web` never asks Google itself, because Google sends you back to :8000.
+
+Every page of a view is only shown to someone signed in (`src/account/`). When a sign-in ends, the page stays as it is with a message above it, so a view has nothing to do for that.
 
 ## Add to a view
 
@@ -30,4 +32,4 @@ Use the shared parts, all of them on one page at `/app/gallery.html` in the deve
 
 ## Tests
 
-They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test, gives access to the API, and fails a test that loads anything from another address. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.
+They use the app in a real browser, against the real gateway and Postgres, at laptop and iPhone sizes. Import `test` from `tests/support/test.ts`: it empties the database before each test and signs Ada in, and fails a test that loads anything from another address. `page` is her browser, and `request` the API as she uses it on another device. `signIn` signs in Bob, who must see nothing of hers. Call `expectAccessible` and `expectNoSidewaysScroll` for every page and state you add. The device's time zone is Auckland, so a time shown on the wrong clock fails.

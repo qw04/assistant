@@ -2,23 +2,41 @@
 
 python -m tests.web_gateway   # Playwright starts it; see web/playwright.config.ts
 
-It serves the app built for tests, and adds one address the real gateway doesn't have:
+It serves the app built for tests, and adds addresses the real gateway doesn't have:
 POST /test/empty takes everything out of the database, so each test starts with nothing.
+POST /test/sign-in lets Ada in, or Bob, and signs in the browser that sends it.
+GET /test/google is where signing in leads, instead of to Google's own page.
 """
 
 import asyncio
 import os
+from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
+from fastapi import Request, Response
+from fastapi.responses import HTMLResponse
 from pydantic import SecretStr
 from sqlalchemy import make_url, text
 
+from assistant_accounts import google as real_google
+from assistant_accounts.testing import (
+    ADA,
+    BOB,
+    CLIENT_ID,
+    CLIENT_SECRET,
+    Person,
+    StandInGoogle,
+    signed_in,
+)
 from assistant_database.engine import make_engine
 from assistant_database.testing import database_url_for_tests, migrated_engine, truncate
+from gateway import cookies
 from gateway.app import create_app
 from gateway.settings import Settings
+from gateway.slowing import SignInLimit
 from tests.libraries import LIBRARIES
 
 
@@ -38,23 +56,49 @@ async def use_own_database() -> None:
     )
 
 
+EVE = Person("1003", "eve@example.com", "Eve")
+"""Has a Google account, but nobody let her in."""
+
+
 async def main() -> None:
     await use_own_database()
+    port = int(os.environ["PORT"])
+    address = f"http://localhost:{port}"
+    google = StandInGoogle()
+    real_google.SIGN_IN_PAGE = f"{address}/test/google"
     with TemporaryDirectory() as images:
         settings = Settings(
             database_url=database_url_for_tests(),
-            api_token=SecretStr(os.environ["API_TOKEN"]),
+            app_address=address,
+            google_client_id=CLIENT_ID,
+            google_client_secret=SecretStr(CLIENT_SECRET),
             images_folder=Path(images),
             web_folder=Path("web/dist-test"),
         )
         async with migrated_engine(LIBRARIES) as engine:
-            app = create_app(settings, engine=engine)
+            app = create_app(settings, engine=engine, google_transport=google.transport)
 
             @app.post("/test/empty", status_code=204)
             async def empty() -> None:
                 await truncate(engine, *LIBRARIES.values())
+                app.state.sign_in_limit = SignInLimit()
 
-            port = int(os.environ["PORT"])
+            @app.post("/test/sign-in", status_code=204)
+            async def sign_in(request: Request, response: Response, who: str = "Ada") -> None:
+                person = {"Ada": ADA, "Bob": BOB}[who]
+                stores, browser = app.state, request.headers.get("user-agent")
+                now = datetime.now(UTC)
+                secret = await signed_in(stores.accounts, stores.sign_ins, person, now, browser)
+                cookies.SIGN_IN.set(request, response, secret)
+
+            @app.get("/test/google")
+            async def choose_an_account(request: Request, state: str) -> HTMLResponse:
+                page = str(request.url)
+                ways = {person.name: google.allow(page, person) for person in (ADA, BOB, EVE)}
+                ways["Cancel"] = f"/auth/google/callback?error=access_denied&state={state}"
+                links = (f'<p><a href="{escape(way)}">{name}</a></p>' for name, way in ways.items())
+                return HTMLResponse(f"<title>Not Google</title>{''.join(links)}")
+
             await uvicorn.Server(uvicorn.Config(app, port=port, access_log=False)).serve()
 
 

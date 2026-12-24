@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { GATEWAY, TOKEN } from "./tests/support/gateway.ts";
+import { GATEWAY } from "./tests/support/gateway.ts";
 
 const laptop = { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } };
 const iPhone = devices["iPhone 15"];
@@ -36,7 +36,7 @@ export default defineConfig({
     command: "uv run python -m tests.web_gateway",
     cwd: "..",
     url: `${GATEWAY.url}/readyz`,
-    env: { PORT: GATEWAY.port.toString(), API_TOKEN: TOKEN },
+    env: { PORT: GATEWAY.port.toString() },
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
   },
 });
