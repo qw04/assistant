@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from multiprocessing import active_children
 from uuid import UUID, uuid4
 
 import pytest
@@ -214,10 +215,23 @@ async def test_a_reading_that_was_overtaken_is_dropped(
     assert await starts(sessions) == []
 
 
+async def test_only_a_few_calendars_are_read_at_once(calendars: CalendarStore) -> None:
+    adding = [
+        asyncio.create_task(
+            calendars.add(f"owner {n}", NewCalendar(uuid4(), "Work", CalendarFile(ics(10))), NOW)
+        )
+        for n in range(6)
+    ]
+    most = 0
+    while not all(each.done() for each in adding):
+        most = max(most, len(active_children()))
+        await asyncio.sleep(0.005)
+    assert [(await each)[1] for each in adding] == [True] * 6
+    assert 1 <= most <= 2
+
+
 async def test_a_calendar_deleted_while_it_is_read_stays_deleted(
-    calendars: CalendarStore,
-    sessions: async_sessionmaker[AsyncSession],
-    monkeypatch: pytest.MonkeyPatch,
+    calendars: CalendarStore, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
     calendar_id = await add(calendars)
 
@@ -225,8 +239,7 @@ async def test_a_calendar_deleted_while_it_is_read_stays_deleted(
         await calendars.delete(ME, calendar_id, LATER)
         return ics(14)
 
-    monkeypatch.setattr(calendars, "_fetch", fetch)
-    await refresh(calendars)
+    await refresh(CalendarStore(sessions, fetch))
     deleted = await calendars.get(ME, calendar_id)
     assert deleted is not None
     assert (deleted.deleted_at, deleted.read_at) == (LATER, NOW)
@@ -234,7 +247,7 @@ async def test_a_calendar_deleted_while_it_is_read_stays_deleted(
 
 
 async def test_calendars_are_read_again_one_at_a_time_whoever_has_them(
-    calendars: CalendarStore, site: Site, monkeypatch: pytest.MonkeyPatch
+    calendars: CalendarStore, site: Site, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
     for owner in (ME, "bob"):
         for name in ("one", "two"):
@@ -251,9 +264,9 @@ async def test_calendars_are_read_again_one_at_a_time_whoever_has_them(
         now_reading -= 1
         return ics(14)
 
-    monkeypatch.setattr(calendars, "_fetch", fetch)
+    shared = CalendarStore(sessions, fetch)
     await asyncio.gather(
-        *(CalendarRefresh(calendars, owner, clock=lambda: LATER).tick() for owner in (ME, "bob"))
+        *(CalendarRefresh(shared, owner, clock=lambda: LATER).tick() for owner in (ME, "bob"))
     )
     assert most == 1
     for owner in (ME, "bob"):

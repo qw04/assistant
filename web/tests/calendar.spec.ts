@@ -491,8 +491,14 @@ test("a day with more events than it can show says so", async ({ page, request }
   await page.goto("/app/calendar/day/2027-01-09");
   await expect(page.getByText("too many events to show them all. Left out: 3.")).toBeVisible();
   await expect(timed(page)).toHaveCount(100);
-  await link(page, "Month").click();
+  await expectFits(page);
+});
+
+test("a month counts the events that a day leaves out", async ({ page, request }) => {
+  await importFullDay(request);
+  await page.goto("/app/calendar/month/2027-01");
   await expect(page.getByRole("cell").filter({ hasText: "+100" })).toBeVisible();
+  await expectFits(page);
 });
 
 test("a week marks a day with more events than it can show", async ({ page, request }) => {

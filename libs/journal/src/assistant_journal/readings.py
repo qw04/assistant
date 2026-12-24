@@ -96,6 +96,10 @@ def _words(text: str) -> tuple[str, ...]:
     return tuple(text.translate(spaced).casefold().split())
 
 
+# A bit for each word of a text. Those of two sentences that share a word have one in common.
+type Places = int
+
+
 @dataclass(frozen=True)
 class Quote:
     """A sentence of a text.
@@ -106,7 +110,7 @@ class Quote:
     """
 
     words: tuple[str, ...]
-    places: int
+    places: Places
 
 
 class QuotedText:
@@ -123,7 +127,7 @@ class QuotedText:
             quote = self._quotes[sentence] = Quote(words, _covered_by(words, self._words))
         return quote
 
-    def covered(self, sentences: Iterable[str]) -> int:
+    def covered(self, sentences: Iterable[str]) -> Places:
         """The places of all of them together."""
         covered = 0
         for sentence in sentences:
@@ -131,7 +135,7 @@ class QuotedText:
         return covered
 
 
-def _covered_by(quoted: Sequence[str], words: Sequence[str]) -> int:
+def _covered_by(quoted: Sequence[str], words: Sequence[str]) -> Places:
     """A bit for each of `words` that is in a run of them equal to `quoted`.
 
     This is the Knuth-Morris-Pratt search. Comparing the quote with the text afresh at each
@@ -251,7 +255,8 @@ async def _quoted(text: str, reading: Reading, before: Sequence[ActionRow]) -> Q
 
     def find_all() -> QuotedText:
         quoted = QuotedText(text)
-        quoted.covered(sentences)
+        for sentence in sentences:
+            quoted.quote(sentence)  # which remembers it
         return quoted
 
     return await asyncio.to_thread(find_all)

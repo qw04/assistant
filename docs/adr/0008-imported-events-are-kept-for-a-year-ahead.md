@@ -6,7 +6,7 @@ A repeating event in someone's calendar can have no end, exceptions, moved dates
 - A file is kept so it can be read again. A link is fetched again, and if that fails, the rows are the last good copy.
 - Reading happens in a separate process with limits on time and memory, because a small hostile file can take very long to work out.
 - A calendar can hold 5,000 events in its year, and an account 20 calendars with 20,000 events together, days that are over included. A reading that goes over is refused and says why, and what was there stays. Titles and the events' own ids are cut to a limit before they leave that process.
-- At most two calendars are read at once in a service, and the planner service reads due ones again one at a time, so only one is in memory. Accounts take turns.
+- At most two calendars are read at once in a service, and the planner service reads due ones again one at a time, so only one is in memory. Accounts take turns. In the gateway, an account's imports wait for each other before their files are taken in.
 - A day is given with at most 100 commitments and 100 all-day events, the owner's own commitments first, and says how many it leaves out. Those still block time.
 - A link's name is looked up once, every address found must be public, and the connection goes to one of those. Redirects aren't followed.
 

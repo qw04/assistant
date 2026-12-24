@@ -68,7 +68,7 @@ POST /calendars/link
 
 Its events count as commitments for the year ahead, and all-day ones are shown without blocking time. The original calendar is never changed. An account can have 20 calendars, with up to 5,000 events each and 20,000 together. For a newer export of the same file, use `PUT /calendars/{id}/file`. `GET /calendars` says when each was last read and why one has stopped working. A private link works like a password, so it is never logged or shown again (ADR 0008).
 
-`GET /day-plans?first_day=2027-01-04&last_day=2027-02-14` gives every day in a range of up to 42 days, each as `GET /day-plans/{day}` gives it.
+`GET /day-plans?first_day=2027-01-04&last_day=2027-02-14` gives every day in a range of up to 42 days, each as `GET /day-plans/{day}` gives it. A day shows at most 100 commitments and 100 all-day events, and `events_left_out` says how many more there are.
 
 `GET /day-plans/2027-01-09/inputs` gives everything needed to plan that day: the current plan and its version, the tasks in it, the day's commitments, the tasks waiting and the rules. `POST /day-plans/2027-01-09/plan` is the slot for code that plans the day; none exists yet, so it answers 503. A plan that breaks a rule is refused with every problem listed.
 

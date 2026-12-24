@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date, datetime
@@ -299,7 +300,11 @@ async def _day_plans_out(
             others[day],
         )
 
-    return [out(day, span) for day, span in days.items()]
+    answer = []
+    for day, span in days.items():
+        answer.append(out(day, span))
+        await asyncio.sleep(0)  # full days take a while, so others are answered between them
+    return answer
 
 
 @router.get("/day-plans")

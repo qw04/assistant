@@ -365,17 +365,17 @@ async def test_an_account_has_a_limited_number_of_events(
     assert (await client.put(path, content=daily(5))).status_code == 409
 
 
-async def test_only_a_few_calendars_are_read_at_once(client: httpx.AsyncClient) -> None:
+async def test_an_accounts_imports_are_read_one_at_a_time(client: httpx.AsyncClient) -> None:
     imports = [
         asyncio.create_task(upload(client, ics(DENTIST.replace("dentist", str(n)))))
-        for n in range(6)
+        for n in range(4)
     ]
     most = 0
     while not all(each.done() for each in imports):
         most = max(most, len(active_children()))
         await asyncio.sleep(0.005)
-    assert [(await each).status_code for each in imports] == [201] * 6
-    assert 1 <= most <= 2
+    assert [(await each).status_code for each in imports] == [201] * 4
+    assert most == 1
 
 
 async def test_a_file_that_is_too_big_is_refused(client: httpx.AsyncClient) -> None:

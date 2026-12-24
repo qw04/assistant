@@ -25,6 +25,8 @@ from assistant_planner.models import CalendarEventRow, ChangeCounterRow, Commitm
 from assistant_planner.rules import Span
 from assistant_planner.settings import current_settings
 
+_ROWS_AT_ONCE = 1000
+
 
 class CommitmentIdConflictError(Exception):
     """The id already belongs to a different commitment."""
@@ -169,7 +171,7 @@ class CommitmentStore:
     ) -> Sequence[AllDayEvent]:
         """Imported events that last the whole of one of these days. They block no time."""
         async with self._sessions() as session:
-            rows = await session.execute(
+            rows = await session.stream(
                 select(
                     CalendarEventRow.id,
                     CalendarEventRow.calendar_id,
@@ -183,11 +185,12 @@ class CommitmentStore:
                     CalendarEventRow.first_day <= last_day,
                     CalendarEventRow.last_day >= first_day,
                 )
-                .order_by(CalendarEventRow.first_day, CalendarEventRow.title, CalendarEventRow.id)
+                .order_by(CalendarEventRow.first_day, CalendarEventRow.title, CalendarEventRow.id),
+                execution_options={"yield_per": _ROWS_AT_ONCE},
             )
             return [
                 AllDayEvent(id_, calendar_id, title, first, last)
-                for id_, calendar_id, title, first, last in rows
+                async for id_, calendar_id, title, first, last in rows
                 if first is not None and last is not None
             ]
 
@@ -212,8 +215,9 @@ async def commitments_during(
 async def _imported_during(
     session: AsyncSession, user_id: str, within: Span
 ) -> Sequence[Occurrence]:
-    # Only these columns: there can be thousands of rows, and whole ones take far longer.
-    rows = await session.execute(
+    # Only these columns, and some at a time: there can be thousands of rows, and others are
+    # answered between the parts.
+    rows = await session.stream(
         select(
             CalendarEventRow.id,
             CalendarEventRow.title,
@@ -229,11 +233,12 @@ async def _imported_during(
                 CalendarEventRow.ends_at > within.start,
                 CalendarEventRow.starts_at == within.start,
             ),
-        )
+        ),
+        execution_options={"yield_per": _ROWS_AT_ONCE},
     )
     return [
         Occurrence(id_, title, Span(starts_at, ends_at), calendar_id)
-        for id_, title, starts_at, ends_at, calendar_id in rows
+        async for id_, title, starts_at, ends_at, calendar_id in rows
         if starts_at is not None and ends_at is not None
     ]
 

@@ -43,7 +43,7 @@ from assistant_planner.commitments import (
     CommitmentEdit,
     Occurrence,
     Repeat,
-    first_of_day,
+    to_show,
 )
 from assistant_planner.lifecycle import Importance, TaskStatus
 from assistant_planner.repeating import RepeatingTask, TaskRepeat
@@ -1093,7 +1093,7 @@ class DayPlanOut(BaseModel):
         if plan:
             reasons += [MissedBlockOut.of(block) for block in plan.unsettled_misses()]
             reasons += [OverrunOut.of(overrun) for overrun in plan.unsettled_overruns()]
-        given, given_all_day = first_of_day(commitments), all_day_events[:MAX_IN_DAY]
+        given, given_all_day = to_show(commitments), all_day_events[:MAX_IN_DAY]
         return cls(
             day=day,
             timezone=timezone,

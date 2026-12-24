@@ -1,7 +1,9 @@
 """Run with: uvicorn gateway.app:create_app --factory"""
 
+import asyncio
 import logging
 import uuid
+from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -141,6 +143,7 @@ def create_app(
     app.state.owner_settings = SettingsStore(sessions)
     app.state.check_ins = CheckInStore(sessions)
     app.state.calendars = CalendarStore(sessions, fetch_calendar)
+    app.state.importing = defaultdict(asyncio.Lock)  # for each account
     app.state.planner_clock = planner_clock
     app.state.day_planner = day_planner
     app.state.entry_reader = entry_reader

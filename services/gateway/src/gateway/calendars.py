@@ -1,4 +1,6 @@
-from collections.abc import Iterator
+import asyncio
+from collections import defaultdict
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any
@@ -34,6 +36,17 @@ async def _uploaded(request: Request) -> bytes:
     return await read_upload(request, MAX_CALENDAR_BYTES, "the calendar is too big to import")
 
 
+async def _one_at_a_time(owner: Owner, request: Request) -> AsyncIterator[None]:
+    """Make an account's imports wait for each other, before their files are read into memory.
+
+    So however many it sends, it holds one file here, and one place among the readings.
+    """
+    importing: defaultdict[str, asyncio.Lock] = request.app.state.importing
+    async with importing[owner]:
+        yield
+
+
+_ONE_AT_A_TIME = [Depends(_one_at_a_time, scope="function")]
 Calendars = Annotated[CalendarStore, Depends(_calendars)]
 _FILE_BODY = file_body("text/calendar")
 _REPEAT: dict[int | str, dict[str, Any]] = {
@@ -45,14 +58,17 @@ _REPEAT: dict[int | str, dict[str, Any]] = {
 _UNREADABLE: dict[int | str, dict[str, Any]] = {
     422: {"description": "The calendar can't be read, and why. Nothing is saved"}
 }
-_NO_ROOM: dict[int | str, dict[str, Any]] = {
+_CONFLICT: dict[int | str, dict[str, Any]] = {
     409: {"description": "You have too many calendars or events in them, or the id is taken"}
 }
 _TOO_BIG: dict[int | str, dict[str, Any]] = {413: {"description": "The file is too big"}}
 
 
 @router.post(
-    "/link", status_code=status.HTTP_201_CREATED, responses=_REPEAT | _UNREADABLE | _NO_ROOM
+    "/link",
+    dependencies=_ONE_AT_A_TIME,
+    status_code=status.HTTP_201_CREATED,
+    responses=_REPEAT | _UNREADABLE | _CONFLICT,
 )
 async def import_link(
     body: CalendarLinkIn,
@@ -72,8 +88,9 @@ async def import_link(
 
 @router.post(
     "/file",
+    dependencies=_ONE_AT_A_TIME,
     status_code=status.HTTP_201_CREATED,
-    responses=_REPEAT | _UNREADABLE | _NO_ROOM | _TOO_BIG,
+    responses=_REPEAT | _UNREADABLE | _CONFLICT | _TOO_BIG,
     openapi_extra=_FILE_BODY,
 )
 async def import_file(
@@ -95,6 +112,7 @@ async def import_file(
 
 @router.put(
     "/{calendar_id}/file",
+    dependencies=_ONE_AT_A_TIME,
     responses=_UNREADABLE
     | _TOO_BIG
     | {409: {"description": "It was deleted or comes from a link, or its events don't fit"}},

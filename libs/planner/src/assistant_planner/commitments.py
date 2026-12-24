@@ -208,12 +208,10 @@ def clashes(
     return list(islice(found, MAX_CLASHES))
 
 
-def first_of_day(happening: Sequence[Occurrence]) -> Sequence[Occurrence]:
+def to_show(in_day: Sequence[Occurrence]) -> Sequence[Occurrence]:
     """Up to `MAX_IN_DAY` of them in the same order, leaving out imported ones first."""
-    own_first = sorted(
-        range(len(happening)), key=lambda place: happening[place].calendar_id is not None
-    )
-    return [happening[place] for place in sorted(own_first[:MAX_IN_DAY])]
+    own_first = sorted(range(len(in_day)), key=lambda place: in_day[place].calendar_id is not None)
+    return [in_day[place] for place in sorted(own_first[:MAX_IN_DAY])]
 
 
 def happening(within: Span, commitments: Iterable[Occurrence]) -> list[Occurrence]:
