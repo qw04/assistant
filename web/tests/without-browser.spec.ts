@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { ApiFailure, inPlainWords, reasonsByField } from "../src/shared/api/failure.ts";
 import { clockAt, instantAt, shown, shownDay } from "../src/shared/time.ts";
+import { periodOf } from "../src/views/calendar/periods.ts";
 import { TOKEN } from "./support/gateway.ts";
 
 test("a moment is shown on the clock of the time zone", () => {
@@ -36,6 +37,24 @@ test("what the clock says becomes an instant", () => {
   }
   // The clock never says this: it goes from 01:00 to 02:00.
   expect(instantAt("2027-03-28T01:30", "Europe/London")).toBe("2027-03-28T01:30:00.000Z");
+});
+
+test("weeks start on Monday, and a month is shown in whole weeks", () => {
+  expect(periodOf("week", "2027-01-03")).toMatchObject({ first: "2026-12-28", last: "2027-01-03" });
+  expect(periodOf("week", "2027-01-04")).toMatchObject({ first: "2027-01-04", last: "2027-01-10" });
+  const cases = [
+    ["2027-01-31", "2027-01-31", "2026-12-28", "2027-01-31"],
+    ["2028-02-01", "2028-02-29", "2028-01-31", "2028-03-05"],
+    ["2026-12-15", "2026-12-31", "2026-11-30", "2027-01-03"],
+    // Six weeks, the most that can be read at once.
+    ["2027-05-09", "2027-05-31", "2027-04-26", "2027-06-06"],
+  ] as const;
+  for (const [day, last, firstShown, lastShown] of cases) {
+    const month = periodOf("month", day);
+    expect(month.last).toBe(last);
+    expect([month.days[0], month.days.at(-1)]).toEqual([firstShown, lastShown]);
+  }
+  expect(periodOf("month", "2027-05-09").days).toHaveLength(42);
 });
 
 test("failures are told in plain words", () => {
