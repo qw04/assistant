@@ -164,16 +164,18 @@ class CommitmentStore:
         async with self._sessions() as session:
             return await commitments_during(session, user_id, within)
 
-    async def all_day_events(self, user_id: str, day: date) -> Sequence[AllDayEvent]:
-        """Imported events that last the whole of `day`. They block no time."""
+    async def all_day_events(
+        self, user_id: str, first_day: date, last_day: date
+    ) -> Sequence[AllDayEvent]:
+        """Imported events that last the whole of one of these days. They block no time."""
         async with self._sessions() as session:
             rows = await session.scalars(
                 select(CalendarEventRow)
                 .where(
                     CalendarEventRow.user_id == user_id,
                     CalendarEventRow.deleted_at.is_(None),
-                    CalendarEventRow.first_day <= day,
-                    CalendarEventRow.last_day >= day,
+                    CalendarEventRow.first_day <= last_day,
+                    CalendarEventRow.last_day >= first_day,
                 )
                 .order_by(CalendarEventRow.first_day, CalendarEventRow.title, CalendarEventRow.id)
             )
