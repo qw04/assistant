@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import {
   addEvent,
@@ -162,10 +162,8 @@ test("a week is skipped and brought back", async ({ page, request }) => {
   await expect(page.getByRole("main").locator(":focus")).toContainText("Every week.");
 });
 
-test("a skipped week can be found and brought back without knowing its day", async ({
-  page,
-  request,
-}) => {
+/** A weekly call with two weeks skipped, added when the owner was in another time zone. */
+async function addCallFromKolkata(request: APIRequestContext): Promise<string> {
   await setZone(request, "Asia/Kolkata");
   const { id } = await addEvent(
     request,
@@ -174,13 +172,20 @@ test("a skipped week can be found and brought back without knowing its day", asy
     "2027-01-08T21:00:00Z",
     { repeats: "weekly" },
   );
-  await addEvent(request, "Dentist", "2027-01-08T10:00:00Z", "2027-01-08T11:00:00Z");
   // On its own clock it starts on Saturdays, but on the owner's new one on Fridays.
   for (const day of ["2027-01-16", "2027-01-23"]) {
     await send(request, "PUT", `/commitments/${id}/skipped-days/${day}`);
   }
   await setZone(request, "Europe/London");
+  return id;
+}
 
+test("a skipped week can be found and brought back without knowing its day", async ({
+  page,
+  request,
+}) => {
+  await addCallFromKolkata(request);
+  await addEvent(request, "Dentist", "2027-01-08T10:00:00Z", "2027-01-08T11:00:00Z");
   await page.goto("/app/calendar");
   await link(page, "Weekly events").click();
   const weekly = page.getByRole("list", { name: "Weekly events" }).getByRole("listitem");
@@ -198,14 +203,17 @@ test("a skipped week can be found and brought back without knowing its day", asy
 
   await link(page, "All weekly events").click();
   await expect(weekly).toContainText("1 week skipped");
-  // The week that is still skipped is found by its day on the owner's clock too.
-  const week = await openBeside(page, `/app/calendar/day/2027-01-22/commitments/${id}`);
-  await button(week, "Bring it back").click();
-  await expect(week.getByText("Fri 22 Jan 2027, 20:00 to 21:00")).toBeVisible();
-  await button(week, "End after this week").click();
-  await expect(week.getByText("Every week, until Fri 22 Jan 2027.")).toBeVisible();
-  await button(week, "Skip this week").click();
-  await expect(week.getByText("It would have started Fri 22 Jan 2027, 20:00.")).toBeVisible();
+});
+
+test("a skipped week is found by its day on the owner's clock", async ({ page, request }) => {
+  const id = await addCallFromKolkata(request);
+  await page.goto(`/app/calendar/day/2027-01-22/commitments/${id}`);
+  await button(page, "Bring it back").click();
+  await expect(page.getByText("Fri 22 Jan 2027, 20:00 to 21:00")).toBeVisible();
+  await button(page, "End after this week").click();
+  await expect(page.getByText("Every week, until Fri 22 Jan 2027.")).toBeVisible();
+  await button(page, "Skip this week").click();
+  await expect(page.getByText("It would have started Fri 22 Jan 2027, 20:00.")).toBeVisible();
 });
 
 test("a weekly event is ended after a week, and goes on again without a last day", async ({

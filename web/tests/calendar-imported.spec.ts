@@ -63,7 +63,7 @@ test.beforeEach(async ({ request }) => {
   await setZone(request, "Europe/London");
 });
 
-test("a calendar is imported from a file, and replaced with a newer one", async ({ page }) => {
+test("a calendar is imported from a file", async ({ page }) => {
   await page.goto("/app/calendar/day/2027-01-09");
   await link(page, "Imported calendars").click();
   await expect(heading(page)).toHaveText("Imported calendars");
@@ -76,19 +76,27 @@ test("a calendar is imported from a file, and replaced with a newer one", async 
   );
   await expect(from(page, "file").getByLabel("Name")).toHaveValue("");
   await expect(from(page, "file").getByLabel("File")).toHaveValue("");
+  await page.goBack();
+  await expect(timed(page)).toHaveText("Recital15:00 to 16:00Imported event");
+});
 
+/** Another device imports a calendar file. */
+const importedAs = (request: APIRequestContext, name: string, content: string) =>
+  expect(request.post("/calendars/file", { params: { name }, data: content })).resolves.toBeOK();
+
+test("a calendar's file is replaced with a newer one", async ({ page, request }) => {
+  await importedAs(request, "Family", RECITAL);
+  await page.goto("/app/calendar/imported");
   await calendars(page).getByText("Replace with a newer file").click();
   await calendars(page)
     .getByLabel("Newer file")
     .setInputFiles(file(ics(["Recital", "20270109T170000Z"], ["Party", "20270109T190000Z"])));
-  await expectFits(page);
   await button(calendars(page), "Replace").click();
   await said(page, "“Family” replaced");
   await expect(calendars(page).getByLabel("Newer file")).toHaveValue("");
   await expect(calendars(page)).toHaveCount(1);
-
-  await page.goBack();
-  await expect(timed(page)).toHaveText([
+  const day = await openBeside(page, "/app/calendar/day/2027-01-09");
+  await expect(timed(day)).toHaveText([
     "Recital17:00 to 18:00Imported event",
     "Party19:00 to 20:00Imported event",
   ]);
@@ -127,6 +135,16 @@ test("a link that has stopped working says why, and since when", async ({ page, 
   await expectFits(page);
   const day = await openBeside(page, "/app/calendar/day/2027-01-09");
   await expect(timed(day)).toHaveText("Recital15:00 to 16:00Imported event");
+});
+
+test("a link that works again says so", async ({ page, request }) => {
+  await linkLeadsTo(request, RECITAL);
+  await send(request, "POST", "/calendars/link", { name: "Work", link: SECRET });
+  await linkLeadsTo(request, null);
+  await setClock(request, "2027-01-08T09:30:00Z");
+  await send(request, "POST", "/test/work");
+  await page.goto("/app/calendar/imported");
+  await expect(calendars(page)).toContainText("stopped working");
 
   await linkLeadsTo(request, RECITAL);
   await setClock(request, "2027-01-08T10:30:00Z");
@@ -152,10 +170,12 @@ test("a saved link goes away even if its name was changed meanwhile", async ({ p
   await expect(from(page, "link").getByLabel("Name")).toHaveValue("Club");
 });
 
-test("importing again after a lost answer adds no second calendar", async ({ page }) => {
+test("importing again after a lost answer adds no second calendar", async ({ page, request }) => {
   await page.goto("/app/calendar/imported");
   await page.route("**/calendars/file?*", async (route) => {
-    await route.fetch();
+    // Sent from here, because a test can't read a file on its way out of Safari's engine.
+    const answer = await request.post(route.request().url(), { data: RECITAL });
+    expect(answer.ok()).toBe(true);
     await route.abort();
   });
   await importFile(page, "Family", RECITAL);
@@ -177,19 +197,22 @@ test("a calendar that was removed elsewhere goes when it is replaced", async ({
   await send(request, "DELETE", `/calendars/${id}`);
   await calendars(page).getByText("Replace with a newer file").click();
   await calendars(page).getByLabel("Newer file").setInputFiles(file(ics()));
+  await expectFits(page);
   await button(calendars(page), "Replace").click();
   await expect(page.getByText("None yet.")).toBeVisible();
 });
 
-test("events that couldn't be read are listed, with why", async ({ page }) => {
+test("events that couldn't be read are listed, with why", async ({ page, request }) => {
+  await importedAs(request, "Family", ics(["Recital", "20270109T150000Z"], ["Broken", "soon"]));
   await page.goto("/app/calendar/imported");
-  await importFile(page, "Family", ics(["Recital", "20270109T150000Z"], ["Broken", "soon"]));
   await calendars(page).getByText("1 event couldn’t be read").click();
   await expect(calendars(page).getByRole("listitem")).toHaveText(/^Broken: .+/);
   await expectFits(page);
+});
 
-  await button(page, "Close").click();
-  await importFile(page, "Club", ics(["One", "soon"], ["Two", "later"]));
+test("it says how many events couldn't be read", async ({ page, request }) => {
+  await importedAs(request, "Club", ics(["One", "soon"], ["Two", "later"]));
+  await page.goto("/app/calendar/imported");
   await expect(calendars(page).getByText("2 events couldn’t be read")).toBeVisible();
 });
 
