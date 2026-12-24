@@ -1,6 +1,8 @@
 .editor {
+  display: grid;
+  gap: var(--gap-s);
+  justify-items: start;
   width: 100%;
-  margin-bottom: var(--gap-s);
 }
 
 /* An entry can be long, so its field is larger than those of other forms. */

@@ -2,6 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { type To, useNavigate } from "react-router";
 
+import { AskFirst } from "../../shared/ask-first.tsx";
+import { Button } from "../../shared/button.tsx";
 import { LongTextField } from "../../shared/fields.tsx";
 import { Form } from "../../shared/form.tsx";
 import { useSay } from "../../shared/messages.tsx";
@@ -16,15 +18,16 @@ interface Props {
   /** The text as it is saved now. */
   saved: string;
   send: (text: string) => Promise<unknown>;
-  /** Called once all that was typed is saved. */
-  onSaved?: () => void;
+  /** Called once the text is saved or discarded. */
+  onDone?: () => void;
   /** Where to go then. */
   next: To;
 }
 
 /** Takes the text of an entry. What is typed is kept until it is saved, whatever happens. */
-export function Editor({ draft, saved, send, onSaved, next }: Props) {
-  const text = useDraft(draft) ?? saved;
+export function Editor({ draft, saved, send, onDone, next }: Props) {
+  const typed = useDraft(draft);
+  const text = typed ?? saved;
   const isOpen = useIsOpen();
   const navigate = useNavigate();
   const queries = useQueryClient();
@@ -35,17 +38,19 @@ export function Editor({ draft, saved, send, onSaved, next }: Props) {
       return sent;
     },
     (sent) => {
-      void queries.invalidateQueries({ queryKey: entriesKey });
-      if ((draftOf(draft) ?? saved) !== sent) {
-        say("Saved, but not what you typed since. Save again to add that.");
-        return;
-      }
-      forgetDraft(draft);
-      onSaved?.();
+      // Someone who left while it was saving may have come back and typed something else.
+      if (draftOf(draft) === sent) forgetDraft(draft);
+      onDone?.();
       say("Entry saved");
+      void queries.invalidateQueries({ queryKey: entriesKey });
       if (isOpen.current) void navigate(next, { replace: true });
     },
   );
+  const leave = () => {
+    forgetDraft(draft);
+    onDone?.();
+    void navigate(next, { replace: true });
+  };
   return (
     <div className={styles.editor}>
       <Form
@@ -58,13 +63,29 @@ export function Editor({ draft, saved, send, onSaved, next }: Props) {
         <LongTextField
           label="Text"
           value={text}
-          onChange={(typed) => {
-            if (typed === saved) forgetDraft(draft);
-            else keepDraft(draft, typed);
+          onChange={(changed) => {
+            if (changed === saved) forgetDraft(draft);
+            else keepDraft(draft, changed);
           }}
+          readOnly={saving.busy}
           required
         />
       </Form>
+      {typed === null ? (
+        <Button busy={saving.busy} onClick={leave}>
+          Cancel
+        </Button>
+      ) : (
+        <AskFirst
+          action="Discard"
+          question="Discard what you typed?"
+          keep="Keep writing"
+          saving={{ busy: saving.busy, failure: null }}
+          onConfirm={leave}
+        >
+          It isn’t saved, and can’t be brought back.
+        </AskFirst>
+      )}
     </div>
   );
 }

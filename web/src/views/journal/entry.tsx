@@ -21,19 +21,19 @@ export function EntryPage() {
             <When at={entry.created_at} />
             {entry.kind === "quick" && " · Quick task"}
           </p>
-          <p className={styles.text}>{entry.text}</p>
-          <Changes entry={entry} />
+          <p className={look.text}>{entry.text}</p>
+          <Buttons entry={entry} />
         </article>
       )}
     </OneEntry>
   );
 }
 
-function Changes({ entry: { id, deleted_at } }: { entry: Entry }) {
+function Buttons({ entry: { id, deleted_at } }: { entry: Entry }) {
   const { search } = useLocation();
   if (deleted_at !== null) return <p>You deleted this entry. Its tasks stay.</p>;
   return (
-    <div className={styles.changes}>
+    <div className={styles.buttons}>
       <Link to={{ pathname: `/journal/${id}/edit`, search }} replace className={look.linkButton}>
         Edit
       </Link>

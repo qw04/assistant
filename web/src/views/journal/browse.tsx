@@ -19,9 +19,10 @@ const NO_FILTERS: Filters = { progress: undefined, from: "", to: "", quick: fals
 export function BrowsePage() {
   const { filters, change } = useFilters();
   const { progress, from, to } = filters;
+  const { search } = useLocation();
   return (
     <Page title="Journal">
-      <Link to="write" className={look.linkButton}>
+      <Link to={{ pathname: "write", search }} className={look.linkButton}>
         Write an entry
       </Link>
       <FilterBar filters={filters} onChange={change} />

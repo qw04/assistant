@@ -1,56 +1,43 @@
-import { Link } from "react-router";
-
 import { answer, api } from "../../shared/api/client.ts";
 import { ApiFailure } from "../../shared/api/failure.ts";
 import { Page } from "../../shared/page.tsx";
+import { BackLink } from "./back-link.tsx";
 import { draftOf, forgetDraft, keepDraft } from "./drafts.ts";
 import { Editor } from "./editor.tsx";
-import look from "./look.module.css";
-import { saveText } from "./queries.ts";
 
 const DRAFT = "new entry";
-/** Kept beside the draft, so that trying again makes no second entry, even in a page loaded anew. */
+/**
+ * Kept beside the draft, instead of the id that `useSave` gives, so that trying again makes no
+ * second entry even after the page was loaded again.
+ */
 const DRAFT_ID = "id of new entry";
 
 export function WritePage() {
   return (
     <Page title="Write an entry">
-      <Link to="/journal" className={look.back}>
-        Back to the journal
-      </Link>
-      <Editor
-        draft={DRAFT}
-        saved=""
-        send={add}
-        onSaved={() => {
-          forgetDraft(DRAFT_ID);
-        }}
-        next="/journal"
-      />
+      <BackLink />
+      <Editor draft={DRAFT} saved="" send={add} onDone={forgetId} next="/journal" />
     </Page>
   );
 }
 
-async function add(text: string): Promise<void> {
-  const tried = draftOf(DRAFT_ID);
-  const earlier = tried === null ? "never saved" : await changeEarlier(tried, text);
-  if (earlier === "changed") return;
-  const id = tried !== null && earlier === "never saved" ? tried : crypto.randomUUID();
-  keepDraft(DRAFT_ID, id);
-  await answer(api.POST("/entries", { body: { id, text } }));
+function forgetId(): void {
+  forgetDraft(DRAFT_ID);
 }
 
-/**
- * An earlier try may have been saved though its answer was lost. Then this gives that entry the
- * text as it is now, unless the owner has found and deleted it since.
- */
-async function changeEarlier(id: string, text: string) {
+async function add(text: string): Promise<void> {
+  const id = draftOf(DRAFT_ID) ?? crypto.randomUUID();
+  keepDraft(DRAFT_ID, id);
   try {
-    await saveText(id, text);
-    return "changed";
+    const entry = await answer(api.POST("/entries", { body: { id, text } }));
+    if (entry.deleted_at === null && entry.text_version === 1) return;
   } catch (failure) {
-    if (failure instanceof ApiFailure && failure.status === 404) return "never saved";
-    if (failure instanceof ApiFailure && failure.status === 409) return "deleted";
+    // The text has changed since an earlier try that was saved. The owner is told, and decides.
+    if (failure instanceof ApiFailure && failure.isSavedAlready) forgetId();
     throw failure;
   }
+  // An earlier try was saved, and the owner has found that entry and changed or deleted it since.
+  // This text isn't in it any more, so it goes in an entry of its own.
+  forgetId();
+  await add(text);
 }

@@ -52,6 +52,8 @@ test.beforeEach(async ({ request }) => {
 test("an entry is written, opened, edited and deleted", async ({ page, request }) => {
   await page.goto("/app/journal");
   await expect(page.getByText("Nothing written yet.")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
   await page.getByRole("link", { name: "Write an entry" }).click();
   await expect(heading(page)).toBeFocused();
   await expectNoSidewaysScroll(page);
@@ -70,6 +72,7 @@ test("an entry is written, opened, edited and deleted", async ({ page, request }
 
   await page.getByRole("link", { name: "Edit" }).click();
   await expect(text(page)).toHaveValue("Practise scales\n\nThen the left hand alone");
+  await expectNoSidewaysScroll(page);
   await expectAccessible(page);
   await text(page).fill("Practise arpeggios");
   await save(page).click();
@@ -79,6 +82,7 @@ test("an entry is written, opened, edited and deleted", async ({ page, request }
   await page.getByRole("button", { name: "Delete" }).click();
   const question = page.getByRole("dialog", { name: "Delete this entry?" });
   await expect(question).toContainText("Its tasks and reminders stay.");
+  await expectNoSidewaysScroll(page);
   await expectAccessible(page);
   await question.getByRole("button", { name: "Keep it" }).click();
   expect(await savedTexts(request)).toEqual(["Practise arpeggios"]);
@@ -156,6 +160,7 @@ test("older entries that can't be loaded can be tried again", async ({ page, req
   await cards(page).last().scrollIntoViewIfNeeded();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
   await expect(cards(page)).toHaveCount(30);
+  await expectNoSidewaysScroll(page);
   await expectAccessible(page);
 
   await page.unroute("**/entries?*before=*");
@@ -204,6 +209,8 @@ test("entries are browsed by days and progress together", async ({ page, request
 
   await page.getByRole("radio", { name: "All done" }).check();
   await expect(page.getByText("No entries match.")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
   await page.getByRole("button", { name: "Show all entries" }).click();
   await expect(cards(page)).toHaveCount(3);
   await expect(page.getByLabel("From")).toHaveValue("");
@@ -228,6 +235,8 @@ test("the one-line entries of quick tasks show only when asked for", async ({ pa
   await page.getByText("Days and quick tasks").click();
   await page.getByLabel("Show quick tasks").check();
   await expect(cards(page)).toHaveText([/Written by hand/, /Buy strings.*Quick task/]);
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
   await cards(page).getByRole("link", { name: "Buy strings" }).click();
   await expect(page.getByRole("article")).toContainText("Quick task");
 });
@@ -242,6 +251,7 @@ test("text is kept when saving fails and when the page is loaded again", async (
   await save(page).click();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
   await expect(text(page)).toHaveValue("Practise scales");
+  await expectNoSidewaysScroll(page);
   await expectAccessible(page);
 
   await page.reload();
@@ -266,13 +276,27 @@ test("trying again after a lost answer makes no second entry", async ({ page, re
   await save(page).click();
   await expect(page.getByText(CANT_REACH)).toBeVisible();
 
-  // Not even in a page loaded anew, with more written since.
+  // Not even in a page loaded anew.
   await page.reload();
   await stopLosing();
-  await text(page).fill("Practise scales slowly");
   await save(page).click();
-  await expect(cards(page)).toHaveText([/Practise scales slowly/]);
-  expect(await savedTexts(request)).toEqual(["Practise scales slowly"]);
+  await expect(cards(page)).toHaveText([/Practise scales/]);
+  expect(await savedTexts(request)).toEqual(["Practise scales"]);
+});
+
+test("other text written after a lost answer never replaces what was saved", async ({ page }) => {
+  const stopLosing = await loseAnswers(page);
+  await page.goto("/app/journal/write");
+  await text(page).fill("Practise scales");
+  await save(page).click();
+  await expect(page.getByText(CANT_REACH)).toBeVisible();
+
+  await stopLosing();
+  await text(page).fill("Call the tuner");
+  await save(page).click();
+  await expect(page.getByText("This was already saved, as it was before")).toBeVisible();
+  await save(page).click();
+  await expect(cards(page)).toHaveText([/Call the tuner/, /Practise scales/]);
 });
 
 test("text is saved anew if the entry of an earlier try was deleted", async ({ page, request }) => {
@@ -301,7 +325,14 @@ test("a change to an entry is kept until it is saved or discarded", async ({ pag
   await page.reload();
   await expect(text(page)).toHaveValue("Practise arpeggios");
 
-  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Discard" }).click();
+  const question = page.getByRole("dialog", { name: "Discard what you typed?" });
+  await question.getByRole("button", { name: "Keep writing" }).click();
+  await expect(text(page)).toHaveValue("Practise arpeggios");
+  await page.getByRole("button", { name: "Discard" }).click();
+  await question.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByRole("article")).toContainText("Practise scales");
   await page.getByRole("link", { name: "Edit" }).click();
   await expect(text(page)).toHaveValue("Practise scales");
@@ -311,19 +342,33 @@ test("a change to an entry is kept until it is saved or discarded", async ({ pag
   await expect(heading(page)).toHaveText("Entry");
 });
 
-test("what is typed while an entry is saving is not lost", async ({ page, request }) => {
+test("an entry takes no more text while it is saving", async ({ page, request }) => {
   const release = await holdChanges(page);
   await page.goto("/app/journal/write");
   await text(page).fill("Practise scales");
   await save(page).click();
   await expect(save(page)).toHaveAttribute("aria-disabled", "true");
-  await text(page).fill("Practise scales slowly");
+  await text(page).press("End");
+  await page.keyboard.type(" slowly");
+  await expect(text(page)).toHaveValue("Practise scales");
   release();
-  await expect(messages(page)).toContainText("Saved, but not what you typed since.");
-  await expect(text(page)).toHaveValue("Practise scales slowly");
+  await expect(cards(page)).toHaveText([/Practise scales/]);
+  expect(await savedTexts(request)).toEqual(["Practise scales"]);
+});
+
+test("text typed after coming back while an entry is saving is kept", async ({ page }) => {
+  const release = await holdChanges(page);
+  await page.goto("/app/journal/write");
+  await text(page).fill("Practise scales");
   await save(page).click();
-  await expect(cards(page)).toHaveText([/Practise scales slowly/]);
-  expect(await savedTexts(request)).toEqual(["Practise scales slowly"]);
+  await page.getByRole("link", { name: "Back to the journal" }).click();
+  await page.getByRole("link", { name: "Write an entry" }).click();
+  await text(page).fill("Call the tuner");
+  release();
+  await expect(messages(page)).toContainText("Entry saved");
+  await expect(text(page)).toHaveValue("Call the tuner");
+  await save(page).click();
+  await expect(cards(page)).toHaveText([/Call the tuner/, /Practise scales/]);
 });
 
 test("saving doesn't pull the owner back from another page", async ({ page }) => {
@@ -361,9 +406,24 @@ test("a deleted entry can be read but not changed", async ({ page, request }) =>
   await expect(page.getByRole("link", { name: "Edit" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Delete" })).toBeHidden();
 
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+});
+
+test("a change typed to an entry that was deleted meanwhile can still be read", async ({
+  page,
+  request,
+}) => {
+  const id = await written(request, "Practise scales");
   await page.goto(`/app/journal/${id}/edit`);
-  await expect(page.getByText("It is deleted.")).toBeVisible();
+  await text(page).fill("Practise arpeggios");
+  await request.delete(`/entries/${id}`);
+  await page.reload();
+  await expect(page.getByText("This entry is deleted")).toBeVisible();
+  await expect(page.getByText("Practise arpeggios")).toBeVisible();
   await expect(text(page)).toBeHidden();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
 });
 
 test("the address of no entry says that no page is there", async ({ page }) => {
