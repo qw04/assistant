@@ -15,7 +15,7 @@ Every page of a view is only shown to someone signed in (`src/account/`). When a
 
 ## Add to a view
 
-Each view owns its folder in `src/views/` and every address under its own, such as `/app/journal/...`. Put its pages in the `routes` of its `index.tsx`, each inside a `Page`, which sets the title and moves the focus. Only a new view needs a change to `src/views/index.ts`.
+Each view owns its folder in `src/views/` and every address under its own, such as `/app/journal/...`. Put its pages in the `routes` of its `index.tsx`, each inside a `Page`, which sets the title and moves the focus; `wide` gives it all of a laptop's width. Only a new view needs a change to `src/views/index.ts`.
 
 Use the shared parts, all of them on one page at `/app/gallery.html` in the development server:
 
