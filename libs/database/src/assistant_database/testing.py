@@ -43,15 +43,15 @@ async def migrated_engine(
     `libraries` maps each library's import name to its tables. With `user`, what the tests do
     is held to the rights of that service.
     """
-    owner = make_engine(database_url_for_tests())
-    async with owner.begin() as conn:
+    superuser = make_engine(database_url_for_tests())
+    async with superuser.begin() as conn:
         await make_users(conn)
         for metadata in libraries.values():
             await conn.execute(text(f"DROP SCHEMA IF EXISTS {metadata.schema} CASCADE"))
     for library in libraries:
-        await upgrade(owner, library)
-    await allow_services(owner)
-    await owner.dispose()
+        await upgrade(superuser, library)
+    await allow_services(superuser)
+    await superuser.dispose()
     engine = engine_for_tests(user)
     try:
         yield engine

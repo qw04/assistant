@@ -46,21 +46,32 @@ docker compose up --build
 
 Each service has its own database user, and `docker compose up --build` makes them and their passwords before the services start. There is nothing to set or write down (ADR 0016).
 
-It also moves a database from before December 2026, when there was one user with a known password. Your data stays, and you can repeat it safely. Make a copy first:
+It also moves a database made by an earlier version. Your data stays, and you can repeat it safely. Make a copy first:
 
 ```powershell
 docker compose stop
 docker compose up -d --wait db
 docker compose exec db pg_dump -U assistant -Fc -f /tmp/before.dump assistant
 docker compose cp db:/tmp/before.dump before.dump
+docker compose exec db rm /tmp/before.dump
 git pull
 docker compose up --build
 ```
 
-`before.dump` holds your whole journal, so keep it somewhere private and delete it once all is well. To see that the old password no longer works, run this in a second window. It must say `password authentication failed`:
+`before.dump` holds everything but the photos, which have a volume of their own that isn't touched. Keep it somewhere private and delete it once all is well. To see that the old password no longer works, run this in a second window and type it when asked. It must say `password authentication failed`:
 
 ```powershell
-docker compose exec -e PGPASSWORD=assistant db psql -h db -U assistant -c "select 1"
+docker compose exec db psql -h db -U assistant
+```
+
+To put the copy back, which replaces everything saved since:
+
+```powershell
+docker compose stop
+docker compose up -d --wait db
+docker compose cp before.dump db:/tmp/before.dump
+docker compose exec db pg_restore -U assistant -d assistant --clean --if-exists /tmp/before.dump
+docker compose up --build
 ```
 
 To look into the database yourself, use `docker compose exec db psql -U assistant`, which needs no password. A program on your computer can reach it at `localhost:5432` as `assistant_gateway`, with the password that `docker compose exec gateway cat /run/database/password` shows.

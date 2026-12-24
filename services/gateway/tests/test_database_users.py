@@ -1,5 +1,8 @@
 """The database's users as `docker compose up` sets them up, on a database of their own."""
 
+import asyncio
+import os
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -11,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from assistant_database.engine import make_engine
 from assistant_database.migrations import upgrade
 from assistant_database.testing import database_url_for_tests, truncate
-from assistant_database.users import OWNER, SERVICES, main
+from assistant_database.users import SCHEMA_OWNER, SERVICES, main
 from gateway.migrate import LIBRARIES, migrate
 
 DATABASE = "assistant_users_test"
@@ -50,7 +53,7 @@ async def old() -> AsyncIterator[AsyncEngine]:
 async def set_up(passwords: Path) -> None:
     """What `docker compose up` runs before the services start."""
     await main(address(FIRST_USER, OLD_PASSWORD), passwords)
-    await migrate(address(OWNER), passwords / OWNER / "password")
+    await migrate(address(SCHEMA_OWNER), passwords / SCHEMA_OWNER / "password")
 
 
 def read(passwords: Path) -> dict[Path, str]:
@@ -78,7 +81,7 @@ async def test_an_existing_database_moves_to_the_new_users_and_keeps_its_data(
 
     await set_up(tmp_path)
 
-    for user in ("assistant_gateway", "assistant_planner", OWNER):
+    for user in ("assistant_gateway", "assistant_planner", SCHEMA_OWNER):
         assert await run_as(user, tmp_path, "SELECT name FROM accounts.accounts") == ["Ada"]
     async with old.connect() as conn:
         first = {"user": FIRST_USER}
@@ -86,6 +89,30 @@ async def test_an_existing_database_moves_to_the_new_users_and_keeps_its_data(
         assert await conn.scalar(text(password), first) is None
         owned = "SELECT relname FROM pg_class WHERE relowner = CAST(:user AS regrole)"
         assert (await conn.scalars(text(owned), first)).all() == []
+
+
+async def test_the_commands_compose_runs_set_up_a_new_database(
+    old: AsyncEngine, tmp_path: Path
+) -> None:
+    for module, settings in (
+        (
+            "assistant_database.users",
+            {"DATABASE_URL": address(FIRST_USER, OLD_PASSWORD), "PASSWORDS_FOLDER": str(tmp_path)},
+        ),
+        (
+            "gateway.migrate",
+            {
+                "DATABASE_URL": address(SCHEMA_OWNER),
+                "DATABASE_PASSWORD_FILE": str(tmp_path / SCHEMA_OWNER / "password"),
+            },
+        ),
+    ):
+        command = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", module, env={**os.environ, **settings}
+        )
+        assert await command.wait() == 0
+
+    assert await run_as("assistant_gateway", tmp_path, "SELECT id FROM planner.tasks") == []
 
 
 async def test_setting_up_again_keeps_the_passwords_and_the_data(
@@ -96,7 +123,9 @@ async def test_setting_up_again_keeps_the_passwords_and_the_data(
     before = read(tmp_path)
     assert len(set(before.values())) == 1 + len(SERVICES)
 
-    await set_up(tmp_path)
+    async with old.begin() as someone_reading:  # it must not wait for a table in use
+        await someone_reading.execute(text("SELECT 1 FROM accounts.accounts"))
+        await asyncio.wait_for(set_up(tmp_path), timeout=5)
 
     assert read(tmp_path) == before
     names = await run_as("assistant_gateway", tmp_path, "SELECT name FROM accounts.accounts")
@@ -134,7 +163,9 @@ async def test_each_service_can_do_only_what_it_needs(old: AsyncEngine, tmp_path
     async with old.connect() as conn:
         powerful = """SELECT rolname FROM pg_roles WHERE rolname = ANY(:users)
             AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)"""
-        assert (await conn.scalars(text(powerful), {"users": [OWNER, *SERVICES]})).all() == []
+        assert (
+            await conn.scalars(text(powerful), {"users": [SCHEMA_OWNER, *SERVICES]})
+        ).all() == []
 
 
 async def test_what_a_service_does_has_time_limits(old: AsyncEngine, tmp_path: Path) -> None:

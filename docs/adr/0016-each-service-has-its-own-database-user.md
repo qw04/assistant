@@ -1,10 +1,10 @@
 # Each service has its own database user
 
-Every service signs in to Postgres as itself and may do only what it needs. The gateway reads and writes rows in all four schemas. The planner does so in `planner` and `reminders`, and reads which accounts there are. The scheduler has only `reminders`. None of them can change a table, make one, or read which migrations have run. `assistant_owner` owns the schemas and only runs the migrations. The rights are listed in one place, `assistant_database.users`, and every run of the migrations gives them again, so new tables are covered.
+Every service signs in to Postgres as itself and may do only what it needs. The gateway reads and writes rows in all four schemas. The planner does so in `planner` and `reminders`, and reads which accounts there are. The scheduler has only `reminders`. None of them can change a table, make one, or read which migrations have run. `assistant_owner`, which has nothing to do with the **Owner**, owns the schemas and only runs the migrations. The rights are listed in one place, `assistant_database.users`, and every run of the migrations gives them again, so new tables are covered.
 
 No password is in the repository. `docker compose up` runs `database-users` before the migrations. It makes each password once and keeps it in a Docker volume of its own, which only that service can read. The user the database was made with, `assistant`, still exists because Postgres can't be without it, but has no password: only a program inside the database's own container gets in as `assistant`. That is also how `database-users` works, so it needs no secret, repeats safely, and moved the databases from before this decision without anyone typing anything.
 
-A service's statement stops after 30 seconds, its wait for a lock after 5, and a transaction that does nothing after 60. Migrations wait 10 seconds for a lock.
+A service's statement stops after 30 seconds, its wait for a lock after 5, and a transaction that does nothing after 60. Migrations wait 10 seconds for a lock, and one statement may take as long as it needs.
 
 ## Considered Options
 
