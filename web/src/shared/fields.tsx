@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 
 import styles from "./fields.module.css";
 
@@ -87,6 +87,43 @@ export function Checkbox({ label, value, onChange, hint }: Common<boolean>) {
         {label}
       </label>
       <Hint id={id}>{hint}</Hint>
+    </div>
+  );
+}
+
+/** Takes one file. Set back to undefined, it lets go of the one that was chosen. */
+export function FileField({
+  label,
+  hint,
+  value,
+  onChange,
+  accept,
+  required = false,
+}: Common<File | undefined> & {
+  /** The kinds of file to choose from, such as ".ics,text/calendar". */
+  accept: string;
+  required?: boolean;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (value === undefined && input.current) input.current.value = "";
+  }, [value]);
+  return (
+    <div className={styles.field}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        ref={input}
+        id={id}
+        type="file"
+        accept={accept}
+        required={required}
+        aria-describedby={hint === undefined ? undefined : `${id}-hint`}
+        onChange={(event) => {
+          onChange(event.target.files?.[0]);
+        }}
+      />
+      <Hint id={`${id}-hint`}>{hint}</Hint>
     </div>
   );
 }

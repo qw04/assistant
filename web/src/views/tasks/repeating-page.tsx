@@ -11,12 +11,12 @@ import { useSay } from "../../shared/messages.tsx";
 import { settingsQuery } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { clockAt, shownDay } from "../../shared/time.ts";
+import { useFocusKept } from "../../shared/use-focus-kept.ts";
 import { useSave } from "../../shared/use-save.ts";
 import { type RepeatingTask, repeatingTasksQuery, useTasksChanged } from "./data.ts";
 import { DetailFields, type Details, detailsToSend, NO_DETAILS } from "./detail-fields.tsx";
 import { EntryLink, Facts } from "./parts.tsx";
 import styles from "./tasks.module.css";
-import { useFocusKept } from "./use-focus-kept.ts";
 import { IMPORTANCE, lasting, repeatsInWords } from "./words.ts";
 
 export function RepeatingPage() {

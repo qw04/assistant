@@ -9,6 +9,7 @@ import {
   Checkbox,
   ChoiceField,
   DateTimeField,
+  FileField,
   LongTextField,
   TextField,
 } from "../shared/fields.tsx";
@@ -101,6 +102,7 @@ function AddReminder() {
 function Others() {
   const [notes, setNotes] = useState("");
   const [importance, setImportance] = useState<"low" | "high">("low");
+  const [file, setFile] = useState<File>();
   const [asks, setAsks] = useState(false);
   const [presses, setPresses] = useState(0);
   const forgetting = useSave(
@@ -128,6 +130,7 @@ function Others() {
         onChange={() => undefined}
         problem="It must be more than 0."
       />
+      <FileField label="Calendar file" accept=".ics" value={file} onChange={setFile} />
       <Checkbox
         label="Always ask first"
         hint="Nothing is added without your answer."
