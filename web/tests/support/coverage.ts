@@ -3,7 +3,7 @@ import { CoverageReport } from "monocart-coverage-reports";
 /** The least share of the app's lines and branches that the browser tests run. Only goes up. */
 export const LEAST = { lines: 99, branches: 96 };
 
-/** `npm test` runs everything and measures; a run of some tests by hand doesn't. */
+/** `npm test` measures, whole or in parts; a run of some tests by hand doesn't. */
 export const measuresCoverage = process.env.COVERAGE === "1";
 
 /** Files that the bundler adds, with nothing of the app in them. */
