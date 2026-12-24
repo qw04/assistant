@@ -37,7 +37,7 @@ from assistant_planner.models import (
     RepeatingTaskRow,
     TaskRow,
 )
-from assistant_planner.rules import Span, whole_day
+from assistant_planner.rules import Span, whole_day, whole_days
 from assistant_planner.settings import PlannerSettings, current_settings
 
 
@@ -485,32 +485,48 @@ class PlannerStore:
         async with self._sessions() as session:
             return await self._day_plan(session, user_id, day)
 
-    async def blocks_of_other_days(self, user_id: str, day: date) -> Sequence[OtherDayBlock]:
-        """Blocks in other days' plans that take time in this day, or too near it to use."""
+    async def day_plans(
+        self, user_id: str, first_day: date, last_day: date
+    ) -> Mapping[date, DayPlan]:
+        """The current plan of each of these days that was ever planned."""
+        async with self._sessions() as session:
+            return await self._day_plans(session, user_id, first_day, last_day)
+
+    async def blocks_of_other_days(
+        self, user_id: str, first_day: date, last_day: date
+    ) -> Mapping[date, Sequence[OtherDayBlock]]:
+        """For each day, blocks in other days' plans that take time in it, or too near it to use."""
         async with self._sessions() as session:
             settings = await current_settings(session, user_id)
-            whole = whole_day(day, settings.zone)
-            return await _blocks_of_other_days(session, user_id, day, whole, settings)
+            days = whole_days(first_day, last_day, settings.zone)
+            return await _blocks_of_other_days(session, user_id, days, settings)
 
     async def broken_rules(
-        self, user_id: str, plan: DayPlan, now: datetime
-    ) -> Sequence[tuple[Block, str]]:
-        """Each block of a current plan that breaks a rule changed since, and how.
+        self, user_id: str, plans: Iterable[DayPlan], now: datetime
+    ) -> Mapping[date, Sequence[tuple[Block, str]]]:
+        """For each day, the blocks of its current plan that break a rule changed since, and how.
 
         Blocks that have started or are pinned are left out: they stay whatever the rules.
+        A day whose rules didn't change since is left out.
         """
         async with self._sessions() as session:
             settings = await current_settings(session, user_id)
-            if settings.change_number is None or settings.change_number < plan.planned_change:
-                return []
-            near = whole_day(plan.day, settings.zone).stretched_over(b.span for b in plan.blocks)
-            other_days = await _blocks_of_other_days(session, user_id, plan.day, near, settings)
-            tasks = await self._needs(session, user_id, plan.blocks)
-        fixed = [b.planned for b in plan.blocks if b.pinned or b.starts_at < now]
-        problems = broken_rules(
-            [b.planned for b in plan.blocks], fixed, tasks, other_days, settings.on(plan.day)
-        )
-        return [(plan.blocks[p.index], p.message) for p in problems if p.index is not None]
+            changed = settings.change_number
+            outdated = [p for p in plans if changed is not None and changed >= p.planned_change]
+            if not outdated:
+                return {}
+            near = {
+                plan.day: whole_day(plan.day, settings.zone).stretched_over(
+                    block.span for block in plan.blocks
+                )
+                for plan in outdated
+            }
+            other_days = await _blocks_of_other_days(session, user_id, near, settings)
+            tasks = await self._tasks_with_minutes(session, user_id)
+        return {
+            plan.day: _broken_rules(plan, tasks, other_days[plan.day], settings, now)
+            for plan in outdated
+        }
 
     async def submit_day_plan(
         self,
@@ -744,14 +760,14 @@ class PlannerStore:
 
         settings = await current_settings(session, user_id)
         rules = settings.on(day)
-        tasks = await self._needs(session, user_id, current.values())
+        tasks = _needs(await self._tasks_with_minutes(session, user_id), current.values())
         started = [planned for planned in current if planned.span.start < now]
         pinned = [planned for planned, block in current.items() if block.pinned]
         # A change of time zone can have left a block outside its day.
         near = whole_day(day, rules.zone).stretched_over(planned.span for planned in current)
         commitments = await commitments_during(session, user_id, near)
-        other_days = await _blocks_of_other_days(session, user_id, day, near, settings)
-        problems = check(proposed, started, pinned, tasks, commitments, other_days, rules, now)
+        other_days = await _blocks_of_other_days(session, user_id, {day: near}, settings)
+        problems = check(proposed, started, pinned, tasks, commitments, other_days[day], rules, now)
         if problems:
             raise PlanRefusedError(problems, proposed)
         if unchanged and not (saved and saved.broken_by_check_ins()):
@@ -764,24 +780,11 @@ class PlannerStore:
         await _drop_blocks(session, dropped, now, change)
         return await self._day_plan(session, user_id, day)
 
-    async def _needs(
-        self, session: AsyncSession, user_id: str, here: Iterable[Block]
-    ) -> Mapping[UUID, TaskNeeds]:
-        """What each of the owner's tasks needs, if a day's own blocks, `here`, are replaced."""
-        planned_here: Counter[UUID] = Counter()
-        for block in here:
-            if not block.missed:  # a missed one isn't in the planned minutes either
-                planned_here[block.task_id] += block.span.minutes
-        return {
-            row.id: TaskNeeds(
-                minutes=row.duration_minutes,
-                unplanned_minutes=None
-                if row.duration_minutes is None
-                else max(0, row.duration_minutes - planned + planned_here[row.id]),
-                state=_state(row),
-            )
-            for row, planned in await session.execute(tasks_with_minutes(user_id))
-        }
+    async def _tasks_with_minutes(
+        self, session: AsyncSession, user_id: str
+    ) -> Sequence[tuple[TaskRow, int]]:
+        rows = await session.execute(tasks_with_minutes(user_id))
+        return [(row, planned) for row, planned in rows]
 
     async def _close_task(
         self,
@@ -823,25 +826,42 @@ class PlannerStore:
         return Task.from_row(*rows.one())
 
     async def _day_plan(self, session: AsyncSession, user_id: str, day: date) -> DayPlan | None:
-        plan = await self._current_version(session, user_id, day)
-        if plan is None:
-            return None
-        blocks = await self._blocks_in(session, [plan.id])
-        planned_change = await session.scalar(
-            select(func.max(DayPlanRow.change_number)).where(
-                DayPlanRow.user_id == user_id,
-                DayPlanRow.day == day,
-                DayPlanRow.reason.not_in(_NOT_PLANNED),
+        return (await self._day_plans(session, user_id, day, day)).get(day)
+
+    async def _day_plans(
+        self, session: AsyncSession, user_id: str, first_day: date, last_day: date
+    ) -> Mapping[date, DayPlan]:
+        in_range = DayPlanRow.user_id == user_id, DayPlanRow.day.between(first_day, last_day)
+        plans = (
+            await session.scalars(
+                select(DayPlanRow)
+                .where(*in_range)
+                .ext(distinct_on(DayPlanRow.day))
+                .order_by(DayPlanRow.day, DayPlanRow.version.desc())
             )
-        )
-        return DayPlan(
-            day=plan.day,
-            version=plan.version,
-            reason=PlanReason(plan.reason),
-            change_number=plan.change_number,
-            planned_change=planned_change or 0,
-            blocks=blocks[plan.id],
-        )
+        ).all()
+        if not plans:
+            return {}
+        blocks = await self._blocks_in(session, [plan.id for plan in plans])
+        planned_changes = {
+            day: change
+            for day, change in await session.execute(
+                select(DayPlanRow.day, func.max(DayPlanRow.change_number))
+                .where(*in_range, DayPlanRow.reason.not_in(_NOT_PLANNED))
+                .group_by(DayPlanRow.day)
+            )
+        }
+        return {
+            plan.day: DayPlan(
+                day=plan.day,
+                version=plan.version,
+                reason=PlanReason(plan.reason),
+                change_number=plan.change_number,
+                planned_change=planned_changes.get(plan.day, 0),
+                blocks=blocks[plan.id],
+            )
+            for plan in plans
+        }
 
     async def _blocks_in(
         self, session: AsyncSession, plan_ids: Sequence[UUID]
@@ -858,16 +878,6 @@ class PlannerStore:
         for row, title, check_in, plan_id in rows:
             blocks[plan_id].append(Block.from_row(row, title, check_in))
         return blocks
-
-    async def _current_version(
-        self, session: AsyncSession, user_id: str, day: date
-    ) -> DayPlanRow | None:
-        return await session.scalar(
-            select(DayPlanRow)
-            .where(DayPlanRow.user_id == user_id, DayPlanRow.day == day)
-            .order_by(DayPlanRow.version.desc())
-            .limit(1)
-        )
 
     async def _task(self, session: AsyncSession, user_id: str, task_id: UUID) -> Task | None:
         rows = await session.execute(tasks_with_minutes(user_id).where(TaskRow.id == task_id))
@@ -892,11 +902,52 @@ def _set_status(row: TaskRow, rule: Callable[[TaskState], TaskStatus]) -> bool:
     return row.status is not before
 
 
+def _needs(tasks: Iterable[tuple[TaskRow, int]], here: Iterable[Block]) -> Mapping[UUID, TaskNeeds]:
+    """What each task needs, if a day's own blocks, `here`, are replaced.
+
+    Each task comes with its minutes in current day plans.
+    """
+    planned_here: Counter[UUID] = Counter()
+    for block in here:
+        if not block.missed:  # a missed one isn't in the planned minutes either
+            planned_here[block.task_id] += block.span.minutes
+    return {
+        row.id: TaskNeeds(
+            minutes=row.duration_minutes,
+            unplanned_minutes=None
+            if row.duration_minutes is None
+            else max(0, row.duration_minutes - planned + planned_here[row.id]),
+            state=_state(row),
+        )
+        for row, planned in tasks
+    }
+
+
+def _broken_rules(
+    plan: DayPlan,
+    tasks: Iterable[tuple[TaskRow, int]],
+    other_days: Sequence[OtherDayBlock],
+    settings: PlannerSettings,
+    now: datetime,
+) -> Sequence[tuple[Block, str]]:
+    fixed = [b.planned for b in plan.blocks if b.pinned or b.starts_at < now]
+    problems = broken_rules(
+        [b.planned for b in plan.blocks],
+        fixed,
+        _needs(tasks, plan.blocks),
+        other_days,
+        settings.on(plan.day),
+    )
+    return [(plan.blocks[p.index], p.message) for p in problems if p.index is not None]
+
+
 async def _blocks_of_other_days(
-    session: AsyncSession, user_id: str, day: date, near: Span, settings: PlannerSettings
-) -> Sequence[OtherDayBlock]:
-    """Blocks in the plans of other days that are in `near`, or within a break of it."""
+    session: AsyncSession, user_id: str, near: Mapping[date, Span], settings: PlannerSettings
+) -> Mapping[date, Sequence[OtherDayBlock]]:
+    """For each day in `near`, blocks in other days' plans in its span or within a break of it."""
     pause = timedelta(minutes=settings.rules.break_minutes)
+    first, *rest = near.values()
+    all_near = first.stretched_over(rest)
     rows = await session.execute(
         select(BlockRow, DayPlanRow.day, TaskRow.title)
         .join(TaskRow, TaskRow.id == BlockRow.task_id)
@@ -905,17 +956,26 @@ async def _blocks_of_other_days(
         .where(
             BlockRow.user_id == user_id,
             BlockRow.deleted_at.is_(None),
-            BlockRow.starts_at - pause < near.end,
-            BlockRow.ends_at + pause > near.start,
-            DayPlanRow.day != day,
+            BlockRow.starts_at - pause < all_near.end,
+            BlockRow.ends_at + pause > all_near.start,
         )
         .distinct()  # several versions can hold it, all of the same day
         .order_by(BlockRow.starts_at)
     )
-    return [
+    blocks = [
         OtherDayBlock(row.id, its_day, title, Span(row.starts_at, row.ends_at))
         for row, its_day, title in rows
     ]
+    return {
+        day: [
+            block
+            for block in blocks
+            if block.day != day
+            and block.span.start - pause < span.end
+            and block.span.end + pause > span.start
+        ]
+        for day, span in near.items()
+    }
 
 
 async def free_blocks(
