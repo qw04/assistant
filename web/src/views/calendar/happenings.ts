@@ -102,10 +102,14 @@ export function timeWithin(
   return endsHere ? `until ${to}` : "the whole day";
 }
 
-/** Something in a day drawn as a column. Minutes count from midnight, on the clock. */
-export interface Placed extends Happening {
+/** Minutes from midnight, on the clock. */
+export interface MinuteSpan {
   from: number;
   to: number;
+}
+
+/** Something in a day drawn as a column. */
+export interface Placed extends Happening, MinuteSpan {
   /** Which of `lanes` side by side it is in, because others are at the same time. */
   lane: number;
   lanes: number;
@@ -114,7 +118,7 @@ export interface Placed extends Happening {
 /** So that a short one can still be read and pressed. */
 const LEAST_MINUTES = 30;
 
-function minutesInto(day: string, clock: string): number {
+export function minutesInto(day: string, clock: string): number {
   if (clock < `${day}T00:00`) return 0;
   if (clock >= `${addDays(day, 1)}T00:00`) return DAY_MINUTES;
   return Number(clock.slice(11, 13)) * HOUR_MINUTES + Number(clock.slice(14, 16));
@@ -149,7 +153,7 @@ export function placedIn(plan: DayPlan): Placed[] {
 }
 
 /** The hours to draw: the middle of the day, and more if something is outside it. */
-export function hoursToDraw(placed: Placed[]): { open: number; close: number } {
+export function hoursToDraw(placed: MinuteSpan[]): { open: number; close: number } {
   return {
     open: Math.min(8, ...placed.map(({ from }) => Math.floor(from / HOUR_MINUTES))),
     close: Math.max(20, ...placed.map(({ to }) => Math.ceil(to / HOUR_MINUTES))),

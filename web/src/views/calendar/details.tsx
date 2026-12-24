@@ -12,7 +12,9 @@ import styles from "./calendar.module.css";
 import { daysQuery, commitmentQuery, importedCalendarQuery } from "./data.ts";
 import type { DayPlan } from "./happenings.ts";
 import { KIND_NAMES } from "./kinds.tsx";
+import { minutesInWords } from "./minutes-in-words.ts";
 import { addressOf, dayNamed } from "./periods.ts";
+import { ChangeBlock } from "./planning/change-block.tsx";
 
 interface DetailsProps<Thing> {
   title: string;
@@ -54,7 +56,6 @@ function Details<Thing>({ title, find, children, day }: DetailsProps<Thing> & { 
   );
 }
 
-/** Its details. Planning by hand (#60) adds what can be done with it here. */
 export function BlockPage() {
   return (
     <DetailsPage title="Block" find={(plan, id) => plan.blocks.find((block) => block.id === id)}>
@@ -79,6 +80,7 @@ export function BlockPage() {
             {block.pinned && <p>Pinned, so a new plan for the day has to keep it here.</p>}
             <HowItWent block={block} />
             <Link to={`/tasks/${block.task_id}`}>Open its task</Link>
+            <ChangeBlock key={block.id} block={block} plan={plan} />
           </>
         );
       }}
@@ -93,13 +95,14 @@ const OUTCOMES: Record<Schemas["Outcome"], string> = {
 };
 
 function HowItWent({ block }: { block: Schemas["BlockOut"] }) {
-  if (block.check_in === null) return <p>{`Planned for ${minutes(block.planned_minutes)}.`}</p>;
+  if (block.check_in === null)
+    return <p>{`Planned for ${minutesInWords(block.planned_minutes)}.`}</p>;
   const { outcome, actual_minutes } = block.check_in;
-  const took = actual_minutes === null ? "" : ` It took ${minutes(actual_minutes)}.`;
-  return <p>{`${OUTCOMES[outcome]}.${took} Planned for ${minutes(block.planned_minutes)}.`}</p>;
+  const took = actual_minutes === null ? "" : ` It took ${minutesInWords(actual_minutes)}.`;
+  return (
+    <p>{`${OUTCOMES[outcome]}.${took} Planned for ${minutesInWords(block.planned_minutes)}.`}</p>
+  );
 }
-
-const minutes = (count: number) => (count === 1 ? "1 minute" : `${count.toString()} minutes`);
 
 /** A fixed or imported event. Changing fixed ones (#61) adds what can be done with it here. */
 export function CommitmentPage() {

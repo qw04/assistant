@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useHref, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 
 import { answer, api, type Schemas } from "../../shared/api/client.ts";
 import { AskFirst } from "../../shared/ask-first.tsx";
@@ -13,6 +13,7 @@ import { useSay } from "../../shared/messages.tsx";
 import { settingsQuery, useInstantOf, When } from "../../shared/owner-time.tsx";
 import { Page } from "../../shared/page.tsx";
 import { clockAt, shownDay } from "../../shared/time.ts";
+import { useGoOnTo } from "../../shared/use-go-on-to.ts";
 import { useSave } from "../../shared/use-save.ts";
 import { canComplete, type Task, taskQuery, useShowTask, useTasksChanged } from "./data.ts";
 import {
@@ -163,7 +164,7 @@ function ClosedDetails({ task }: { task: Task }) {
 
 /** Each leads back to the list. */
 function Actions({ task }: { task: Task }) {
-  const toList = useToList();
+  const toList = useGoOnTo("/tasks");
   const completing = useTaskAction(task, "complete", toList);
   const cancelling = useTaskAction(task, "cancel", toList);
   const deleting = useTaskAction(task, "delete", toList);
@@ -201,14 +202,4 @@ function Actions({ task }: { task: Task }) {
       </div>
     </div>
   );
-}
-
-/** Opens the list, unless the owner has gone to another page while waiting for the answer. */
-function useToList(): () => void {
-  const navigate = useNavigate();
-  const thisPage = useHref(useLocation().pathname);
-  return () => {
-    // The address changes as soon as a link is followed, before the next page is drawn.
-    if (window.location.pathname === thisPage) void navigate("/tasks");
-  };
 }
