@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { expect, expectAccessible, expectNoSidewaysScroll, test } from "./support/test.ts";
 
 const VIEWS = [
@@ -40,9 +42,15 @@ test("every view opens from the navigation, and the way back works", async ({ pa
   await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeFocused();
 });
 
+/** Waits for the page to be drawn: a key pressed before that finds nothing to move to. */
+async function openForKeyboard(page: Page, address: string): Promise<void> {
+  await page.goto(address);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
 test("the navigation works by keyboard", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "Safari's Tab key leaves links out unless it is set to");
-  await page.goto("/app/journal");
+  await openForKeyboard(page, "/app/journal");
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to the page" });
   await expect(skip).toBeFocused();
@@ -57,7 +65,7 @@ test("the navigation works by keyboard", async ({ page, browserName }) => {
 
 test("the keyboard can skip the navigation", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "Safari's Tab key leaves links out unless it is set to");
-  await page.goto("/app/journal");
+  await openForKeyboard(page, "/app/journal");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
