@@ -43,6 +43,7 @@ def settings(tmp_path: Path) -> Settings:
         database_url=database_url_for_tests(),
         api_token=SecretStr(TOKEN),
         images_folder=tmp_path / "images",
+        web_folder=None,
     )
 
 

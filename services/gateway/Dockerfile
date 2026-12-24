@@ -1,4 +1,11 @@
 # Build from the repository root: docker build -f services/gateway/Dockerfile .
+FROM node:22-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY web ./
+RUN npm run build
+
 FROM python:3.14-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.14 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
@@ -20,7 +27,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM python:3.14-slim
 RUN useradd --system --uid 10001 app && install -d -o app -m 700 /data/images
 COPY --from=build --chown=app /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGES_FOLDER=/data/images
+COPY --from=web /web/dist /app/web
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGES_FOLDER=/data/images WEB_FOLDER=/app/web
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \

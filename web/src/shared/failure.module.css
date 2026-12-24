@@ -1,0 +1,14 @@
+/* Always there, so that a screen reader notices when it gets text. */
+.place:empty {
+  position: absolute;
+}
+
+.failure {
+  display: grid;
+  gap: var(--gap-s);
+  justify-items: start;
+  padding: 0.75rem var(--gap);
+  border-left: 4px solid var(--bad);
+  border-radius: var(--round);
+  background: var(--bad-soft);
+}

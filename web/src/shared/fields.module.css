@@ -1,0 +1,47 @@
+.field {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 28rem;
+}
+
+.field > label {
+  font-weight: 600;
+}
+
+/* At 1rem, an iPhone doesn't zoom in when a field gets the focus. */
+.field > input,
+.field > select,
+.field > textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--round);
+  background: var(--surface);
+}
+
+.field > textarea {
+  resize: vertical;
+}
+
+.field > .check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--control);
+  font-weight: 400;
+}
+
+.check input {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.hint {
+  font-size: 0.875rem;
+  color: var(--ink-quiet);
+}

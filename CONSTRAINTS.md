@@ -6,11 +6,11 @@ The quality bar for this repository. CI enforces every row; a pull request that 
 
 ## Floor (always enforced)
 
-- No new suppression comments: `# type: ignore`, `# noqa`, `# pragma: no cover`.
+- No new suppression comments: `# type: ignore`, `# noqa`, `# pragma: no cover`; in the web app `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `prettier-ignore`, `v8 ignore`.
 - No skipped, xfailed or deleted tests without a reason in the commit message.
 - No unimplemented stubs: `raise NotImplementedError`, `pass` as a function body, bare `except: pass`.
 - No secrets in source or history.
-- This file, the ruff and mypy settings in `pyproject.toml`, and `fail_under` are not weakened to make a change pass.
+- This file, the ruff and mypy settings in `pyproject.toml`, `fail_under`, the web app's `eslint.config.js` and `tsconfig.json`, and `LEAST` in `web/tests/support/coverage.ts` are not weakened to make a change pass.
 
 ## Enforced with numbers
 
@@ -24,12 +24,21 @@ The quality bar for this repository. CI enforces every row; a pull request that 
 | Secrets | No findings in the repository or its history | `gitleaks git . --redact` | CI |
 | Dependencies | No known vulnerabilities | `osv-scanner scan source -r .` | CI |
 | Images | Every changed service's image builds | `docker build -f services/<name>/Dockerfile .` | CI |
+| Web app lint | Zero errors or warnings; no comment can switch a rule off | `npm run lint` in `web/` | every edit, CI |
+| Web app format | No diff | `npm run lint` in `web/` | every edit, CI |
+| Web app types | Zero errors, strict mode, against types made from the API's own description | `npm run typecheck` in `web/` | every edit, CI |
+| Web app tests | All pass in a real browser against the real gateway and Postgres, at iPhone and laptop sizes; CI adds Safari's engine | `npm test` in `web/` | task end, CI |
+| Web app coverage | Lines and branches at least `LEAST` in `web/tests/support/coverage.ts` (97% and 85%, measured 2026-12-24) | `npm test` in `web/` | task end, CI |
+| Web app accessibility | No serious or critical axe finding on any page, in light and dark | `expectAccessible` in `npm test` | task end, CI |
+| Web app addresses | Nothing loaded from another address | the gateway's Content-Security-Policy, and every browser test | task end, CI |
 
-`just check` runs the first five rows locally; `just scan` runs the scanners.
+The dependency row covers `web/package-lock.json` too.
+
+`just check` runs the first five rows and the web app's locally; `just scan` runs the scanners.
 
 ## Ratchets
 
-Coverage only moves up: when a change raises it, raise `fail_under` in the same pull request.
+Coverage only moves up: when a change raises it, raise `fail_under`, or `LEAST` for the web app, in the same pull request.
 
 ## Exceptions
 
