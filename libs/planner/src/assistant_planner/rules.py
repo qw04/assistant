@@ -87,6 +87,13 @@ def whole_day(day: date, zone: ZoneInfo) -> Span:
     return Span(midnight, next_midnight)
 
 
+def whole_days(first_day: date, last_day: date, zone: ZoneInfo) -> Mapping[date, Span]:
+    """Each day from the first to the last, both included."""
+    count = (last_day - first_day).days + 1
+    days = [first_day + timedelta(days=n) for n in range(count)]
+    return {day: whole_day(day, zone) for day in days}
+
+
 @dataclass(frozen=True)
 class DayRules:
     """The owner's rules, as they apply to one day in their time zone."""
