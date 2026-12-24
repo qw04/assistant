@@ -30,6 +30,8 @@ from fastapi import Body, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import AwareDatetime, SecretStr
 from sqlalchemy import make_url, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from assistant_accounts import google as real_google
 from assistant_accounts.testing import (
@@ -76,6 +78,17 @@ async def use_own_database() -> None:
 
 EVE = Person("1003", "eve@example.com", "Eve")
 """Has a Google account, but nobody let her in."""
+
+
+async def empty_the_database(engine: AsyncEngine) -> None:
+    """Again if a page of the last test was still loading: Postgres then may stop either one."""
+    for _ in range(5):
+        try:
+            return await truncate(engine, *LIBRARIES.values())
+        except DBAPIError as error:
+            if "deadlock detected" not in str(error):
+                raise
+    raise RuntimeError("the last test's pages never stopped loading")
 
 
 async def _tell_nobody(event: ReminderDue) -> None:
@@ -135,7 +148,7 @@ async def main() -> None:
             async def empty() -> None:
                 nonlocal set_to
                 set_to = calendars.content = None
-                await truncate(engine, *LIBRARIES.values())
+                await empty_the_database(engine)
                 app.state.sign_in_limit = SignInLimit()
 
             @app.post("/test/sign-in", status_code=204)
