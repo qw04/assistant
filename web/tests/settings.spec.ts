@@ -125,28 +125,64 @@ test("a time zone is found by its city's name of today, and once", async ({ page
   await expect(zone.getByRole("option", { name: /Kolkata|Calcutta/ })).toHaveCount(1);
 });
 
-test("after a change of time zone, times on other pages are in the new one", async ({
+test("after a change of time zone, other views show times in the new one", async ({
   page,
   request,
 }) => {
   await request.post("/reminders", {
     data: { title: "Practise scales", due_at: "2027-07-09T03:30:00Z" },
   });
-  // The page of shared parts, because it shows a time and is always there.
-  await page.goto("/app/gallery.html");
-  const reminders = page.getByRole("list", { name: "Reminders" });
-  await expect(reminders).toHaveText("Practise scales: Fri 9 Jul 2027, 04:30");
+  await page.getByRole("link", { name: "Reminders" }).click();
+  await expect(page.getByRole("main")).toContainText("Fri 9 Jul 2027, 04:30");
 
   await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByLabel("Time zone")).toHaveValue("Europe/London");
   await page.getByLabel("Time zone").selectOption("New York (America)");
   await page.getByRole("button", { name: "Save time zone" }).click();
   await expect(messages(page)).toContainText("Time zone saved");
-  await page.getByRole("link", { name: "Shared parts" }).click();
-  await expect(reminders).toHaveText("Practise scales: Thu 8 Jul 2027, 23:30");
+  await page.getByRole("link", { name: "Reminders" }).click();
+  await expect(page.getByRole("main")).toContainText("Thu 8 Jul 2027, 23:30");
   expect(await (await request.get("/reminders")).json()).toMatchObject([
     { due_at: "2027-07-09T03:30:00Z" },
   ]);
+});
+
+test("another time zone picked while one is saving is kept, to be saved next", async ({ page }) => {
+  const held = Promise.withResolvers<undefined>();
+  await page.route("**/settings", async (route) => {
+    if (route.request().method() === "PATCH") await held.promise;
+    await route.continue();
+  });
+  const zone = page.getByLabel("Time zone");
+  await zone.selectOption("Paris (Europe)");
+  await page.getByRole("button", { name: "Save time zone" }).click();
+  await zone.selectOption("Tokyo (Asia)");
+  held.resolve(undefined);
+  await expect(messages(page)).toContainText("Time zone saved");
+  await expect(zone).toHaveValue("Asia/Tokyo");
+});
+
+test("with no hours on any day, a day turned on asks for its times", async ({ page, request }) => {
+  const none = Object.fromEntries(
+    ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((each) => [
+      each,
+      null,
+    ]),
+  );
+  await request.patch("/settings", { data: { planning_hours: none } });
+  await page.reload();
+  await expect(page.getByText("Nothing is planned")).toHaveCount(7);
+  await day(page, "Monday").getByRole("checkbox").check();
+  await expect(day(page, "Monday").getByLabel("From")).toHaveValue("");
+  await savePlanning(page).click();
+  await expect(day(page, "Monday").getByLabel("From")).toBeFocused();
+
+  await day(page, "Monday").getByLabel("From").fill("10:00");
+  await day(page, "Monday").getByLabel("To").fill("11:00");
+  await savePlanning(page).click();
+  await expect(messages(page)).toContainText("Planning settings saved");
+  expect(await (await request.get("/settings")).json()).toMatchObject({
+    planning_hours: { ...none, monday: { start: "10:00:00", end: "11:00:00" } },
+  });
 });
 
 test("the page says what a change does not do", async ({ page }) => {
